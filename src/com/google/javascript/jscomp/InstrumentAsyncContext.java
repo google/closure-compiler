@@ -54,9 +54,11 @@ public class InstrumentAsyncContext implements CompilerPass, NodeTraversal.Callb
   private final AstFactory astFactory;
   private final UniqueIdSupplier uniqueIdSupplier;
 
-  // Whether `await`s should be instrumented.  When we're transpiling them away, we can skip
-  // instrumenting them completely (the transpiled `yield`s don't need instrumentation because we
-  // can rely on `Promise.then` to take care of it).
+  // Whether `await`s in ordinary async functions should be instrumented.  When we're transpiling
+  // async functions away, we can skip instrumenting them completely (relying on `Promise.then`
+  // patching instead); async generators still instrument `await` and `for await` because
+  // `instrumentGeneratorFunction` runs `ᵃᶜresume()` on entry and `RewriteAsyncIteration` lowers
+  // them to `yield`s on the backing generator.
   private final boolean shouldInstrumentAwait;
 
   // TODO(sdh): Investigate whether async generator instrumentation can be skipped in ES2017
@@ -104,13 +106,16 @@ public class InstrumentAsyncContext implements CompilerPass, NodeTraversal.Callb
     return true;
   }
 
-  private boolean isReentrance(Node n) {
+  private boolean isReentrance(NodeTraversal t, Node n) {
     if (n.isYield()) {
       return true;
-    } else if (!shouldInstrumentAwait) {
+    } else if (!n.isAwait() && !n.isForAwaitOf()) {
       return false;
+    } else if (shouldInstrumentAwait) {
+      return true;
     }
-    return n.isForAwaitOf() || n.isAwait();
+    Node enclosingFunction = t.getEnclosingFunction();
+    return enclosingFunction != null && enclosingFunction.isAsyncGeneratorFunction();
   }
 
   @Override
@@ -122,7 +127,7 @@ public class InstrumentAsyncContext implements CompilerPass, NodeTraversal.Callb
       if (superFunction != null) {
         hasSuper.add(superFunction);
       }
-    } else if (isReentrance(n)) {
+    } else if (isReentrance(t, n)) {
       instrumentReentrance(t, n, parent);
     } else if (n.equals(tryFunctionStack.peek())) {
       tryFunctionStack.pop();

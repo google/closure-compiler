@@ -2457,12 +2457,12 @@ public final class InstrumentAsyncContextTest extends CompilerTestCase {
         """);
   }
 
-  // TODO(b/590372704): Even when instrumentAwait=false, async generators are instrumented with
-  // `ᵃᶜresume()` at entry and RewriteAsyncIteration lowers `await` and `for await` inside them into
-  // `yield`s on the backing generator, so leaving them uninstrumented leaks the generator's
-  // AsyncContext on suspension.
+  // Async generators are still instrumented with `ᵃᶜresume()` at entry when instrumentAwait=false,
+  // and RewriteAsyncIteration lowers `await` and `for await` inside them into `yield`s on the
+  // backing generator, so `await`s owned by the async generator are instrumented while nested
+  // non-generator async functions remain untouched.
   @Test
-  public void testNoInstrumentAwait_asyncGenerator_knownBug() {
+  public void testNoInstrumentAwait_asyncGenerator() {
     instrumentAwait = false;
     test(
         """
@@ -2488,7 +2488,7 @@ public final class InstrumentAsyncContextTest extends CompilerTestCase {
               const inner = async () => {
                 await 0;
               };
-              ᵃᶜresume$0(yield ᵃᶜsuspend$0(await 1));
+              ᵃᶜresume$0(yield ᵃᶜsuspend$0(ᵃᶜresume$0(await ᵃᶜsuspend$0(1))));
             } finally {
               ᵃᶜsuspend$0();
             }
@@ -2497,11 +2497,8 @@ public final class InstrumentAsyncContextTest extends CompilerTestCase {
         """);
   }
 
-  // TODO(b/590372704): `for await` inside an async generator is also lowered to `yield`s on the
-  // backing generator by RewriteAsyncIteration and must be instrumented even when
-  // instrumentAwait=false.
   @Test
-  public void testNoInstrumentAwait_asyncGeneratorForAwait_knownBug() {
+  public void testNoInstrumentAwait_asyncGeneratorForAwait() {
     instrumentAwait = false;
     test(
         """
@@ -2523,9 +2520,18 @@ public final class InstrumentAsyncContextTest extends CompilerTestCase {
           return async function*() {
             ᵃᶜresume$0();
             try {
-              for await (const {a = g()} of xs) {
-                ᵃᶜresume$0(yield ᵃᶜsuspend$0(a));
+              for await (const FOR_AWAIT$1 of ᵃᶜsuspend$0(xs)) {
+                ᵃᶜresume$0();
+                try {
+                  const {a = g()} = FOR_AWAIT$1;
+                  {
+                    ᵃᶜresume$0(yield ᵃᶜsuspend$0(a));
+                  }
+                } finally {
+                  ᵃᶜsuspend$0();
+                }
               }
+              ᵃᶜresume$0();
             } finally {
               ᵃᶜsuspend$0();
             }
@@ -2534,11 +2540,8 @@ public final class InstrumentAsyncContextTest extends CompilerTestCase {
         """);
   }
 
-  // TODO(b/590372704): `return await` inside an async generator (both bare and inside `try`) must
-  // suspend before yielding the AWAIT_VALUE ActionRecord and mark enclosing `catch`/`finally`
-  // blocks for `ᵃᶜresume()`.
   @Test
-  public void testNoInstrumentAwait_asyncGeneratorReturnAwait_knownBug() {
+  public void testNoInstrumentAwait_asyncGeneratorReturnAwait() {
     instrumentAwait = false;
     test(
         """
@@ -2567,7 +2570,7 @@ public final class InstrumentAsyncContextTest extends CompilerTestCase {
           return async function*() {
             ᵃᶜresume$0();
             try {
-              return await 1;
+              return await ᵃᶜsuspend$0(1);
             } finally {
               ᵃᶜsuspend$0();
             }
@@ -2581,10 +2584,12 @@ public final class InstrumentAsyncContextTest extends CompilerTestCase {
             ᵃᶜresume$2();
             try {
               try {
-                return await 2;
+                return await ᵃᶜsuspend$2(2);
               } catch (e) {
+                ᵃᶜresume$2();
                 handle(e);
               } finally {
+                ᵃᶜresume$2();
                 cleanup();
               }
             } finally {
