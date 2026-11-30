@@ -16,6 +16,7 @@
 
 package com.google.javascript.jscomp;
 
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
@@ -23,6 +24,13 @@ import org.junit.runners.JUnit4;
 /** Tests for {@link ReplaceToggles}. */
 @RunWith(JUnit4.class)
 public final class ReplaceTogglesTest extends CompilerTestCase {
+
+  @Override
+  @Before
+  public void setUp() throws Exception {
+    super.setUp();
+    enableNormalize();
+  }
 
   @Test
   public void testBootstrapOrdinals_notAnObject() {
@@ -113,6 +121,98 @@ public final class ReplaceTogglesTest extends CompilerTestCase {
   }
 
   @Test
+  public void testBootstrapOrdinals_assignmentWithoutVarOrMutationDisallowed() {
+    test(
+        srcs("CLOSURE_TOGGLE_ORDINALS = {x: 1};"),
+        error(ReplaceToggles.INVALID_ORDINAL_MAPPING)
+            .withMessageContaining("must be initialized in a global var declaration"));
+    test(
+        srcs(
+            """
+            var CLOSURE_TOGGLE_ORDINALS = {x: 1};
+            CLOSURE_TOGGLE_ORDINALS['y'] = 2;
+            """),
+        error(ReplaceToggles.INVALID_ORDINAL_MAPPING)
+            .withMessageContaining("cannot mutate properties after init"));
+    test(
+        srcs(
+            """
+            var CLOSURE_TOGGLE_ORDINALS = {x: 1};
+            function f() {
+              CLOSURE_TOGGLE_ORDINALS['y'] = 2;
+            }
+            """),
+        error(ReplaceToggles.INVALID_ORDINAL_MAPPING)
+            .withMessageContaining("cannot mutate properties after init"));
+    test(
+        srcs(
+            """
+            var CLOSURE_TOGGLE_ORDINALS = {x: 1};
+            function f() {
+              CLOSURE_TOGGLE_ORDINALS = {y: 2};
+            }
+            """),
+        error(ReplaceToggles.INVALID_ORDINAL_MAPPING)
+            .withMessageContaining("must be initialized in a global var declaration"));
+  }
+
+  @Test
+  public void testBootstrapOrdinals_ignoresLocalVarDeclaration() {
+    test(
+        """
+        function f() {
+          var CLOSURE_TOGGLE_ORDINALS = {'foo': 1};
+          CLOSURE_TOGGLE_ORDINALS['bar'] = 2;
+          CLOSURE_TOGGLE_ORDINALS = {};
+          return CLOSURE_TOGGLE_ORDINALS;
+        }
+        const foo = goog.readToggleInternalDoNotCallDirectly('foo');
+        """,
+        """
+        function f() {
+          var CLOSURE_TOGGLE_ORDINALS = {'foo': 1};
+          CLOSURE_TOGGLE_ORDINALS['bar'] = 2;
+          CLOSURE_TOGGLE_ORDINALS = {};
+          return CLOSURE_TOGGLE_ORDINALS;
+        }
+        const foo = false;
+        """);
+    testSame(
+        """
+        function f(CLOSURE_TOGGLE_ORDINALS) {
+          CLOSURE_TOGGLE_ORDINALS['bar'] = 2;
+          CLOSURE_TOGGLE_ORDINALS = {};
+          return CLOSURE_TOGGLE_ORDINALS;
+        }
+        """);
+    test(
+        """
+        {
+          let CLOSURE_TOGGLE_ORDINALS = {'foo': 1};
+          CLOSURE_TOGGLE_ORDINALS['bar'] = 2;
+        }
+        const foo = goog.readToggleInternalDoNotCallDirectly('foo');
+        """,
+        """
+        {
+          let CLOSURE_TOGGLE_ORDINALS = {'foo': 1};
+          CLOSURE_TOGGLE_ORDINALS['bar'] = 2;
+        }
+        const foo = false;
+        """);
+    test(
+        srcs(
+            """
+            function f() {
+              var CLOSURE_TOGGLE_ORDINALS;
+            }
+            CLOSURE_TOGGLE_ORDINALS = {'foo': 1};
+            """),
+        error(ReplaceToggles.INVALID_ORDINAL_MAPPING)
+            .withMessageContaining("must be initialized in a global var declaration"));
+  }
+
+  @Test
   public void testNoTogglesGiven() {
     test(
         "const foo = goog.readToggleInternalDoNotCallDirectly('foo');", //
@@ -164,8 +264,7 @@ public final class ReplaceTogglesTest extends CompilerTestCase {
         """,
         """
         var CLOSURE_TOGGLE_ORDINALS;
-        var CLOSURE_TOGGLE_ORDINALS = {'foo': 1, 'bar': 30, 'baz': 59};
-        var CLOSURE_TOGGLE_ORDINALS;
+        CLOSURE_TOGGLE_ORDINALS = {'foo': 1, 'bar': 30, 'baz': 59};
         const foo = !!(goog.TOGGLES_[0] & 2);
         const bar = !!(goog.TOGGLES_[1] & 1);
         const baz = !!(goog.TOGGLES_[1] >> 29 & 1);

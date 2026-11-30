@@ -16,6 +16,8 @@
 
 package com.google.javascript.jscomp;
 
+import static com.google.common.base.Preconditions.checkState;
+
 import com.google.common.collect.ImmutableMap;
 import com.google.javascript.jscomp.NodeTraversal.AbstractPostOrderCallback;
 import com.google.javascript.rhino.Node;
@@ -68,6 +70,7 @@ class ReplaceToggles implements CompilerPass {
 
   @Override
   public void process(Node externs, Node root) {
+    checkState(compiler.getLifeCycleStage().isNormalized());
     NodeTraversal.traverse(compiler, root, new Traversal());
   }
 
@@ -76,61 +79,50 @@ class ReplaceToggles implements CompilerPass {
       QualifiedName.of("goog.readToggleInternalDoNotCallDirectly");
 
   private class Traversal extends AbstractPostOrderCallback {
+    private boolean sawVarDeclaration = false;
 
     @Override
     public void visit(NodeTraversal t, Node n, Node parent) {
-      // Look for `var CLOSURE_TOGGLE_ORDINALS = {...};`, record the mapping, and then delete the
-      // declaration from the AST since we should no longer need it (and the optimizer won't
-      // delete it in case the global assignment was an intended side effect).
-      if (NodeUtil.isNameDeclaration(n) && n.getFirstChild().matchesName(ORDINAL_VAR_NAME)) {
+      // Look for `var CLOSURE_TOGGLE_ORDINALS = {...};` or `CLOSURE_TOGGLE_ORDINALS = {...};` and
+      // record the mapping.
+      if (NodeUtil.isNameDeclaration(n)
+          && (n.isVar() ? t.inGlobalHoistScope() : t.inGlobalScope())
+          && n.getFirstChild().matchesName(ORDINAL_VAR_NAME)) {
         Node rhs = n.getFirstFirstChild();
-
-        if (rhs == null && n.isVar()) {
-          // An empty var is fine; it should get deleted later.
-          return;
-        } else if (!rhs.isObjectLit()) {
-          compiler.report(JSError.make(n, INVALID_ORDINAL_MAPPING, "not an object literal"));
-          return;
-        } else if (ordinalMapping != null) {
-          compiler.report(JSError.make(n, INVALID_ORDINAL_MAPPING, "multiple initialized copies"));
-          return;
+        if (n.isVar()) {
+          sawVarDeclaration = true;
+          if (rhs == null) {
+            // An empty var is fine; a subsequent `var` initializer (lowered to an assignment by
+            // Normalize) may still populate the mapping.
+            return;
+          }
         }
+        recordAndValidateOrdinalMapping(n, rhs);
+        return;
+      }
 
-        Map<String, Integer> mapping = new LinkedHashMap<>();
-        Set<Integer> ordinals = new LinkedHashSet<>();
-        for (Node c = rhs.getFirstChild(); c != null; c = c.getNext()) {
-          if (!c.isStringKey() && !c.isStringLit()) {
-            compiler.report(JSError.make(c, INVALID_ORDINAL_MAPPING, "non-string key"));
+      if (n.isAssign()) {
+        Node lhs = n.getFirstChild();
+        if (lhs.matchesName(ORDINAL_VAR_NAME)) {
+          if (isNonGlobalOrdinalVar(t)) {
             return;
           }
-          String key = c.getString();
-          if (mapping.containsKey(key)) {
-            compiler.report(JSError.make(c, INVALID_ORDINAL_MAPPING, "duplicate key: " + key));
-            return;
-          }
-          Node child = c.getFirstChild();
-          Double doubleValue = NodeUtil.getNumberValue(child);
-          int intValue = doubleValue != null ? doubleValue.intValue() : -1;
-          if (child.isTrue() || child.isFalse()) {
-            intValue = child.isTrue() ? TRUE_VALUE : FALSE_VALUE;
-          } else if (!child.isNumber() || intValue < 0 || intValue != doubleValue) {
+          if (!sawVarDeclaration || !parent.isExprResult() || !t.inGlobalHoistScope()) {
             compiler.report(
                 JSError.make(
-                    c, INVALID_ORDINAL_MAPPING, "value not a boolean or whole number literal"));
-            return;
-          } else if (ordinals.contains(intValue)) {
-            compiler.report(
-                JSError.make(c, INVALID_ORDINAL_MAPPING, "duplicate ordinal: " + intValue));
+                    n, INVALID_ORDINAL_MAPPING, "must be initialized in a global var declaration"));
             return;
           }
-          mapping.put(key, intValue);
-          ordinals.add(intValue);
+          recordAndValidateOrdinalMapping(n, n.getSecondChild());
+          return;
+        } else if (NodeUtil.isNormalGet(lhs) && lhs.getFirstChild().matchesName(ORDINAL_VAR_NAME)) {
+          if (isNonGlobalOrdinalVar(t)) {
+            return;
+          }
+          compiler.report(
+              JSError.make(n, INVALID_ORDINAL_MAPPING, "cannot mutate properties after init"));
+          return;
         }
-        ReplaceToggles.this.ordinalMapping = ImmutableMap.copyOf(mapping);
-
-        // NOTE: We do not support a simple assignment without `var` since reassignment or later
-        // augmentation (i.e. `CLOSURE_TOGGLE_ORDINALS['foo'] = true`) is not allowed.
-        return;
       }
 
       if (!n.isCall()) {
@@ -185,6 +177,54 @@ class ReplaceToggles implements CompilerPass {
       }
       n.replaceWith(astFactory.createNot(astFactory.createNot(bitAnd)).srcrefTreeIfMissing(n));
       t.reportCodeChange();
+    }
+
+    private void recordAndValidateOrdinalMapping(Node n, @Nullable Node rhs) {
+      if (rhs == null || !rhs.isObjectLit()) {
+        compiler.report(JSError.make(n, INVALID_ORDINAL_MAPPING, "not an object literal"));
+        return;
+      }
+      if (ordinalMapping != null) {
+        compiler.report(JSError.make(n, INVALID_ORDINAL_MAPPING, "multiple initialized copies"));
+        return;
+      }
+
+      Map<String, Integer> mapping = new LinkedHashMap<>();
+      Set<Integer> ordinals = new LinkedHashSet<>();
+      for (Node c = rhs.getFirstChild(); c != null; c = c.getNext()) {
+        if (!c.isStringKey() && !c.isStringLit()) {
+          compiler.report(JSError.make(c, INVALID_ORDINAL_MAPPING, "non-string key"));
+          return;
+        }
+        String key = c.getString();
+        if (mapping.containsKey(key)) {
+          compiler.report(JSError.make(c, INVALID_ORDINAL_MAPPING, "duplicate key: " + key));
+          return;
+        }
+        Node child = c.getFirstChild();
+        Double doubleValue = NodeUtil.getNumberValue(child);
+        int intValue = doubleValue != null ? doubleValue.intValue() : -1;
+        if (child.isTrue() || child.isFalse()) {
+          intValue = child.isTrue() ? TRUE_VALUE : FALSE_VALUE;
+        } else if (!child.isNumber() || intValue < 0 || intValue != doubleValue) {
+          compiler.report(
+              JSError.make(
+                  c, INVALID_ORDINAL_MAPPING, "value not a boolean or whole number literal"));
+          return;
+        } else if (ordinals.contains(intValue)) {
+          compiler.report(
+              JSError.make(c, INVALID_ORDINAL_MAPPING, "duplicate ordinal: " + intValue));
+          return;
+        }
+        mapping.put(key, intValue);
+        ordinals.add(intValue);
+      }
+      ReplaceToggles.this.ordinalMapping = ImmutableMap.copyOf(mapping);
+    }
+
+    private static boolean isNonGlobalOrdinalVar(NodeTraversal t) {
+      Var var = t.getScope().getVar(ORDINAL_VAR_NAME);
+      return var != null && !var.isGlobal();
     }
   }
 }
