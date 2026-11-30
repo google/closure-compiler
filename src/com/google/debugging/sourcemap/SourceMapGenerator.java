@@ -16,14 +16,13 @@
 
 package com.google.debugging.sourcemap;
 
-
 import java.io.IOException;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Collects information mapping the generated (compiled) source back to
- * its original source for debugging purposes
+ * Collects information mapping the generated (compiled) source back to its original source for
+ * debugging purposes
  */
 public interface SourceMapGenerator {
 
@@ -31,8 +30,7 @@ public interface SourceMapGenerator {
    * Appends the source map to the given buffer.
    *
    * @param out The stream to which the map will be appended.
-   * @param name The name of the generated source file that this source map
-   *   represents.
+   * @param name The name of the generated source file that this source map represents.
    */
   void appendTo(Appendable out, String name) throws IOException;
 
@@ -47,49 +45,48 @@ public interface SourceMapGenerator {
       throws IOException;
 
   /**
-   * Resets the source map for reuse. A reset needs to be called between
-   * each generated output file.
+   * Resets the source map for reuse. A reset needs to be called between each generated output file.
    */
   void reset();
 
   /**
-   * Adds a mapping for the given node.  Mappings must be added in order.
-   * @param sourceName The file name to use in the generate source map
-   *     to represent this source.
-   * @param symbolName The symbol name associated with this position in the
-   *     source map.
-   * @param sourceStartPosition The starting position in the original source for
-   *     represented range outputStartPosition to outputEndPosition in the
-   *     generated file.
+   * Adds a mapping for the given node. Mappings must be added in order.
+   *
+   * @param sourceName The file name to use in the generate source map to represent this source.
+   * @param symbolName The symbol name associated with this position in the source map.
+   * @param sourceStartPosition The starting position in the original source for represented range
+   *     outputStartPosition to outputEndPosition in the generated file.
    * @param outputStartPosition The position on the starting line
    * @param outputEndPosition The position on the ending line.
    */
-  void addMapping(String sourceName, @Nullable String symbolName,
-           FilePosition sourceStartPosition,
-           FilePosition outputStartPosition, FilePosition outputEndPosition);
+  void addMapping(
+      String sourceName,
+      @Nullable String symbolName,
+      FilePosition sourceStartPosition,
+      FilePosition outputStartPosition,
+      FilePosition outputEndPosition);
 
   /**
    * Adds a sourcesContent entry for the corresponding source.
+   *
    * @param source The source name.
    * @param content The source content.
    */
   void addSourcesContent(String source, String content);
 
   /**
-   * Sets the prefix used for wrapping the generated source file before
-   * it is written. This ensures that the source map is adjusted for the
-   * change in character offsets.
+   * Sets the prefix used for wrapping the generated source file before it is written. This ensures
+   * that the source map is adjusted for the change in character offsets.
    *
    * @param prefix The prefix that is added before the generated source code.
    */
   void setWrapperPrefix(String prefix);
 
   /**
-   * Sets the source code that exists in the buffer for which the
-   * generated code is being generated. This ensures that the source map
-   * accurately reflects the fact that the source is being appended to
-   * an existing buffer and as such, does not start at line 0, position 0
-   * but rather some other line and position.
+   * Sets the source code that exists in the buffer for which the generated code is being generated.
+   * This ensures that the source map accurately reflects the fact that the source is being appended
+   * to an existing buffer and as such, does not start at line 0, position 0 but rather some other
+   * line and position.
    *
    * @param offsetLine The index of the current line being printed.
    * @param offsetIndex The column index of the current character being printed.
@@ -105,4 +102,15 @@ public interface SourceMapGenerator {
    * it.
    */
   default void setMergeIdenticalSegments(boolean mergeIdenticalSegments) {}
+
+  /**
+   * Provides the generated code so mapped segments whose span contains only separator characters
+   * ({@code , ) ; :} and whitespace) can be omitted. Pass {@code null} to disable. Generators that
+   * do not support this ignore it.
+   *
+   * <p>Because mappings are checked using final shifted line and column coordinates (including any
+   * {@link #setWrapperPrefix} and {@link #setStartingPosition} offsets), {@code generatedCode} must
+   * contain the final offset/wrapped output, including any prefix or preceding buffer text.
+   */
+  default void setGeneratedCodeForSeparatorPruning(@Nullable CharSequence generatedCode) {}
 }

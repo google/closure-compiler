@@ -112,6 +112,12 @@ public final class SourceMapGeneratorV3 implements SourceMapGenerator {
    */
   private boolean mergeIdenticalSegments = true;
 
+  /**
+   * Generated code used to omit mapped segments whose span holds only separators ({@code , ) ; :}
+   * and whitespace), or {@code null} when separator pruning is disabled.
+   */
+  private @Nullable CharSequence generatedCodeForSeparatorPruning;
+
   /** {@inheritDoc} */
   @Override
   public void reset() {
@@ -124,6 +130,7 @@ public final class SourceMapGeneratorV3 implements SourceMapGenerator {
     lastSourceFileIndex = -1;
     offsetPosition = new FilePosition(0, 0);
     prefixPosition = new FilePosition(0, 0);
+    generatedCodeForSeparatorPruning = null;
   }
 
   /**
@@ -147,6 +154,11 @@ public final class SourceMapGeneratorV3 implements SourceMapGenerator {
   @Override
   public void setMergeIdenticalSegments(boolean mergeIdenticalSegments) {
     this.mergeIdenticalSegments = mergeIdenticalSegments;
+  }
+
+  @Override
+  public void setGeneratedCodeForSeparatorPruning(@Nullable CharSequence generatedCode) {
+    this.generatedCodeForSeparatorPruning = generatedCode;
   }
 
   /**
@@ -857,6 +869,10 @@ public final class SourceMapGeneratorV3 implements SourceMapGenerator {
     // when the entry being visited is on previousLine.
     private @Nullable Mapping previousMapping;
 
+    private int trackedCodeLine = -1;
+    private int codeLineStart;
+    private int codeLineEnd;
+
     LineMapper(Appendable out, int maxLine) {
       this.out = out;
       this.maxLine = maxLine;
@@ -879,7 +895,12 @@ public final class SourceMapGeneratorV3 implements SourceMapGenerator {
           // entry.
           boolean merge =
               mergeIdenticalSegments && previousLine == line && hasSameOrigin(m, previousMapping);
-          if (!merge) {
+          boolean prune =
+              !merge
+                  && generatedCodeForSeparatorPruning != null
+                  && nextLine == line
+                  && isSeparatorOnlySpan(m, line, col, nextCol);
+          if (!merge && !prune) {
             if (previousLine == line) { // not the first entry for the line
               out.append(',');
             }
@@ -901,6 +922,58 @@ public final class SourceMapGeneratorV3 implements SourceMapGenerator {
         closeLine(false);
         openLine(false);
       }
+    }
+
+    private boolean isSeparatorOnlySpan(@Nullable Mapping m, int line, int col, int endCol) {
+      CharSequence code = generatedCodeForSeparatorPruning;
+      if (m == null || code == null) {
+        return false;
+      }
+      if (trackedCodeLine < 0) {
+        trackedCodeLine = 0;
+        codeLineStart = 0;
+        codeLineEnd = indexOfNewline(code, 0);
+      }
+      while (trackedCodeLine < line && codeLineStart >= 0) {
+        trackedCodeLine++;
+        if (codeLineEnd >= code.length()) {
+          codeLineStart = -1;
+        } else {
+          codeLineStart = codeLineEnd + 1;
+          codeLineEnd = indexOfNewline(code, codeLineStart);
+        }
+      }
+      if (codeLineStart < 0) {
+        return false;
+      }
+      if (col < 0 || col >= endCol || endCol > codeLineEnd - codeLineStart) {
+        return false;
+      }
+      int start = codeLineStart + col;
+      int end = codeLineStart + endCol;
+      for (int i = start; i < end; i++) {
+        if (!isSeparatorChar(code.charAt(i))) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    private static int indexOfNewline(CharSequence s, int from) {
+      for (int i = from; i < s.length(); i++) {
+        if (s.charAt(i) == '\n') {
+          return i;
+        }
+      }
+      return s.length();
+    }
+
+    /**
+     * Returns whether {@code c} is a separator that never starts a token and is not a closing
+     * {@code }} or {@code ]} (where JS engines record implicit function returns and array stores).
+     */
+    private static boolean isSeparatorChar(char c) {
+      return c == ',' || c == ')' || c == ';' || c == ':' || c == ' ' || c == '\t' || c == '\r';
     }
 
     /**

@@ -311,6 +311,19 @@ public final class SourceMap {
     generator.setMergeIdenticalSegments(mergeIdenticalSegments);
   }
 
+  /**
+   * Provides the generated code so mapped segments whose span contains only separator characters
+   * ({@code , ) ; :} and whitespace) are omitted when {@link #appendTo} writes the map. Pass {@code
+   * null} to disable.
+   *
+   * <p>Because mappings are checked using final shifted line and column coordinates (including any
+   * {@link #setWrapperPrefix} and {@link #setStartingPosition} offsets), {@code generatedCode} must
+   * contain the final offset/wrapped output, including any prefix or preceding buffer text.
+   */
+  public void setGeneratedCodeForSeparatorPruning(@Nullable CharSequence generatedCode) {
+    generator.setGeneratedCodeForSeparatorPruning(generatedCode);
+  }
+
   /** */
   public void setPrefixMappings(List<? extends LocationMapping> sourceMapLocationMappings) {
     this.prefixMappings = sourceMapLocationMappings;
