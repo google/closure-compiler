@@ -2457,15 +2457,21 @@ public final class InstrumentAsyncContextTest extends CompilerTestCase {
         """);
   }
 
-  // Test that only the yield is instrumented, but that awaits are left alone.
+  // TODO(b/590372704): Even when instrumentAwait=false, async generators are instrumented with
+  // `ᵃᶜresume()` at entry and RewriteAsyncIteration lowers `await` and `for await` inside them into
+  // `yield`s on the backing generator, so leaving them uninstrumented leaks the generator's
+  // AsyncContext on suspension.
   @Test
-  public void testNoInstrumentAwait_asyncGenerator() {
+  public void testNoInstrumentAwait_asyncGenerator_knownBug() {
     instrumentAwait = false;
     test(
         """
         const v = new AsyncContext.Variable();
         v.run(100, () => {});
         async function* f() {
+          const inner = async () => {
+            await 0;
+          };
           yield await 1;
         }
         """,
@@ -2479,9 +2485,110 @@ public final class InstrumentAsyncContextTest extends CompilerTestCase {
           return async function*() {
             ᵃᶜresume$0();
             try {
+              const inner = async () => {
+                await 0;
+              };
               ᵃᶜresume$0(yield ᵃᶜsuspend$0(await 1));
             } finally {
               ᵃᶜsuspend$0();
+            }
+          }();
+        }
+        """);
+  }
+
+  // TODO(b/590372704): `for await` inside an async generator is also lowered to `yield`s on the
+  // backing generator by RewriteAsyncIteration and must be instrumented even when
+  // instrumentAwait=false.
+  @Test
+  public void testNoInstrumentAwait_asyncGeneratorForAwait_knownBug() {
+    instrumentAwait = false;
+    test(
+        """
+        const v = new AsyncContext.Variable();
+        v.run(100, () => {});
+        async function* f(xs) {
+          for await (const {a = g()} of xs) {
+            yield a;
+          }
+        }
+        """,
+        """
+        const v = new AsyncContext.Variable();
+        v.run(100, () => {});
+        function f(xs) {
+          var ᵃᶜfactory$0 = $jscomp.asyncContextStart(1);
+          var ᵃᶜsuspend$0 = ᵃᶜfactory$0();
+          var ᵃᶜresume$0 = ᵃᶜfactory$0(1);
+          return async function*() {
+            ᵃᶜresume$0();
+            try {
+              for await (const {a = g()} of xs) {
+                ᵃᶜresume$0(yield ᵃᶜsuspend$0(a));
+              }
+            } finally {
+              ᵃᶜsuspend$0();
+            }
+          }();
+        }
+        """);
+  }
+
+  // TODO(b/590372704): `return await` inside an async generator (both bare and inside `try`) must
+  // suspend before yielding the AWAIT_VALUE ActionRecord and mark enclosing `catch`/`finally`
+  // blocks for `ᵃᶜresume()`.
+  @Test
+  public void testNoInstrumentAwait_asyncGeneratorReturnAwait_knownBug() {
+    instrumentAwait = false;
+    test(
+        """
+        const v = new AsyncContext.Variable();
+        v.run(100, () => {});
+        async function* f() {
+          return await 1;
+        }
+        async function* g() {
+          try {
+            return await 2;
+          } catch (e) {
+            handle(e);
+          } finally {
+            cleanup();
+          }
+        }
+        """,
+        """
+        const v = new AsyncContext.Variable();
+        v.run(100, () => {});
+        function f() {
+          var ᵃᶜfactory$0 = $jscomp.asyncContextStart(1);
+          var ᵃᶜsuspend$0 = ᵃᶜfactory$0();
+          var ᵃᶜresume$0 = ᵃᶜfactory$0(1);
+          return async function*() {
+            ᵃᶜresume$0();
+            try {
+              return await 1;
+            } finally {
+              ᵃᶜsuspend$0();
+            }
+          }();
+        }
+        function g() {
+          var ᵃᶜfactory$2 = $jscomp.asyncContextStart(1);
+          var ᵃᶜsuspend$2 = ᵃᶜfactory$2();
+          var ᵃᶜresume$2 = ᵃᶜfactory$2(1);
+          return async function*() {
+            ᵃᶜresume$2();
+            try {
+              try {
+                return await 2;
+              } catch (e) {
+                handle(e);
+              } finally {
+                cleanup();
+              }
+            } finally {
+              ᵃᶜsuspend$2();
             }
           }();
         }
