@@ -961,6 +961,31 @@ public final class RemoveUnusedCodeClassPropertiesTest extends CompilerTestCase 
   }
 
   @Test
+  public void testUnreadGetterOnlyPrivateAccessorAssignment_knownBug() {
+    // Expected behavior: `this.#ro = 2` is kept, or reported as an error. Natively it always throws
+    // a TypeError, because `#ro` has a getter but no setter.
+    //
+    // TODO(b/236744850): A write to a getter-only private accessor that is never read is removed.
+    // Current behavior: `#ro` is never read, so `get #ro() {...}` and `this.#ro = 2` are removed.
+    // Why it's a bug: natively `new C().w()` throws a TypeError; with this output, it returns
+    //   undefined.
+    test(
+        """
+        class C {
+          get #ro() { return 1; }
+          w() { this.#ro = 2; }
+        }
+        new C().w();
+        """,
+        """
+        class C {
+          w() {}
+        }
+        new C().w();
+        """);
+  }
+
+  @Test
   public void testUnusedPrivateMethodOfObjectInitializedTwice_wontFix() {
     // Won't fix (b/236744850): An unused private method is removed, so initializing the same object
     // twice no longer throws.

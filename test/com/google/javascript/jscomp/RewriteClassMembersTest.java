@@ -7422,6 +7422,46 @@ public final class RewriteClassMembersTest extends CompilerTestCase {
   }
 
   @Test
+  public void testWriteToGetterOnlyPrivateAccessor_knownBug() {
+    // Expected behavior: a compile error, like the one for an assignment to a private method.
+    // Natively `this.#ro = 2` always throws a TypeError, because `#ro` has a getter but no setter.
+    //
+    // TODO(b/236744850): A write to a private accessor that has no setter is accepted.
+    // Current behavior: no error is reported, and the write is lowered to an assignment to the
+    //   getter-only property `ro` of the private record.
+    // Why it's a bug: the lowered assignment throws only in strict mode, so non-strict output
+    //   ignores the write instead of throwing.
+    test(
+        """
+        class C {
+          get #ro() { return 1; }
+          write() {
+            this.#ro = 2;
+          }
+        }
+        """,
+        """
+        const PRIVATE_MAP$0 = new $jscomp.PrivateMap();
+        const PRIVATE_PROTO$1 = Object.create(null, {
+          ro: {
+            get: function() {
+              return 1;
+            }
+          }
+        });
+        class C {
+          constructor() {
+            const PRIVATE$2 = Object.create(PRIVATE_PROTO$1);
+            PRIVATE_MAP$0.set(this, PRIVATE$2);
+          }
+          write() {
+            PRIVATE_MAP$0.get(this).ro = 2;
+          }
+        }
+        """);
+  }
+
+  @Test
   public void testDirectEvalInClassWithPrivateElements_knownBug() {
     // Expected behavior: `Es6NormalizeClasses` reports `JSC_CANNOT_CONVERT_YET`. Code that a
     // direct `eval` runs inside `C` can use `#x` natively, but not once `#x` is lowered, and the
