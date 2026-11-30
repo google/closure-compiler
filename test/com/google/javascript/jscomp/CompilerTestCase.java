@@ -1684,6 +1684,14 @@ public abstract class CompilerTestCase {
     Node expectedRoot = parseExpectedJs(expectedExterns);
     assertThat(compiler.getErrors()).isEmpty();
 
+    // Note: Normalize.process(externs, root) also mutates `externs` (e.g. IS_CONSTANT_NAME and
+    // JSDoc placement), while parseExpectedJs(expectedExterns) leaves `expectedRoot` unnormalized
+    // unless enableNormalizeExpectedOutput() (parsed as `mainRoot`) or disableCompareAsTree() is
+    // set.
+    if (normalizeEnabled) {
+      normalizeActualCode(compiler, externs, root);
+    }
+
     // Call "beforePass" as some passes ask for the index of the current pass being run and expect
     // it to be >= 0.
     compiler.beforePass(this.getName());

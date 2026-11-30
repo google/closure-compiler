@@ -17,6 +17,7 @@
 package com.google.javascript.jscomp;
 
 import static com.google.common.base.Preconditions.checkNotNull;
+import static com.google.common.base.Preconditions.checkState;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.collect.ImmutableSet;
@@ -92,6 +93,7 @@ class IsolatePolyfills implements CompilerPass {
 
   @Override
   public void process(Node externs, Node root) {
+    checkState(compiler.getLifeCycleStage().isNormalized());
     // Calculate the set of polyfills that are actually present in the AST. It may be a subset of
     // the potential polyfills which PolyfillFindingCallback finds (it's fine if it's a superset.)
     ImmutableSet<String> injectedPolyfills = findAllInjectedPolyfills();

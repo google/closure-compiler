@@ -58,6 +58,7 @@ public final class IsolatePolyfillsTest extends CompilerTestCase {
   @Before
   public void setUp() throws Exception {
     super.setUp();
+    enableNormalize();
     polyfillTable.clear();
     polyfillsToInject.clear();
     allowExternsChanges();
@@ -93,7 +94,7 @@ public final class IsolatePolyfillsTest extends CompilerTestCase {
     String jscompPolyfillName =
         this.enablePropertyFlattening ? "$jscomp$polyfill" : "$jscomp.polyfill";
 
-    StringBuilder syntheticCode = new StringBuilder().append("var $jscomp = {};\n");
+    StringBuilder syntheticCode = new StringBuilder().append("/** @const */ var $jscomp = {};\n");
 
     for (String polyfill : polyfillsToInject) {
       // $jscomp.polyfill('syntheticName');
@@ -254,7 +255,26 @@ public final class IsolatePolyfillsTest extends CompilerTestCase {
     addLibrary("Map", "es6", "es5", "es6/map");
 
     setLanguage(ES6, ES5);
-    testSameWithPolyfills("/** @constructor */ var Map = function() {}; new Map();");
+    test(
+        externs("var Map;"),
+        srcs(
+            buildPolyfillJs()
+                + """
+                function f() {
+                  /** @constructor */
+                  var Map = function() {};
+                  new Map();
+                }
+                """),
+        expected(
+            buildPolyfillJs()
+                + """
+                function f() {
+                  /** @constructor */
+                  var Map$jscomp$1 = function() {};
+                  new Map$jscomp$1();
+                }
+                """));
   }
 
   @Test
@@ -297,7 +317,24 @@ public final class IsolatePolyfillsTest extends CompilerTestCase {
     addLibrary("Math.clz32", "es6", "es5", "es6/math/clz32");
 
     setLanguage(ES6, ES5);
-    testSameWithPolyfills("var Math = {clz32: function() {}}; Math.clz32(x);");
+    test(
+        externs("var Math;"),
+        srcs(
+            buildPolyfillJs()
+                + """
+                function f() {
+                  var Math = {clz32: function() {}};
+                  Math.clz32(x);
+                }
+                """),
+        expected(
+            buildPolyfillJs()
+                + """
+                function f() {
+                  var Math$jscomp$1 = {clz32: function() {}};
+                  Math$jscomp$1.clz32(x);
+                }
+                """));
   }
 
   @Test
