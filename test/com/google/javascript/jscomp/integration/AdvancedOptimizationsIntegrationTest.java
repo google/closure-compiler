@@ -3710,4 +3710,86 @@ public final class AdvancedOptimizationsIntegrationTest extends IntegrationTestC
         });
         """);
   }
+
+  @Test
+  public void testDestructuringAfterEarlyReturn_es2020_knownBug() {
+    CompilerOptions options = createCompilerOptions();
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT_2020);
+    externs =
+        ImmutableList.<SourceFile>builder()
+            .addAll(externs)
+            .add(new TestExternsBuilder().addConsole().buildExternsFile("extra_externs.js"))
+            .build();
+
+    // TODO(b/589806379): MinimizeExitPoints rewrites destructuring `let`/`const` declarations after
+    // an early return to unnormalized `var` destructuring, failing ValidityCheck under EVERY_PASS.
+    RuntimeException thrown =
+        assertThrows(
+            RuntimeException.class,
+            () ->
+                compile(
+                    options,
+                    """
+                    function f(skip, fn) {
+                      if (skip) return;
+                      const [a, b] = fn();
+                      console.log(a, b);
+                    }
+                    function g(skip, fn) {
+                      if (skip) return;
+                      let {x, y} = fn();
+                      console.log(x, y);
+                    }
+                    window['f'] = f;
+                    window['g'] = g;
+                    """));
+    assertThat(thrown).hasMessageThat().contains("Validity check failed for peepholeOptimizations");
+    assertThat(thrown)
+        .hasCauseThat()
+        .hasCauseThat()
+        .hasCauseThat()
+        .hasMessageThat()
+        .contains("Normalize constraints violated:\nVar destructuring declaration rewritten");
+  }
+
+  @Test
+  public void testDestructuringAfterEarlyReturn_simpleOptimizations_es2020_knownBug() {
+    CompilerOptions options = createCompilerOptions();
+    CompilationLevel.SIMPLE_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT_2020);
+    externs =
+        ImmutableList.<SourceFile>builder()
+            .addAll(externs)
+            .add(new TestExternsBuilder().addConsole().buildExternsFile("extra_externs.js"))
+            .build();
+
+    // TODO(b/589806379): MinimizeExitPoints rewrites destructuring `let`/`const` declarations after
+    // an early return to unnormalized `var` destructuring, failing ValidityCheck under EVERY_PASS.
+    RuntimeException thrown =
+        assertThrows(
+            RuntimeException.class,
+            () ->
+                compile(
+                    options,
+                    """
+                    function f(skip, fn) {
+                      if (skip) return;
+                      const [a, b] = fn();
+                      console.log(a, b);
+                    }
+                    function g(skip, fn) {
+                      if (skip) return;
+                      let {x, y} = fn();
+                      console.log(x, y);
+                    }
+                    """));
+    assertThat(thrown).hasMessageThat().contains("Validity check failed for peepholeOptimizations");
+    assertThat(thrown)
+        .hasCauseThat()
+        .hasCauseThat()
+        .hasCauseThat()
+        .hasMessageThat()
+        .contains("Normalize constraints violated:\nVar destructuring declaration rewritten");
+  }
 }
