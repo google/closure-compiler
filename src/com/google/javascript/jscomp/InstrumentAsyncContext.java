@@ -156,7 +156,7 @@ public class InstrumentAsyncContext implements CompilerPass, NodeTraversal.Callb
 
   /**
    * Returns the non-arrow function whose {@code super} binding the given {@code super} node uses,
-   * or null if it is bound by a class field initializer instead.
+   * or {@code null} if it is bound by a class field initializer instead.
    */
   private static @Nullable Node findSuperBindingFunction(Node superNode) {
     for (Node child = superNode, parent = superNode.getParent();
@@ -171,7 +171,7 @@ public class InstrumentAsyncContext implements CompilerPass, NodeTraversal.Callb
         return null;
       }
     }
-    return null;
+    throw new IllegalStateException("Unexpected super node: " + superNode);
   }
 
   // When we see a reentrance node, we need to do several things:
@@ -229,8 +229,8 @@ public class InstrumentAsyncContext implements CompilerPass, NodeTraversal.Callb
    * Replaces {@code await EXPR} with {@code ᵃᶜresume(await ᵃᶜsuspend(EXPR))} (and likewise for
    * {@code yield}), omitting the outer {@code ᵃᶜresume(...)} when directly under {@code return}
    * since nothing in the function runs after it settles except enclosing {@code catch}/{@code
-   * finally} blocks (which resume themselves) and the function-level {@code finally { ᵃᶜsuspend();
-   * }} (a no-op when already suspended).
+   * finally} blocks (which resume themselves) and the function-level {@code finally} block's {@code
+   * ᵃᶜsuspend()} call (a no-op when already suspended).
    */
   private static void wrapReentrance(Node n, FunctionContext functionContext) {
     // Wrap yielded/awaited expression with a ᵃᶜsuspend(...) call
@@ -302,13 +302,7 @@ public class InstrumentAsyncContext implements CompilerPass, NodeTraversal.Callb
       n = parent;
       parent = n.getParent();
     }
-    if (!parent.isBlock()) {
-      // NOTE: if the for-await-of is _not_ the child of a block, we could be in trouble.
-      Node block = IR.block();
-      n.replaceWith(block);
-      block.addChildToFront(n);
-      n = block;
-    }
+    checkState(parent.isBlock(), parent);
     IR.exprResult(functionContext.resume().srcrefTreeIfMissing(arg)).insertAfter(n);
   }
 

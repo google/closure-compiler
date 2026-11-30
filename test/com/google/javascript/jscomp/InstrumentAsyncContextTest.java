@@ -260,7 +260,6 @@ public final class InstrumentAsyncContextTest extends CompilerTestCase {
         """);
   }
 
-  // Await nodes within the for-await should also be instrumented appropriately.
   // Labels stay attached to the loop, and the resume call goes after the labeled statement.
   @Test
   public void testLabeledForAwait() {
@@ -366,6 +365,45 @@ public final class InstrumentAsyncContextTest extends CompilerTestCase {
               ᵃᶜresume$0();
               try {
                 const {a = g()} = FOR_AWAIT$1;
+                {
+                  use(a);
+                }
+              } finally {
+                ᵃᶜsuspend$0();
+              }
+            }
+            ᵃᶜresume$0();
+          } finally {
+            ᵃᶜsuspend$0();
+          }
+        }
+        """);
+  }
+
+  @Test
+  public void testForAwaitWithAwaitInDestructuringHead() {
+    test(
+        """
+        const v = new AsyncContext.Variable();
+        v.run(100, () => {});
+        async function f(xs) {
+          for await (const {a = await g()} of xs) {
+            use(a);
+          }
+        }
+        """,
+        """
+        const v = new AsyncContext.Variable();
+        v.run(100, () => {});
+        async function f(xs) {
+          var ᵃᶜfactory$0 = $jscomp.asyncContextStart();
+          var ᵃᶜsuspend$0 = ᵃᶜfactory$0();
+          var ᵃᶜresume$0 = ᵃᶜfactory$0(1);
+          try {
+            for await (const FOR_AWAIT$1 of ᵃᶜsuspend$0(xs)) {
+              ᵃᶜresume$0();
+              try {
+                const {a = ᵃᶜresume$0(await ᵃᶜsuspend$0(g()))} = FOR_AWAIT$1;
                 {
                   use(a);
                 }
@@ -540,6 +578,7 @@ public final class InstrumentAsyncContextTest extends CompilerTestCase {
         """);
   }
 
+  // Await nodes within the for-await should also be instrumented appropriately.
   @Test
   public void testForAwaitMixedWithAwait() {
     test(

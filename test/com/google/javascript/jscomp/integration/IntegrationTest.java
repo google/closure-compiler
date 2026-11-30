@@ -6684,11 +6684,21 @@ async function abc() {
 
     assertThat(compiler.getErrors()).isEmpty();
     assertThat(compiler.getWarnings()).isEmpty();
-    // Verifies the parser accepts `await` inside the `for await` destructuring default and that
-    // `InstrumentAsyncContext` instruments the function without failing `DevMode.EVERY_PASS`
-    // (avoiding exact loop-head lowering details tracked under b/586787233).
-    assertThat(CodeSubTree.findNodesAllowEmpty(compiler.getRoot().getLastChild(), Node::isAwait))
-        .isNotEmpty();
+    List<Node> forAwaits =
+        CodeSubTree.findNodesNonEmpty(compiler.getRoot().getLastChild(), Node::isForAwaitOf);
+    assertThat(forAwaits).hasSize(1);
+    Node forAwait = forAwaits.get(0);
+    // The destructuring default `await` is moved out of the `for await` head into the loop body's
+    // `try` block, after the leading `ᵃᶜresume()` call.
+    assertThat(CodeSubTree.findNodesAllowEmpty(forAwait.getFirstChild(), Node::isAwait)).isEmpty();
+    assertThat(CodeSubTree.findNodesAllowEmpty(forAwait.getFirstChild(), Node::isDestructuringLhs))
+        .isEmpty();
+    Node loopBody = forAwait.getLastChild();
+    assertNode(loopBody.getFirstChild()).hasToken(Token.EXPR_RESULT);
+    assertNode(loopBody.getFirstChild().getOnlyChild()).hasToken(Token.CALL);
+    Node loopTry = loopBody.getSecondChild();
+    assertNode(loopTry).hasToken(Token.TRY);
+    assertThat(CodeSubTree.findNodesNonEmpty(loopTry.getFirstChild(), Node::isAwait)).hasSize(1);
     String output = compiler.toSource();
     assertThat(output).contains("asyncContextStart");
     assertThat(output).contains("await");
