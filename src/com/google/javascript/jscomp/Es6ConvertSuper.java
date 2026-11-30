@@ -15,6 +15,7 @@
  */
 package com.google.javascript.jscomp;
 
+import static com.google.common.base.Preconditions.checkNotNull;
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.javascript.jscomp.AstFactory.type;
 import static com.google.javascript.jscomp.TranspilationUtil.CANNOT_CONVERT;
@@ -280,6 +281,7 @@ public final class Es6ConvertSuper extends NodeTraversal.AbstractPostOrderCallba
   @Override
   public void process(Node externs, Node root) {
     checkState(compiler.getLifeCycleStage().isNormalized());
+    checkNotNull(compiler.getAccessorSummary());
     // Might need to synthesize constructors for ambient classes in .d.ts externs
     TranspilationPasses.processTranspile(compiler, externs, FEATURES_TO_RUN_FOR, this);
     TranspilationPasses.processTranspile(compiler, root, FEATURES_TO_RUN_FOR, this);

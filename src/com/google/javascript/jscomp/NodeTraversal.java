@@ -282,8 +282,8 @@ public class NodeTraversal {
     private boolean inLoadModule;
 
     AbstractModuleCallback(AbstractCompiler compiler, ModuleMetadataMap moduleMetadataMap) {
-      this.compiler = compiler;
-      this.moduleMetadataMap = moduleMetadataMap;
+      this.compiler = checkNotNull(compiler);
+      this.moduleMetadataMap = checkNotNull(moduleMetadataMap);
     }
 
     /**

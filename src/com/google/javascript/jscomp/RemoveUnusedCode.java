@@ -352,7 +352,8 @@ class RemoveUnusedCode implements CompilerPass {
   @Override
   public void process(Node externs, Node root) {
     checkState(compiler.getLifeCycleStage().isNormalized());
-    pinnedPropertyNames.addAll(compiler.getExternProperties());
+    checkNotNull(compiler.getAccessorSummary());
+    pinnedPropertyNames.addAll(checkNotNull(compiler.getExternProperties()));
 
     try (LogFile removalLogFile =
             compiler.createOrReopenIndexedLog(this.getClass(), "removals.log");

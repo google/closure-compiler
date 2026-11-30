@@ -77,10 +77,10 @@ final class PolymerBehaviorExtractor {
       GlobalNamespace globalNames,
       ModuleMetadataMap moduleMetadataMap,
       ModuleMap moduleMap) {
-    this.compiler = compiler;
-    this.globalNames = globalNames;
-    this.moduleMetadataMap = moduleMetadataMap;
-    this.moduleMap = moduleMap;
+    this.compiler = checkNotNull(compiler);
+    this.globalNames = checkNotNull(globalNames);
+    this.moduleMetadataMap = checkNotNull(moduleMetadataMap);
+    this.moduleMap = checkNotNull(moduleMap);
   }
 
   /**

@@ -22,7 +22,6 @@ import static com.google.common.base.Preconditions.checkState;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableListMultimap;
-import com.google.common.collect.ImmutableSet;
 import com.google.errorprone.annotations.CanIgnoreReturnValue;
 import com.google.javascript.jscomp.NodeTraversal.ScopedCallback;
 import com.google.javascript.rhino.Node;
@@ -118,6 +117,9 @@ class OptimizeCalls implements CompilerPass {
     if (passes.isEmpty()) {
       return;
     }
+
+    checkNotNull(compiler.getAccessorSummary());
+    checkNotNull(compiler.getExternProperties());
 
     final ReferenceMap references = new ReferenceMap();
     NodeTraversal.traverseRoots(
@@ -409,17 +411,13 @@ class OptimizeCalls implements CompilerPass {
     }
   }
 
-  private static Set<String> safeSet(@Nullable Set<String> set) {
-    return (set != null) ? ImmutableSet.copyOf(set) : ImmutableSet.of();
-  }
-
   private final class ReferenceMapBuildingCallback implements ScopedCallback {
     final Set<String> externProps;
     final ReferenceMap references;
     private Scope globalScope;
 
     ReferenceMapBuildingCallback(ReferenceMap references) {
-      this.externProps = safeSet(compiler.getExternProperties());
+      this.externProps = checkNotNull(compiler.getExternProperties());
       this.references = references;
     }
 

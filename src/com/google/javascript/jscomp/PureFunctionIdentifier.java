@@ -184,6 +184,9 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
   @Override
   public void process(Node externs, Node root, ReferenceMap references) {
     checkState(compiler.getLifeCycleStage().isNormalized());
+    if (!assumeGettersArePure) {
+      checkNotNull(compiler.getAccessorSummary());
+    }
     checkState(
         !hasProcessed, "PureFunctionIdentifier::process may only be called once per instance.");
     this.hasProcessed = true;
@@ -352,7 +355,7 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
 
       case NEW_TARGET:
       case THIS:
-        // These could be an alias to any function. Treat them as an unknown callable.
+      // These could be an alias to any function. Treat them as an unknown callable.
       default:
         return false; // Unsupported call type.
     }
@@ -848,7 +851,7 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
 
         case FOR_AWAIT_OF:
           deprecatedSetSideEffectsForControlLoss(encloserSummary); // Control is lost during await.
-          // Fall through.
+        // Fall through.
         case FOR_OF:
           // e.g.
           // for (const {prop1, prop2} of iterable) {...}

@@ -16,6 +16,8 @@
 
 package com.google.javascript.jscomp.modules;
 
+import static com.google.common.base.Preconditions.checkNotNull;
+
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Sets;
@@ -180,8 +182,8 @@ public class ModuleMapCreator implements CompilerPass {
   private final ModuleMetadataMap moduleMetadataMap;
 
   public ModuleMapCreator(AbstractCompiler compiler, ModuleMetadataMap moduleMetadataMap) {
-    this.compiler = compiler;
-    this.moduleMetadataMap = moduleMetadataMap;
+    this.compiler = checkNotNull(compiler);
+    this.moduleMetadataMap = checkNotNull(moduleMetadataMap);
     this.esModuleProcessor = new EsModuleProcessor(compiler);
     this.closureModuleProcessor = new ClosureModuleProcessor(compiler);
     this.nonEsModuleProcessor = new NonEsModuleProcessor();

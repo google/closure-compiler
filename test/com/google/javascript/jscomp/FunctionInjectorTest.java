@@ -2258,6 +2258,8 @@ public final class FunctionInjectorTest {
     Node mainRoot = tree;
     Normalize.createNormalizeForOptimizations(compiler).process(externsRoot, mainRoot);
     GatherGetterAndSetterProperties.update(compiler, externsRoot, mainRoot);
+    new GatherExternProperties(compiler, GatherExternProperties.Mode.CHECK_AND_OPTIMIZE)
+        .process(externsRoot, mainRoot);
     new PureFunctionIdentifier.Driver(compiler).process(externsRoot, mainRoot);
 
     Normalize normalize = Normalize.createNormalizeForOptimizations(compiler);

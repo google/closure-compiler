@@ -187,7 +187,7 @@ class RenameProperties implements CompilerPass {
     this.reservedNonFirstCharacters = reservedNonFirstCharacters;
     this.nameGenerator = nameGenerator;
     this.propertyRenameEligibilityFilter = propertyRenameEligibilityFilter;
-    externedNames.addAll(compiler.getExternProperties());
+    externedNames.addAll(checkNotNull(compiler.getExternProperties()));
   }
 
   @Override

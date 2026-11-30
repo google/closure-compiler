@@ -15,6 +15,7 @@
  */
 package com.google.javascript.jscomp;
 
+import static com.google.common.base.Preconditions.checkNotNull;
 import static com.google.common.base.Preconditions.checkState;
 
 import com.google.common.collect.LinkedHashMultimap;
@@ -74,7 +75,7 @@ class InlineSimpleMethods implements CompilerPass {
   InlineSimpleMethods(AbstractCompiler compiler) {
     this.compiler = compiler;
     astAnalyzer = compiler.getAstAnalyzer();
-    nonInlineableProperties.addAll(compiler.getExternProperties());
+    nonInlineableProperties.addAll(checkNotNull(compiler.getExternProperties()));
   }
 
   @Override

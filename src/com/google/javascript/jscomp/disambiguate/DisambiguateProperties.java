@@ -17,6 +17,7 @@
 package com.google.javascript.jscomp.disambiguate;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.base.Preconditions.checkNotNull;
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSortedMap.toImmutableSortedMap;
@@ -76,7 +77,7 @@ public final class DisambiguateProperties implements CompilerPass {
       AbstractCompiler compiler, ImmutableSet<String> propertiesThatMustDisambiguate) {
     this.compiler = compiler;
     this.propertiesThatMustDisambiguate = propertiesThatMustDisambiguate;
-    this.registry = this.compiler.getColorRegistry();
+    this.registry = checkNotNull(this.compiler.getColorRegistry());
   }
 
   @Override

@@ -125,8 +125,11 @@ public class AmbiguateProperties implements CompilerPass {
     this.reservedNonFirstCharacters = reservedNonFirstCharacters;
 
     this.externedNames =
-        ImmutableSet.<String>builder().add("prototype").addAll(externProperties).build();
-    this.colorRegistry = compiler.getColorRegistry();
+        ImmutableSet.<String>builder()
+            .add("prototype")
+            .addAll(checkNotNull(externProperties))
+            .build();
+    this.colorRegistry = checkNotNull(compiler.getColorRegistry());
   }
 
   static AmbiguateProperties makePassForTesting(

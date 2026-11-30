@@ -65,11 +65,12 @@ public class DeadPropertyAssignmentElimination implements CompilerPass {
   @Override
   public void process(Node externs, Node root) {
     checkState(compiler.getLifeCycleStage().isNormalized());
-    // GatherExternProperties must be enabled for this pass to safely know what property writes are
-    // eligible for removal.
-    if (compiler.getExternProperties() == null || compiler.getAccessorSummary() == null) {
-      return;
-    }
+    checkNotNull(
+        compiler.getExternProperties(),
+        "GatherExternProperties must run before DeadPropertyAssignmentElimination");
+    checkNotNull(
+        compiler.getAccessorSummary(),
+        "GatherGettersAndSetters must run before DeadPropertyAssignmentElimination");
 
     Set<String> skiplistedPropNames =
         Sets.union(

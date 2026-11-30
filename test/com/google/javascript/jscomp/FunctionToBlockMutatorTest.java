@@ -367,6 +367,8 @@ public final class FunctionToBlockMutatorTest {
 
     Normalize.createNormalizeForOptimizations(compiler).process(externs, js);
     GatherGetterAndSetterProperties.update(compiler, externs, js);
+    new GatherExternProperties(compiler, GatherExternProperties.Mode.CHECK_AND_OPTIMIZE)
+        .process(externs, js);
     new PureFunctionIdentifier.Driver(compiler).process(externs, js);
 
     final Node fnNode = findFunction(script, fnName);

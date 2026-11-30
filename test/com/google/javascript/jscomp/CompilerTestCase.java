@@ -679,6 +679,7 @@ public abstract class CompilerTestCase {
   protected final void enableComputeSideEffects() {
     checkState(this.setUpRan, "Attempted to configure before running setUp().");
     computeSideEffects = true;
+    enableGatherExternProperties();
   }
 
   /**

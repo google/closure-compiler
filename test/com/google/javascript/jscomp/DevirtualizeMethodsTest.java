@@ -46,6 +46,7 @@ public final class DevirtualizeMethodsTest extends CompilerTestCase {
   @Before
   public void customSetUp() throws Exception {
     enableNormalize(); // Required for `OptimizeCalls`.
+    enableGatherExternProperties();
     disableTypeCheck();
   }
 

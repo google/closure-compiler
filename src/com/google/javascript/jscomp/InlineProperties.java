@@ -62,13 +62,13 @@ final class InlineProperties implements CompilerPass {
 
   InlineProperties(AbstractCompiler compiler) {
     this.compiler = compiler;
-    this.registry = compiler.getColorRegistry();
-    invalidateExternProperties();
+    this.registry = checkNotNull(compiler.getColorRegistry());
+    invalidateExternProperties(checkNotNull(compiler.getExternProperties()));
   }
 
-  private void invalidateExternProperties() {
+  private void invalidateExternProperties(ImmutableSet<String> externProperties) {
     // Invalidate properties defined in externs.
-    for (String name : compiler.getExternProperties()) {
+    for (String name : externProperties) {
       props.put(name, INVALIDATED);
     }
   }
