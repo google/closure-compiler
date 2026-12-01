@@ -1335,73 +1335,55 @@ public class InlineFunctionsTest extends CompilerTestCase {
 
   // b/339040894
   @Test
-  public void testInlineIntoComputedKeyOfObjectPatternAssign_knownBug() {
+  public void testInlineIntoComputedKeyOfObjectPatternAssign() {
     // g(o) is evaluated before f1(), so it must be extracted first.
-    // TODO(b/339040894): Fix this crash.
-    IllegalStateException ex =
-        assertThrows(
-            IllegalStateException.class,
-            () ->
-                test(
-                    """
-                    function f1() { chg(); return 'a'; }
-                    var x;
-                    ({[f1()]: x} = g(o));
-                    """,
-                    """
-                    var x;
-                    var JSCompiler_temp_const$jscomp$v0 = g(o);
-                    var JSCompiler_inline_result$jscomp$v1;
-                    {
-                      chg();
-                      JSCompiler_inline_result$jscomp$v1 = 'a';
-                    }
-                    ({[JSCompiler_inline_result$jscomp$v1]: x} = JSCompiler_temp_const$jscomp$v0);
-                    """));
-    assertThat(ex).hasMessageThat().contains("exposeExpression exposed nothing");
+    test(
+        """
+        function f1() { chg(); return 'a'; }
+        var x;
+        ({[f1()]: x} = g(o));
+        """,
+        """
+        var x;
+        var JSCompiler_temp_const$jscomp$v0 = g(o);
+        var JSCompiler_inline_result$jscomp$v1;
+        {
+          chg();
+          JSCompiler_inline_result$jscomp$v1 = 'a';
+        }
+        ({[JSCompiler_inline_result$jscomp$v1]: x} = JSCompiler_temp_const$jscomp$v0);
+        """);
   }
 
   // b/339040894
   @Test
-  public void testInlineIntoComputedKeyOfObjectPatternDeclaration_knownBug() {
-    // TODO(b/339040894): Fix this crash.
-    IllegalStateException ex =
-        assertThrows(
-            IllegalStateException.class,
-            () ->
-                test(
-                    """
-                    function f1() { chg(); return 'a'; }
-                    const {[f1()]: x} = g(o);
-                    """,
-                    """
-                    var JSCompiler_temp_const$jscomp$v0 = g(o);
-                    var JSCompiler_inline_result$jscomp$v1;
-                    {
-                      chg();
-                      JSCompiler_inline_result$jscomp$v1 = 'a';
-                    }
-                    const {[JSCompiler_inline_result$jscomp$v1]: x} = JSCompiler_temp_const$jscomp$v0;
-                    """));
-    assertThat(ex).hasMessageThat().contains("exposeExpression exposed nothing");
+  public void testInlineIntoComputedKeyOfObjectPatternDeclaration() {
+    test(
+        """
+        function f1() { chg(); return 'a'; }
+        const {[f1()]: x} = g(o);
+        """,
+        """
+        var JSCompiler_temp_const$jscomp$v0 = g(o);
+        var JSCompiler_inline_result$jscomp$v1;
+        {
+          chg();
+          JSCompiler_inline_result$jscomp$v1 = 'a';
+        }
+        const {[JSCompiler_inline_result$jscomp$v1]: x} = JSCompiler_temp_const$jscomp$v0;
+        """);
   }
 
   // b/339040894
   @Test
-  public void testNoInlineIntoArrayPatternTarget_knownBug() {
+  public void testNoInlineIntoArrayPatternTarget() {
     // Inlining would require calling f1() before g(o)[Symbol.iterator]().
-    // TODO(b/339040894): Fix this crash.
-    IllegalStateException ex =
-        assertThrows(
-            IllegalStateException.class,
-            () ->
-                testSame(
-                    """
-                    function f1() { chg(); return 'a'; }
-                    var x = {};
-                    [x[f1()]] = g(o);
-                    """));
-    assertThat(ex).hasMessageThat().contains("exposeExpression exposed nothing");
+    testSame(
+        """
+        function f1() { chg(); return 'a'; }
+        var x = {};
+        [x[f1()]] = g(o);
+        """);
   }
 
   @Test

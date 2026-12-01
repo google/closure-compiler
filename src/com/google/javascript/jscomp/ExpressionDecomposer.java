@@ -20,6 +20,7 @@ import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkNotNull;
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.javascript.jscomp.AstFactory.type;
+import static com.google.javascript.jscomp.base.JSCompObjects.identical;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Preconditions;
@@ -214,11 +215,18 @@ class ExpressionDecomposer {
     Node expressionToExpose = nodeWithNonconditionalParent;
     Node expressionParent = expressionToExpose.getParent();
     while (expressionParent != expressionRoot) {
-      checkState(
-          !isConditionalOp(expressionParent) || expressionToExpose.isFirstChildOf(expressionParent),
-          expressionParent);
+      checkState(!EvaluationOrder.isConditionalChild(expressionToExpose), expressionParent);
 
-      if (expressionParent.isAssign()) {
+      if (EvaluationOrder.evaluatesLastChildFirst(expressionParent)) {
+        // e.g. `({[subExpression]: x} = rhs);` or `const {[subExpression]: x} = rhs;`
+        // The rhs is evaluated before the destructuring pattern, so extract it if needed. If we
+        // arrived here from the rhs, there is nothing evaluated before it to extract.
+        Node evaluatedFirst = expressionParent.getLastChild();
+        if (!identical(expressionToExpose, evaluatedFirst)) {
+          exposedSomething =
+              decomposeSubExpressions(evaluatedFirst, null, state) || exposedSomething;
+        }
+      } else if (expressionParent.isAssign()) {
         if (isSafeAssign(expressionParent, state.sideEffects)) {
           // It is always safe to inline "foo()" for expressions such as
           // "a = b = c = foo();"
@@ -232,21 +240,11 @@ class ExpressionDecomposer {
           // in these cases the checks below are necessary.
         } else if (!expressionToExpose.isFirstChildOf(expressionParent)) {
           // Alias "next()" in "next().foo"
-
+          // Destructuring pattern targets were handled above, and name targets are always safe.
           Node left = expressionParent.getFirstChild();
-          switch (left.getToken()) {
-            case ARRAY_PATTERN, // e.g. backoff from exposing expression `getObj()` in
-                // `[getObj().propName] = ...` as the RHS must execute first
-                OBJECT_PATTERN -> { // e.g. backoff from exposing expression`getObj()` in `{a:
-              // getObj().propName} = ...` as the RHS must execute first
-            }
-            case GETELEM, GETPROP ->
-                exposedSomething =
-                    decomposeSubExpressions(left.getFirstChild(), null, state) || exposedSomething;
-            default ->
-                throw new IllegalStateException(
-                    "Expected a property access or destructuring pattern: " + left.toStringTree());
-          }
+          checkState(NodeUtil.isNormalGet(left), "Expected a property access: %s", left);
+          exposedSomething =
+              decomposeSubExpressions(left.getFirstChild(), null, state) || exposedSomething;
         }
       } else if (expressionParent.isCall()
           && NodeUtil.isNormalGet(expressionParent.getFirstChild())) {
@@ -407,7 +405,7 @@ class ExpressionDecomposer {
     for (Node child = subExpression, parent = child.getParent();
         parent != expressionRoot;
         child = parent, parent = child.getParent()) {
-      if (isConditionalOp(parent) && !child.isFirstChildOf(parent)) {
+      if (EvaluationOrder.isConditionalChild(child)) {
         // subExpression is not part of the first child (which is always executed), so
         // parent decides whether subExpression will be executed or not
         result = parent;
@@ -444,6 +442,11 @@ class ExpressionDecomposer {
   }
 
   /**
+   * Extracts {@code n} and its following siblings, up to but excluding {@code stopNode}, as needed
+   * so that the expressions evaluated after them may be moved before them.
+   *
+   * <p>The siblings are visited in AST order, so they must also be evaluated in AST order.
+   *
    * @param n The node with which to start iterating.
    * @param stopNode A node after which to stop iterating.
    * @return Whether any modifications furthering decomposition were made to n.
@@ -453,6 +456,10 @@ class ExpressionDecomposer {
     if (n == null || n == stopNode) {
       return false;
     }
+    checkArgument(
+        n.getNext() == null || !EvaluationOrder.evaluatesLastChildFirst(n.getParent()),
+        "siblings not evaluated in AST order: %s",
+        n);
 
     boolean decomposedSomething = false;
 
@@ -887,16 +894,6 @@ class ExpressionDecomposer {
   }
 
   /**
-   * @return Whether the node is a conditional op.
-   */
-  private static boolean isConditionalOp(Node n) {
-    return switch (n.getToken()) {
-      case HOOK, AND, OR, COALESCE, OPTCHAIN_GETELEM, OPTCHAIN_GETPROP, OPTCHAIN_CALL -> true;
-      default -> false;
-    };
-  }
-
-  /**
    * Finds the statement containing {@code subExpression}.
    *
    * <p>If {@code subExpression} is not contained by a statement where inlining is known to be
@@ -1055,53 +1052,46 @@ class ExpressionDecomposer {
         return requiresDecomposition ? DecompositionType.DECOMPOSABLE : DecompositionType.MOVABLE;
       }
 
-      if (isConditionalOp(parent)) {
-        // Only the first child is always executed, otherwise it must be
-        // decomposed.
-        if (child != parent.getFirstChild()) {
-          requiresDecomposition = true;
+      if (parent.isDestructuringPattern() && !canExposeWithinPattern(parent, child)) {
+        return DecompositionType.UNDECOMPOSABLE;
+      }
+
+      if (EvaluationOrder.isConditionalChild(child)) {
+        if (NodeUtil.isLogicalAssignmentOp(parent)) {
+          // e.g. `x ||= subExpression`. Normalize rewrites these into `x || (x = subExpression)`,
+          // and extractConditional doesn't know how to rewrite them.
+          return DecompositionType.UNDECOMPOSABLE;
         }
-      } else {
-        // Only inline the call if none of the preceding siblings in the
-        // expression have side-effects, and are unaffected by the side-effects,
-        // if any, of the call in question.
-        // NOTE: The siblings are not always in the order in which they are evaluated, so we call
-        // getEvaluationDirection to see in which order to traverse the siblings.
-
+        // The child may not be executed, so it must be decomposed.
+        requiresDecomposition = true;
+      } else if (isSafeAssign(parent, seenSideEffects)) {
         // SPECIAL CASE: Assignment to a simple name
-        if (isSafeAssign(parent, seenSideEffects)) {
-          // It is always safe to inline "foo()" for expressions such as
-          //   "a = b = c = foo();"
-          // As the assignment is unaffected by side effect of "foo()"
-          // and the names assigned-to cannot influence the state before
-          // the call to foo.
-          //
-          // This is not true of more complex LHS values, such as
-          //    a.x = foo();
-          //    next().x = foo();
-          // in these cases the checks below are necessary.
-        } else {
-          // Everything else.
-          EvaluationDirection direction = getEvaluationDirection(parent);
-          for (Node n = getFirstEvaluatedChild(parent, direction);
-              n != null;
-              n = getNextEvaluatedSibling(n, direction)) {
-            if (n == child) {
-              // None of the preceding siblings have side-effects.
-              // This is OK.
-              break;
-            }
-
-            if (isExpressionTreeUnsafe(n, seenSideEffects)) {
-              seenSideEffects = true;
-              requiresDecomposition = true;
-            }
+        // It is always safe to inline "foo()" for expressions such as
+        //   "a = b = c = foo();"
+        // As the assignment is unaffected by side effect of "foo()"
+        // and the names assigned-to cannot influence the state before
+        // the call to foo.
+        //
+        // This is not true of more complex LHS values, such as
+        //    a.x = foo();
+        //    next().x = foo();
+        // in these cases the checks below are necessary.
+      } else {
+        // Only inline the call if none of the siblings evaluated before it have side-effects, and
+        // are unaffected by the side-effects, if any, of the call in question.
+        // NOTE: The siblings are not always evaluated in AST order, e.g. `[a] = rhs`.
+        for (Node n = getFirstEvaluatedChild(parent);
+            !identical(n, child);
+            n = getNextEvaluatedSibling(n)) {
+          if (isExpressionTreeUnsafe(n, seenSideEffects)) {
+            seenSideEffects = true;
+            requiresDecomposition = true;
           }
+        }
 
-          Node first = parent.getFirstChild();
-          if (requiresDecomposition && parent.isCall() && NodeUtil.isNormalGet(first)) {
-            return DecompositionType.DECOMPOSABLE;
-          }
+        Node first = parent.getFirstChild();
+        if (requiresDecomposition && parent.isCall() && NodeUtil.isNormalGet(first)) {
+          return DecompositionType.DECOMPOSABLE;
         }
       }
       // Continue looking up the expression tree.
@@ -1112,42 +1102,50 @@ class ExpressionDecomposer {
     throw new IllegalStateException("Unexpected.");
   }
 
-  private enum EvaluationDirection {
-    FORWARD,
-    REVERSE
-  }
-
   /**
-   * Returns the order in which the given node's children should be evaluated.
+   * Returns whether decomposition can expose expressions within {@code child} of the destructuring
+   * pattern {@code pattern}.
    *
-   * <p>In most cases, this is EvaluationDirection.FORWARD because the AST order matches the actual
-   * evaluation order. A few nodes require reversed evaluation instead.
+   * <p>Decomposition can extract expressions into temporaries, but it cannot extract the property
+   * reads, iterator steps, and assignments that a pattern performs. So exposing something within a
+   * pattern is only possible if none of those happen before {@code child} is evaluated. That is
+   * only the case for the first property of an object pattern that is the direct target of an
+   * assignment or declaration, e.g. {@code ({[subExpression]: x, y} = rhs);}.
+   *
+   * <p>Some cases where this is not possible:
+   *
+   * <ul>
+   *   <li>{@code [x[subExpression]] = rhs;} calls {@code rhs[Symbol.iterator]()} before evaluating
+   *       {@code subExpression}.
+   *   <li>{@code ({y, [subExpression]: x} = rhs);} reads {@code rhs.y} and writes {@code y} before
+   *       evaluating {@code subExpression}.
+   *   <li>{@code ({y: {[subExpression]: x}} = rhs);} reads {@code rhs.y} before evaluating {@code
+   *       subExpression}.
+   * </ul>
    */
-  private static EvaluationDirection getEvaluationDirection(Node node) {
-    switch (node.getToken()) {
-      case DESTRUCTURING_LHS:
-      case ASSIGN:
-      case DEFAULT_VALUE:
-        if (node.getFirstChild().isDestructuringPattern()) {
-          // The lhs of a destructuring assignment is evaluated AFTER the rhs. This is only true for
-          // destructuring, though, not assignments like "first().x = second()" where "first()" is
-          // evaluated first.
-          return EvaluationDirection.REVERSE;
-        }
-      // fall through
-      default:
-        return EvaluationDirection.FORWARD;
+  private static boolean canExposeWithinPattern(Node pattern, Node child) {
+    if (!pattern.isObjectPattern() || !child.isFirstChildOf(pattern)) {
+      return false;
     }
+    Node patternParent = pattern.getParent();
+    return patternParent.isAssign() || patternParent.isDestructuringLhs();
   }
 
-  private Node getFirstEvaluatedChild(Node parent, EvaluationDirection direction) {
-    return direction == EvaluationDirection.FORWARD
-        ? parent.getFirstChild()
-        : parent.getLastChild();
+  /** Returns the child of {@code parent} that is evaluated first. */
+  private static Node getFirstEvaluatedChild(Node parent) {
+    return EvaluationOrder.evaluatesLastChildFirst(parent)
+        ? parent.getLastChild()
+        : parent.getFirstChild();
   }
 
-  private Node getNextEvaluatedSibling(Node node, EvaluationDirection direction) {
-    return direction == EvaluationDirection.FORWARD ? node.getNext() : node.getPrevious();
+  /** Returns the sibling of {@code n} that is evaluated immediately after it, if any. */
+  private static @Nullable Node getNextEvaluatedSibling(Node n) {
+    Node parent = n.getParent();
+    if (EvaluationOrder.evaluatesLastChildFirst(parent)) {
+      // These parents always have exactly two children.
+      return identical(n, parent.getLastChild()) ? parent.getFirstChild() : null;
+    }
+    return n.getNext();
   }
 
   /**

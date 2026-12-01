@@ -19,7 +19,6 @@ package com.google.javascript.jscomp;
 import static com.google.common.truth.Truth.assertThat;
 import static com.google.common.truth.Truth.assertWithMessage;
 import static com.google.javascript.rhino.testing.NodeSubject.assertNode;
-import static org.junit.Assert.assertThrows;
 
 import com.google.common.base.Predicate;
 import com.google.common.collect.ImmutableList;
@@ -92,71 +91,50 @@ public final class ExpressionDecomposerTest {
   }
 
   @Test
-  public void testObjectDestructuring_withComputedKey_doesNotCrash() {
+  public void testObjectDestructuring_withComputedKey_extractsRhsFirst() {
     // computed prop is found to be decomposable
     helperCanExposeExpression(
         DecompositionType.DECOMPOSABLE, "var a; ({ [foo()]: a} = obj);", exprMatchesStr("foo()"));
 
-    // TODO(b/339040894): Fix this crash.
-    IllegalStateException ex =
-        assertThrows(
-            IllegalStateException.class,
-            () ->
-                helperExposeExpression(
-                    "var a; ({ [foo()]: a} = obj);", //
-                    exprMatchesStr("foo()"),
-                    """
-                    var a;
-                    var temp_const$jscomp$0 = obj;
-                    var temp_const$jscomp$1 = foo();
-                    ({ [temp_const$jscomp$1]: a} = temp_const$jscomp$0);
-                    """));
-    assertThat(ex).hasMessageThat().contains("exposeExpression exposed nothing");
+    helperExposeExpression(
+        "var a; ({ [foo()]: a} = obj);",
+        exprMatchesStr("foo()"),
+        """
+        var a;
+        var temp_const$jscomp$0 = obj;
+        ({ [foo()]: a} = temp_const$jscomp$0);
+        """);
   }
 
   @Test
-  public void testObjectDestructuringDeclaration_withComputedKey_extractsRhsFirst_knownBug() {
+  public void testObjectDestructuringDeclaration_withComputedKey_extractsRhsFirst() {
     // b/339040894
     helperCanExposeExpression(
         DecompositionType.DECOMPOSABLE, "const { [foo()]: a} = goo();", exprMatchesStr("foo()"));
 
-    // TODO(b/339040894): Fix this crash.
-    Function<AbstractCompiler, Function<Node, Node>> fooFinder = exprMatchesStr("foo()");
-    IllegalStateException ex =
-        assertThrows(
-            IllegalStateException.class,
-            () ->
-                helperExposeExpression(
-                    "const { [foo()]: a} = goo();",
-                    fooFinder,
-                    """
-                    var temp_const$jscomp$0 = goo();
-                    const { [foo()]: a} = temp_const$jscomp$0;
-                    """));
-    assertThat(ex).hasMessageThat().contains("exposeExpression exposed nothing");
+    helperExposeExpression(
+        "const { [foo()]: a} = goo();",
+        exprMatchesStr("foo()"),
+        """
+        var temp_const$jscomp$0 = goo();
+        const { [foo()]: a} = temp_const$jscomp$0;
+        """);
   }
 
   @Test
-  public void testObjectDestructuring_withComputedKeyAndPropertyTarget_extractsInOrder_knownBug() {
+  public void testObjectDestructuring_withComputedKeyAndPropertyTarget_extractsInOrder() {
     // Evaluation order is: obj, goo(), x, foo(), then the read of the property and the write to
     // x[foo()].
-    // TODO(b/339040894): Fix this crash.
-    Function<AbstractCompiler, Function<Node, Node>> fooFinder = exprMatchesStr("foo()");
-    IllegalStateException ex =
-        assertThrows(
-            IllegalStateException.class,
-            () ->
-                helperExposeExpression(
-                    "var x; ({ [goo()]: x[foo()]} = obj);",
-                    fooFinder,
-                    """
-                    var x;
-                    var temp_const$jscomp$2 = obj;
-                    var temp_const$jscomp$1 = goo();
-                    var temp_const$jscomp$0 = x;
-                    ({ [temp_const$jscomp$1]: temp_const$jscomp$0[foo()]} = temp_const$jscomp$2);
-                    """));
-    assertThat(ex).hasMessageThat().contains("exposeExpression exposed nothing");
+    helperExposeExpression(
+        "var x; ({ [goo()]: x[foo()]} = obj);",
+        exprMatchesStr("foo()"),
+        """
+        var x;
+        var temp_const$jscomp$2 = obj;
+        var temp_const$jscomp$1 = goo();
+        var temp_const$jscomp$0 = x;
+        ({ [temp_const$jscomp$1]: temp_const$jscomp$0[foo()]} = temp_const$jscomp$2);
+        """);
   }
 
   @Test
@@ -166,101 +144,83 @@ public final class ExpressionDecomposerTest {
   }
 
   @Test
-  public void testCannotExpose_withinLaterObjectPatternProperty_knownBug() {
+  public void testCannotExpose_withinLaterObjectPatternProperty() {
     // `obj.b` is read and `b` is written before `foo()` is called. Neither can be extracted.
-    // TODO(b/586571469): This is wrong: these should be UNDECOMPOSABLE.
     helperCanExposeExpression(
-        DecompositionType.DECOMPOSABLE,
+        DecompositionType.UNDECOMPOSABLE,
         "var a, b; ({b, [foo()]: a} = obj);",
         exprMatchesStr("foo()"));
     helperCanExposeExpression(
-        DecompositionType.DECOMPOSABLE,
+        DecompositionType.UNDECOMPOSABLE,
         "var a, b; ({b, [foo()]: a} = {});",
         exprMatchesStr("foo()"));
   }
 
   @Test
-  public void testCannotExpose_withinNestedPattern_knownBug() {
+  public void testCannotExpose_withinNestedPattern() {
     // `obj.b` is read before `foo()` is called.
-    // TODO(b/586571469): This is wrong: these should be UNDECOMPOSABLE.
     helperCanExposeExpression(
-        DecompositionType.DECOMPOSABLE,
+        DecompositionType.UNDECOMPOSABLE,
         "var a; ({b: {[foo()]: a}} = obj);",
         exprMatchesStr("foo()"));
     helperCanExposeExpression(
-        DecompositionType.DECOMPOSABLE, "var a; [{[foo()]: a}] = obj;", exprMatchesStr("foo()"));
+        DecompositionType.UNDECOMPOSABLE, "var a; [{[foo()]: a}] = obj;", exprMatchesStr("foo()"));
   }
 
   @Test
-  public void testCannotExpose_withinArrayPattern_knownBug() {
+  public void testCannotExpose_withinArrayPattern() {
     // `obj[Symbol.iterator]()` is called before `foo()`.
-    // TODO(b/586571469): This is wrong: these should be UNDECOMPOSABLE.
     helperCanExposeExpression(
-        DecompositionType.DECOMPOSABLE, "var x = {}; [x[foo()]] = obj;", exprMatchesStr("foo()"));
+        DecompositionType.UNDECOMPOSABLE, "var x = {}; [x[foo()]] = obj;", exprMatchesStr("foo()"));
     helperCanExposeExpression(
-        DecompositionType.DECOMPOSABLE,
+        DecompositionType.UNDECOMPOSABLE,
         "var x = {}; [...x[foo()]] = obj;",
         exprMatchesStr("foo()"));
   }
 
   @Test
-  public void
-      testObjectDestructuring_withConditionalComputedKey_extractsRhsBeforeConditional_knownBug() {
-    // TODO(b/339040894): This is wrong: `obj` should be extracted before `goo()` is called.
+  public void testObjectDestructuring_withConditionalComputedKey_extractsRhsBeforeConditional() {
     helperExposeExpression(
         "var a; ({[goo() ? foo() : 0]: a} = obj);",
         exprMatchesStr("foo()"),
         """
         var a;
-        var temp$jscomp$0;
-        if (goo()) temp$jscomp$0 = foo(); else temp$jscomp$0 = 0;
-        ({[temp$jscomp$0]: a} = obj);
+        var temp_const$jscomp$0 = obj;
+        var temp$jscomp$1;
+        if (goo()) temp$jscomp$1 = foo(); else temp$jscomp$1 = 0;
+        ({[temp$jscomp$1]: a} = temp_const$jscomp$0);
         """);
   }
 
   @Test
-  public void testObjectDestructuring_withComputedKeyAndRest_extractsRhsFirst_knownBug() {
+  public void testObjectDestructuring_withComputedKeyAndRest_extractsRhsFirst() {
     // The rest is evaluated after the computed key.
-    // TODO(b/339040894): Fix this crash.
-    Function<AbstractCompiler, Function<Node, Node>> fooFinder = exprMatchesStr("foo()");
-    IllegalStateException ex =
-        assertThrows(
-            IllegalStateException.class,
-            () ->
-                helperExposeExpression(
-                    "var a, r; ({[foo()]: a, ...r} = obj);",
-                    fooFinder,
-                    """
-                    var a, r;
-                    var temp_const$jscomp$0 = obj;
-                    ({[foo()]: a, ...r} = temp_const$jscomp$0);
-                    """));
-    assertThat(ex).hasMessageThat().contains("exposeExpression exposed nothing");
+    helperExposeExpression(
+        "var a, r; ({[foo()]: a, ...r} = obj);",
+        exprMatchesStr("foo()"),
+        """
+        var a, r;
+        var temp_const$jscomp$0 = obj;
+        ({[foo()]: a, ...r} = temp_const$jscomp$0);
+        """);
   }
 
   @Test
-  public void testObjectDestructuring_withinComputedKeyOfObjectPattern_extractsInOrder_knownBug() {
+  public void testObjectDestructuring_withinComputedKeyOfObjectPattern_extractsInOrder() {
     // Evaluation order is: obj, goo(), foo().
-    // TODO(b/339040894): Fix this crash.
-    Function<AbstractCompiler, Function<Node, Node>> fooFinder = exprMatchesStr("foo()");
-    IllegalStateException ex =
-        assertThrows(
-            IllegalStateException.class,
-            () ->
-                helperExposeExpression(
-                    "var a, b; ({[({[foo()]: b} = goo())]: a} = obj);",
-                    fooFinder,
-                    """
-                    var a, b;
-                    var temp_const$jscomp$1 = obj;
-                    var temp_const$jscomp$0 = goo();
-                    ({[({[foo()]: b} = temp_const$jscomp$0)]: a} = temp_const$jscomp$1);
-                    """));
-    assertThat(ex).hasMessageThat().contains("exposeExpression exposed nothing");
+    helperExposeExpression(
+        "var a, b; ({[({[foo()]: b} = goo())]: a} = obj);",
+        exprMatchesStr("foo()"),
+        """
+        var a, b;
+        var temp_const$jscomp$1 = obj;
+        var temp_const$jscomp$0 = goo();
+        ({[({[foo()]: b} = temp_const$jscomp$0)]: a} = temp_const$jscomp$1);
+        """);
   }
 
   @Test
-  public void testCannotExpose_logicalAssignmentRhs_knownBug() {
+  public void testCannotExpose_logicalAssignmentRhs() {
     // Normalize rewrites logical assignments, so parse without it. The rhs is conditionally
     // evaluated, and extractConditional cannot rewrite logical assignments.
     for (String code : ImmutableList.of("x ||= foo();", "x &&= foo();", "x ??= foo();")) {
@@ -270,8 +230,7 @@ public final class ExpressionDecomposerTest {
       assertThat(compiler.getErrors()).isEmpty();
       Node call = tree.getLastChild().getFirstChild().getLastChild();
       assertNode(call).isCall();
-      // TODO(b/586571469): This is wrong: this should be UNDECOMPOSABLE.
-      assertThat(decomposer.canExposeExpression(call)).isEqualTo(DecompositionType.DECOMPOSABLE);
+      assertThat(decomposer.canExposeExpression(call)).isEqualTo(DecompositionType.UNDECOMPOSABLE);
     }
   }
 

@@ -186,7 +186,7 @@ public final class AdvancedOptimizationsIntegrationTest extends IntegrationTestC
   }
 
   @Test
-  public void testInlineFunctionWithSideEffectsIntoDestructuringPattern_doesNotCrash_knownBug() {
+  public void testInlineFunctionWithSideEffectsIntoDestructuringPattern_doesNotCrash() {
     CompilerOptions options = createCompilerOptions();
     options.setRuntimeLibraryMode(RuntimeJsLibManager.RuntimeLibraryMode.RECORD_ONLY);
     CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
@@ -202,21 +202,21 @@ public final class AdvancedOptimizationsIntegrationTest extends IntegrationTestC
                 .buildExternsFile("externs.js"));
 
     // g(o) is evaluated before f1(), so it is extracted first.
-    // TODO(b/339040894): Fix this crash.
-    IllegalStateException ex =
-        assertThrows(
-            IllegalStateException.class,
-            () ->
-                test(
-                    options,
-                    """
-                    function f1() { console.log('f1'); return 'a'; }
-                    let x;
-                    ({[f1()]: x} = g(o));
-                    console.log(x);
-                    """,
-                    ""));
-    assertThat(ex).hasMessageThat().contains("exposeExpression exposed nothing");
+    test(
+        options,
+        """
+        function f1() { console.log('f1'); return 'a'; }
+        let x;
+        ({[f1()]: x} = g(o));
+        console.log(x);
+        """,
+        """
+        let x;
+        var JSCompiler_temp_const$jscomp$0 = g(o);
+        console.log('f1');
+        ({a: x} = JSCompiler_temp_const$jscomp$0);
+        console.log(x);
+        """);
   }
 
   @Test
