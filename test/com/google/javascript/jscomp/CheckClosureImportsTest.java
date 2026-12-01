@@ -97,6 +97,9 @@ public class CheckClosureImportsTest extends CompilerTestCase {
   protected CompilerOptions getOptions() {
     CompilerOptions options = super.getOptions();
     options.setWarningLevel(DiagnosticGroups.LINT_CHECKS, CheckLevel.ERROR);
+    options.setWarningLevel(
+        DiagnosticGroup.forType(CheckClosureImports.DESTRUCTURING_DEFAULT_PROVIDE),
+        CheckLevel.WARNING);
     return options;
   }
 
@@ -1026,5 +1029,121 @@ public class CheckClosureImportsTest extends CompilerTestCase {
                 .addChunk("goog.module('test');")
                 .addChunk("goog.require('test');")
                 .build()));
+  }
+
+  @Test
+  public void testDestructuringDefaultProvide_warnsOnGoogRequire() {
+    this.useDefaultModuleMetadata = false;
+    enableCreateModuleMap();
+
+    test(
+        srcs(
+            SourceFile.fromCode(
+                "class.js",
+                "goog.provide('my.Class'); /** @constructor */ my.Class = function() {};"),
+            SourceFile.fromCode(
+                "importer.js", "goog.module('importer'); const {x} = goog.require('my.Class');")),
+        warning(CheckClosureImports.DESTRUCTURING_DEFAULT_PROVIDE));
+  }
+
+  @Test
+  public void testDestructuringDefaultProvide_warnsOnGoogRequireType() {
+    this.useDefaultModuleMetadata = false;
+    enableCreateModuleMap();
+
+    test(
+        srcs(
+            SourceFile.fromCode(
+                "class.js",
+                "goog.provide('my.Class'); /** @constructor */ my.Class = function() {};"),
+            SourceFile.fromCode(
+                "importer.js",
+                "goog.module('importer'); const {x} = goog.requireType('my.Class');")),
+        warning(CheckClosureImports.DESTRUCTURING_DEFAULT_PROVIDE));
+  }
+
+  @Test
+  public void testDestructuringDefaultProvide_noWarningOnDirectRequire() {
+    this.useDefaultModuleMetadata = false;
+    enableCreateModuleMap();
+
+    testNoWarning(
+        srcs(
+            SourceFile.fromCode(
+                "class.js",
+                "goog.provide('my.Class'); /** @constructor */ my.Class = function() {};"),
+            SourceFile.fromCode(
+                "importer.js",
+                "goog.module('importer'); const Class = goog.require('my.Class');")));
+  }
+
+  @Test
+  public void testDestructuringDefaultProvide_noWarningOnUtilityProvide() {
+    this.useDefaultModuleMetadata = false;
+    enableCreateModuleMap();
+
+    testNoWarning(
+        srcs(
+            SourceFile.fromCode(
+                "utils.js", "goog.provide('my.utils'); my.utils.helper = function() {};"),
+            SourceFile.fromCode(
+                "importer.js",
+                "goog.module('importer'); const {helper} = goog.require('my.utils');")));
+  }
+
+  @Test
+  public void testDestructuringDefaultProvide_multiProvideDestructureUtilsNoWarning() {
+    this.useDefaultModuleMetadata = false;
+    enableCreateModuleMap();
+
+    testNoWarning(
+        srcs(
+            SourceFile.fromCode(
+                "multi.js",
+                """
+                goog.provide('my.Class');
+                goog.provide('my.utils');
+                /** @constructor */ my.Class = function() {};
+                my.utils.helper = function() {};
+                """),
+            SourceFile.fromCode(
+                "importer.js",
+                "goog.module('importer'); const {helper} = goog.require('my.utils');")));
+  }
+
+  @Test
+  public void testDestructuringDefaultProvide_multiProvideDestructureClassWarns() {
+    this.useDefaultModuleMetadata = false;
+    enableCreateModuleMap();
+
+    test(
+        srcs(
+            SourceFile.fromCode(
+                "multi.js",
+                """
+                goog.provide('my.Class');
+                goog.provide('my.utils');
+                /** @constructor */ my.Class = function() {};
+                my.utils.helper = function() {};
+                """),
+            SourceFile.fromCode(
+                "importer.js", "goog.module('importer'); const {x} = goog.require('my.Class');")),
+        warning(CheckClosureImports.DESTRUCTURING_DEFAULT_PROVIDE));
+  }
+
+  @Test
+  public void testDestructuringDefaultProvide_allowlistedProtoNamespaceNoWarning() {
+    this.useDefaultModuleMetadata = false;
+    enableCreateModuleMap();
+
+    testNoWarning(
+        srcs(
+            SourceFile.fromCode(
+                "proto.js",
+                "goog.provide('proto.my.Message'); /** @constructor */ proto.my.Message ="
+                    + " function() {};"),
+            SourceFile.fromCode(
+                "importer.js",
+                "goog.module('importer'); const {SubEnum} = goog.require('proto.my.Message');")));
   }
 }

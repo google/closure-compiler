@@ -29,10 +29,12 @@ import static com.google.javascript.jscomp.ClosurePrimitiveErrors.MISSING_MODULE
 import static com.google.javascript.jscomp.ClosurePrimitiveErrors.MODULE_USES_GOOG_MODULE_GET;
 import static com.google.javascript.jscomp.ClosureRewriteModule.INVALID_GET_ALIAS;
 
+import com.google.common.collect.ImmutableSet;
 import com.google.javascript.jscomp.NodeTraversal.AbstractModuleCallback;
 import com.google.javascript.jscomp.deps.ModuleLoader.ResolutionMode;
 import com.google.javascript.jscomp.modules.ModuleMetadataMap;
 import com.google.javascript.jscomp.modules.ModuleMetadataMap.ModuleMetadata;
+import com.google.javascript.jscomp.modules.ModuleMetadataMap.TsExportType;
 import com.google.javascript.rhino.IR;
 import com.google.javascript.rhino.InputId;
 import com.google.javascript.rhino.Node;
@@ -177,6 +179,21 @@ final class CheckClosureImports implements CompilerPass {
       DiagnosticType.error(
           "JSC_ONE_CLOSURE_IMPORT_PER_DECLARATION",
           "There may only be one {0} per var/let/const declaration.");
+
+  static final DiagnosticType DESTRUCTURING_DEFAULT_PROVIDE =
+      DiagnosticType.disabled(
+          "JSC_DESTRUCTURING_DEFAULT_PROVIDE",
+          "Destructuring {0} should not be used on default-style namespace \"{1}\"."
+              + " Please import the namespace directly: const {2} = {0}(''{1}'');");
+
+  private static final ImmutableSet<String> DEFAULT_PROVIDE_DESTRUCTURING_ALLOWLIST =
+      ImmutableSet.of(
+          );
+
+  private static boolean isAllowlistedDefaultProvideDestructuring(String namespace) {
+    return DEFAULT_PROVIDE_DESTRUCTURING_ALLOWLIST.contains(namespace)
+        || namespace.startsWith("proto.");
+  }
 
   static final DiagnosticType INVALID_CLOSURE_IMPORT_CALL =
       DiagnosticType.error(
@@ -506,6 +523,23 @@ final class CheckClosureImports implements CompilerPass {
         }
         t.report(call, MISSING_MODULE_OR_PROVIDE, namespace);
         return;
+      }
+
+      if (isModule && isAliased) {
+        Node declaration = parent.getParent();
+        Node lhs = declaration.getFirstChild();
+        if (lhs.isDestructuringLhs()
+            && requiredModule.isGoogProvide()
+            && !isAllowlistedDefaultProvideDestructuring(namespace)
+            && requiredModule.tsExportTypes().get(namespace) == TsExportType.DEFAULT) {
+          String shortName = namespace.substring(namespace.lastIndexOf('.') + 1);
+          t.report(
+              declaration,
+              DESTRUCTURING_DEFAULT_PROVIDE,
+              importType.callName(),
+              namespace,
+              shortName);
+        }
       }
 
       if (importType.mustBeOrdered()) {
