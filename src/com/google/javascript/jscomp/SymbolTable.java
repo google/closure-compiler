@@ -1042,8 +1042,7 @@ public final class SymbolTable {
 
   /** Index JSDocInfo. */
   void fillJSDocInfo(Node externs, Node root) {
-    NodeTraversal.traverseRoots(
-        compiler, new JSDocInfoCollector(compiler.getTypeRegistry()), externs, root);
+    NodeTraversal.traverseRoots(compiler, new JSDocInfoCollector(this.registry), externs, root);
 
     // Create references to parameters in the JSDoc.
     for (Symbol sym : getAllSymbols()) {

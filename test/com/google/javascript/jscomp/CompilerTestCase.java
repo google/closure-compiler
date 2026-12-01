@@ -786,6 +786,8 @@ public abstract class CompilerTestCase {
 
   /** Returns a newly created TypeCheck. */
   private static TypeCheck createTypeCheck(Compiler compiler) {
+    compiler.initJsTypeRegistry();
+    BaseJSTypeTestCase.addNativeProperties(compiler.getTypeRegistry());
     ReverseAbstractInterpreter rai =
         new SemanticReverseAbstractInterpreter(compiler.getTypeRegistry());
     TypeCheck typeChecker = new TypeCheck(compiler, rai, compiler.getTypeRegistry());
@@ -946,10 +948,6 @@ public abstract class CompilerTestCase {
 
     Compiler compiler = createAndInitializeCompiler(externs, inputs);
     lastCompiler = compiler;
-
-    if (this.typeCheckEnabled) {
-      BaseJSTypeTestCase.addNativeProperties(compiler.getTypeRegistry());
-    }
 
     testInternal(compiler, externs, inputs, expected, diagnostics, postconditions);
   }

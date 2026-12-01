@@ -1895,19 +1895,19 @@ public final class DefaultPassConfig extends PassConfig {
   final PassFactory inferTypes =
       PassFactory.builder()
           .setName(PassNames.INFER_TYPES)
-          .setInternalFactory(
-              (compiler) ->
-                  ((Node unused, Node srcRoot) -> {
-                    Node globalRoot = srcRoot.getParent();
+          .setInternalFactory((compiler) ->
+              ((Node unused, Node srcRoot) -> {
+                Node globalRoot = srcRoot.getParent();
 
-                    TypeInferencePass inferencePass =
-                        new TypeInferencePass(
-                            compiler,
-                            compiler.getReverseAbstractInterpreter(),
-                            (TypedScopeCreator) compiler.getTypedScopeCreator());
-                    compiler.setTypeCheckingHasRun(true);
-                    compiler.setTopScope(inferencePass.inferAllScopes(globalRoot));
-                  }))
+                compiler.initJsTypeRegistry();
+                TypeInferencePass inferencePass =
+                    new TypeInferencePass(
+                        compiler,
+                        compiler.getReverseAbstractInterpreter(),
+                        (TypedScopeCreator) compiler.getTypedScopeCreator());
+                compiler.setTypeCheckingHasRun(true);
+                compiler.setTopScope(inferencePass.inferAllScopes(globalRoot));
+              }))
           .build();
 
   private final PassFactory inferJsDocInfo =

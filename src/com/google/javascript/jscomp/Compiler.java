@@ -268,6 +268,8 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
   // Types that have been forward declared
   private Set<String> forwardDeclaredTypes = new LinkedHashSet<>();
 
+  private JsTypeRegistryState jsTypeRegistryState = JsTypeRegistryState.UNINITIALIZED;
+
   private boolean typeCheckingHasRun = false;
 
   // This error reporter gets the messages from the current Rhino parser or TypeRegistry.
@@ -454,6 +456,7 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
               return 0;
             }
           };
+      this.jsTypeRegistryState = JsTypeRegistryState.FORWARD_DECLARATIONS_SET;
     }
 
     initWarningsGuard(options.getWarningsGuard());
@@ -693,6 +696,7 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
     maybeSetTracker();
 
     this.setLifeCycleStage(LifeCycleStage.COLORS_AND_SIMPLIFIED_JSDOC);
+    this.jsTypeRegistryState = JsTypeRegistryState.CLEARED;
     // To speed up builds that don't run type-based optimizations, skip type deserialization
     boolean deserializeTypes = options.requiresTypesForOptimization();
 
@@ -1864,24 +1868,71 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
 
   @Override
   public void clearJSTypeRegistry() {
+    jsTypeRegistryState = JsTypeRegistryState.CLEARED;
     typeRegistry = null;
     typeValidator = null;
     abstractInterpreter = null;
+    clearTypedScopeCreator();
   }
 
   @Override
-  public boolean isTypeRegistryCleared() {
-    return typeCheckingHasRun && typeRegistry == null;
+  JsTypeRegistryState getJsTypeRegistryState() {
+    return jsTypeRegistryState;
+  }
+
+  @Override
+  public void initJsTypeRegistry() {
+    checkState(
+        jsTypeRegistryState == JsTypeRegistryState.UNINITIALIZED
+            || jsTypeRegistryState == JsTypeRegistryState.FORWARD_DECLARATIONS_SET,
+        "initJsTypeRegistry() called in JsTypeRegistryState %s",
+        jsTypeRegistryState);
+    checkState(options != null, "initOptions() must be called before initJsTypeRegistry()");
+    checkState(
+        !this.hasTypeCheckingRun(), "Cannot initialize JsTypeRegistry after type checking has run");
+    // TODO(b/585633199) - assert that these are null.
+    if (typeRegistry == null) {
+      typeRegistry = new JSTypeRegistry(oldErrorReporter, forwardDeclaredTypes);
+    }
+    if (typeValidator == null) {
+      typeValidator = new TypeValidator(this);
+    }
+    if (abstractInterpreter == null) {
+      abstractInterpreter = getReverseAbstractInterpreter();
+    }
+    if (typedScopeCreator == null) {
+      typedScopeCreator = new TypedScopeCreator(this);
+    }
+    jsTypeRegistryState = JsTypeRegistryState.INITIALIZED;
+  }
+
+  /**
+   * Verifies that it is still valid to lazily create the {@link JSTypeRegistry} or one of its
+   * dependent helpers before {@link #initJsTypeRegistry()} has been called.
+   */
+  private void checkCanLazilyInitializeJsTypeRegistry(String objectName) {
+    checkState(
+        jsTypeRegistryState == JsTypeRegistryState.UNINITIALIZED
+            || jsTypeRegistryState == JsTypeRegistryState.FORWARD_DECLARATIONS_SET,
+        "%s is not available in JsTypeRegistryState %s",
+        objectName,
+        jsTypeRegistryState);
+    checkState(
+        !this.hasTypeCheckingRun(),
+        "Attempted to re-initialize %s after it had been cleared",
+        objectName);
+    checkState(
+        !this.getLifeCycleStage().hasColorAndSimplifiedJSDoc(),
+        "Attempted to initialize %s in life cycle stage %s, after JSTypes would have been"
+            + " converted to optimization colors",
+        objectName,
+        this.getLifeCycleStage());
   }
 
   @Override
   public JSTypeRegistry getTypeRegistry() {
     if (typeRegistry == null) {
-      checkState(
-          !this.hasTypeCheckingRun(),
-          // This could throw when calling "getTypeRegistry()" during the optimizations phase when
-          // JSTypes have been converted to optimization colors
-          "Attempted to re-initialize JSTypeRegistry after it had been cleared");
+      checkCanLazilyInitializeJsTypeRegistry("JSTypeRegistry");
       typeRegistry = new JSTypeRegistry(oldErrorReporter, forwardDeclaredTypes);
     }
     return typeRegistry;
@@ -1923,11 +1974,7 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
   @Override
   public ScopeCreator getTypedScopeCreator() {
     if (this.typedScopeCreator == null) {
-      checkState(
-          !this.hasTypeCheckingRun(),
-          // This could throw when calling "getTypedScopeCreator()" during the optimizations phase
-          // when JSTypes have been converted to optimization colors
-          "Attempted to re-initialize TypedScopeCreator after it had been cleared");
+      checkCanLazilyInitializeJsTypeRegistry("TypedScopeCreator");
       this.typedScopeCreator = new TypedScopeCreator(this);
     }
     return this.typedScopeCreator;
@@ -1947,7 +1994,12 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
   }
 
   public SymbolTable buildKnownSymbolTable() {
-    SymbolTable symbolTable = new SymbolTable(this, getTypeRegistry());
+    SymbolTable symbolTable =
+        new SymbolTable(
+            this,
+            this.typeRegistry != null
+                ? this.typeRegistry
+                : new JSTypeRegistry(oldErrorReporter, forwardDeclaredTypes));
 
     if (this.typedScopeCreator != null) {
       symbolTable.addScopes(this.typedScopeCreator.getAllMemoizedScopes());
@@ -2001,6 +2053,7 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
   @Override
   public ReverseAbstractInterpreter getReverseAbstractInterpreter() {
     if (abstractInterpreter == null) {
+      checkCanLazilyInitializeJsTypeRegistry("ReverseAbstractInterpreter");
       ChainableReverseAbstractInterpreter interpreter =
           new SemanticReverseAbstractInterpreter(getTypeRegistry());
       if (options.getClosurePass()) {
@@ -2015,11 +2068,7 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
   @Override
   TypeValidator getTypeValidator() {
     if (typeValidator == null) {
-      checkState(
-          !this.hasTypeCheckingRun(),
-          // This could throw when calling "getTypeValidator()" during the optimizations phase when
-          // JSTypes have been converted to optimization colors
-          "Attempted to re-initialize TypeValidator after it had been cleared");
+      checkCanLazilyInitializeJsTypeRegistry("TypeValidator");
       typeValidator = new TypeValidator(this);
     }
     return typeValidator;
@@ -4327,6 +4376,8 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
   protected void restoreFromState(JSCompilerStateProto compilerState) {
     allowableFeatures = fromProto(compilerState.getAllowableFeaturesList());
     typeCheckingHasRun = compilerState.getTypeCheckingHasRun();
+    // The JSTypeRegistry is not present when restoring from saved compiler state.
+    jsTypeRegistryState = JsTypeRegistryState.CLEARED;
     scriptNodeByFilename.clear();
     hasRegExpGlobalReferences = compilerState.getHasRegExpGlobalReferences();
 

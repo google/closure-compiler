@@ -85,7 +85,7 @@ public final class Es6RewriteModules implements CompilerPass, NodeTraversal.Call
 
   private final AbstractCompiler compiler;
   private final AstFactory astFactory;
-  private final JSType unknownType;
+  private final @Nullable JSType unknownType;
   private static final Splitter DOT_SPLITTER = Splitter.on(".");
 
   private final @Nullable PreprocessorSymbolTable preprocessorSymbolTable;
@@ -169,7 +169,10 @@ public final class Es6RewriteModules implements CompilerPass, NodeTraversal.Call
     this.moduleMap = moduleMap;
     this.preprocessorSymbolTable = preprocessorSymbolTable;
     this.globalTypedScope = globalTypedScope;
-    this.unknownType = compiler.getTypeRegistry().getNativeType(JSTypeNative.UNKNOWN_TYPE);
+    this.unknownType =
+        astFactory.isAddingTypes()
+            ? compiler.getTypeRegistry().getNativeType(JSTypeNative.UNKNOWN_TYPE)
+            : null;
     this.chunkOutputType = chunkOutputType;
   }
 

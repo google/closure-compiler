@@ -149,17 +149,51 @@ public abstract class AbstractCompiler implements SourceExcerptProvider, Compile
   /** Whether the AST has been annotated with optimization colors. */
   public abstract boolean hasOptimizationColors();
 
-  /**
-   * Returns `true` when type checking has run, but the type registry has been cleared.
-   *
-   * <p>See also `clearJSTypeRegistry()`.
-   */
-  public abstract boolean isTypeRegistryCleared();
-
   /** Gets a central registry of type information from the compiled JS. */
   public abstract JSTypeRegistry getTypeRegistry();
 
   public abstract void clearJSTypeRegistry();
+
+  /**
+   * The lifecycle of the compiler's {@link JSTypeRegistry} and the type-checking helpers backed by
+   * it, {@link TypeValidator}, {@link ReverseAbstractInterpreter}, and {@link TypedScopeCreator}.
+   */
+  enum JsTypeRegistryState {
+    /**
+     * Start of compilation; neither forward declarations nor the {@link JSTypeRegistry} have been
+     * initialized.
+     */
+    UNINITIALIZED,
+    /** Forward declarations are final, but the {@link JSTypeRegistry} has not been initialized. */
+    FORWARD_DECLARATIONS_SET,
+    /**
+     * {@link #initJsTypeRegistry()} has initialized the {@link JSTypeRegistry} and forward
+     * declarations are final.
+     */
+    INITIALIZED,
+    /**
+     * The {@link JSTypeRegistry} is no longer available. Either {@link #clearJSTypeRegistry()} was
+     * called (e.g. by ConvertTypesToColors), or compilation was restored from a TypedAST or saved
+     * state without a {@link JSTypeRegistry}.
+     */
+    CLEARED
+  }
+
+  abstract JsTypeRegistryState getJsTypeRegistryState();
+
+  /**
+   * Initializes the {@link JSTypeRegistry} and moves to {@link JsTypeRegistryState#INITIALIZED}.
+   * Must be called at most once.
+   */
+  public abstract void initJsTypeRegistry();
+
+  /**
+   * Whether {@link #initJsTypeRegistry()} has initialized the {@link JSTypeRegistry} and it has not
+   * yet been cleared.
+   */
+  public final boolean hasJsTypeRegistry() {
+    return getJsTypeRegistryState() == JsTypeRegistryState.INITIALIZED;
+  }
 
   /** Gets a central registry of colors from deserialized JS types. */
   public abstract ColorRegistry getColorRegistry();

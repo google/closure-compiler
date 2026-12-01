@@ -60,11 +60,6 @@ public class CollapsePropertiesAndModuleRewritingTest extends CompilerTestCase {
                 .setInternalFactory(
                     (x) -> new ModuleMapCreator(compiler, compiler.getModuleMetadataMap()))
                 .build());
-        factories.maybeAdd(
-            PassFactory.builder()
-                .setName(PassNames.NORMALIZE)
-                .setInternalFactory(Normalize::createNormalizeForOptimizations)
-                .build());
         TranspilationPasses.addEs6ModulePass(
             factories, new PreprocessorSymbolTable.CachedInstanceFactory());
         factories.maybeAdd(

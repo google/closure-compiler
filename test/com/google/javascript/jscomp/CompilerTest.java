@@ -3775,4 +3775,190 @@ public final class CompilerTest {
             "Precondition for pass renameProperties failed: "
                 + "requires assumePropertiesAreStaticallyAnalyzable to be enabled");
   }
+
+  @Test
+  public void jsTypeRegistryState_cannotInitTypeRegistryMultipleTimes() {
+    Compiler compiler = new Compiler();
+    compiler.initOptions(new CompilerOptions());
+    compiler.initJsTypeRegistry();
+    var ex = assertThrows(IllegalStateException.class, compiler::initJsTypeRegistry);
+    assertThat(ex)
+        .hasMessageThat()
+        .isEqualTo("initJsTypeRegistry() called in JsTypeRegistryState INITIALIZED");
+  }
+
+  @Test
+  public void jsTypeRegistryState_cannotInitTypeRegistryAfterClear() {
+    Compiler compiler = new Compiler();
+    compiler.initOptions(new CompilerOptions());
+    compiler.initJsTypeRegistry();
+    compiler.clearJSTypeRegistry();
+    var ex = assertThrows(IllegalStateException.class, compiler::initJsTypeRegistry);
+    assertThat(ex)
+        .hasMessageThat()
+        .isEqualTo("initJsTypeRegistry() called in JsTypeRegistryState CLEARED");
+  }
+
+  @Test
+  public void jsTypeRegistryState_typecheckingHasRun_cannotInitTypeRegistry() {
+    Compiler compiler = new Compiler();
+    compiler.initOptions(new CompilerOptions());
+    compiler.setTypeCheckingHasRun(true);
+    var ex = assertThrows(IllegalStateException.class, compiler::initJsTypeRegistry);
+    assertThat(ex)
+        .hasMessageThat()
+        .isEqualTo("Cannot initialize JsTypeRegistry after type checking has run");
+  }
+
+  @Test
+  public void testTypedAstFilesystem_cannotRequestJsTypeRegistry() {
+    // Given
+    SourceFile file1 = SourceFile.fromCode("test1.js", "");
+
+    TypedAst.List typedAstList =
+        TypedAst.List.newBuilder()
+            .addTypedAsts(
+                TypedAst.newBuilder()
+                    .setStringPool(StringPool.empty().toProto())
+                    .setSourceFilePool(SourceFilePool.newBuilder().addSourceFile(file1.getProto()))
+                    .addCodeAst(
+                        LazyAst.newBuilder()
+                            .setSourceFile(1)
+                            .setScript(
+                                AstNode.newBuilder()
+                                    .setKind(NodeKind.SOURCE_FILE)
+                                    .build()
+                                    .toByteString())))
+            .build();
+    InputStream typedAstListStream = new ByteArrayInputStream(typedAstList.toByteArray());
+
+    Compiler compiler = new Compiler();
+    CompilerOptions compilerOptions = new CompilerOptions();
+    compiler.initOptions(compilerOptions);
+
+    // When
+    compiler.initWithTypedAstFilesystem(
+        ImmutableList.of(), ImmutableList.of(file1), compilerOptions, typedAstListStream);
+
+    // Then
+    var exRegistry = assertThrows(IllegalStateException.class, compiler::getTypeRegistry);
+    var exScopeCreator = assertThrows(IllegalStateException.class, compiler::getTypedScopeCreator);
+    var exReverseInterpreter =
+        assertThrows(IllegalStateException.class, compiler::getReverseAbstractInterpreter);
+    assertThat(exRegistry)
+        .hasMessageThat()
+        .contains("JSTypeRegistry is not available in JsTypeRegistryState CLEARED");
+    assertThat(exScopeCreator)
+        .hasMessageThat()
+        .contains("TypedScopeCreator is not available in JsTypeRegistryState CLEARED");
+    assertThat(exReverseInterpreter)
+        .hasMessageThat()
+        .contains("ReverseAbstractInterpreter is not available in JsTypeRegistryState CLEARED");
+  }
+
+  @Test
+  public void jsTypeRegistryState_initJsTypeRegistryRequiresInitOptions() {
+    Compiler compiler = new Compiler();
+    var ex = assertThrows(IllegalStateException.class, compiler::initJsTypeRegistry);
+    assertThat(ex)
+        .hasMessageThat()
+        .isEqualTo("initOptions() must be called before initJsTypeRegistry()");
+  }
+
+  @Test
+  public void jsTypeRegistryState_transitionsAndHasJsTypeRegistry() {
+    Compiler compiler = new Compiler();
+    assertThat(compiler.getJsTypeRegistryState())
+        .isEqualTo(AbstractCompiler.JsTypeRegistryState.UNINITIALIZED);
+    assertThat(compiler.hasJsTypeRegistry()).isFalse();
+
+    CompilerOptions options = new CompilerOptions();
+    options.setAssumeForwardDeclaredForMissingTypes(true);
+    compiler.initOptions(options);
+    assertThat(compiler.getJsTypeRegistryState())
+        .isEqualTo(AbstractCompiler.JsTypeRegistryState.FORWARD_DECLARATIONS_SET);
+    assertThat(compiler.hasJsTypeRegistry()).isFalse();
+
+    compiler.initJsTypeRegistry();
+    assertThat(compiler.getJsTypeRegistryState())
+        .isEqualTo(AbstractCompiler.JsTypeRegistryState.INITIALIZED);
+    assertThat(compiler.hasJsTypeRegistry()).isTrue();
+
+    compiler.clearJSTypeRegistry();
+    assertThat(compiler.getJsTypeRegistryState())
+        .isEqualTo(AbstractCompiler.JsTypeRegistryState.CLEARED);
+    assertThat(compiler.hasJsTypeRegistry()).isFalse();
+  }
+
+  @Test
+  public void jsTypeRegistryState_gettersThrowAfterClearJSTypeRegistry() {
+    Compiler compiler = new Compiler();
+    compiler.initOptions(new CompilerOptions());
+    compiler.initJsTypeRegistry();
+    compiler.clearJSTypeRegistry();
+
+    var exRegistry = assertThrows(IllegalStateException.class, compiler::getTypeRegistry);
+    var exValidator = assertThrows(IllegalStateException.class, compiler::getTypeValidator);
+    var exReverseInterpreter =
+        assertThrows(IllegalStateException.class, compiler::getReverseAbstractInterpreter);
+    var exScopeCreator = assertThrows(IllegalStateException.class, compiler::getTypedScopeCreator);
+    assertThat(exRegistry)
+        .hasMessageThat()
+        .contains("JSTypeRegistry is not available in JsTypeRegistryState CLEARED");
+    assertThat(exValidator)
+        .hasMessageThat()
+        .contains("TypeValidator is not available in JsTypeRegistryState CLEARED");
+    assertThat(exReverseInterpreter)
+        .hasMessageThat()
+        .contains("ReverseAbstractInterpreter is not available in JsTypeRegistryState CLEARED");
+    assertThat(exScopeCreator)
+        .hasMessageThat()
+        .contains("TypedScopeCreator is not available in JsTypeRegistryState CLEARED");
+  }
+
+  @Test
+  public void jsTypeRegistryState_restoreFromStateResetsToCleared() throws Exception {
+    CompilerOptions options = new CompilerOptions();
+    options.setCheckTypes(false);
+    Compiler compiler = new Compiler();
+    ImmutableList<SourceFile> inputs = ImmutableList.of(SourceFile.fromCode("in1", ""));
+    compiler.init(ImmutableList.of(), inputs, options);
+    compiler.parse();
+    compiler.check();
+
+    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+    compiler.saveState(baos);
+    baos.close();
+
+    Compiler restored = new Compiler();
+    restored.init(ImmutableList.of(), inputs, options);
+    assertThat(restored.getJsTypeRegistryState())
+        .isEqualTo(AbstractCompiler.JsTypeRegistryState.UNINITIALIZED);
+    restoreCompilerState(restored, baos.toByteArray());
+    assertThat(restored.getJsTypeRegistryState())
+        .isEqualTo(AbstractCompiler.JsTypeRegistryState.CLEARED);
+    assertThat(restored.hasJsTypeRegistry()).isFalse();
+  }
+
+  @Test
+  public void jsTypeRegistryState_buildKnownSymbolTableDoesNotMutateStateWhenNotInitialized() {
+    CompilerOptions options = new CompilerOptions();
+    options.setCheckTypes(false);
+    Compiler compiler = new Compiler();
+    compiler.init(
+        ImmutableList.of(), ImmutableList.of(SourceFile.fromCode("in1", "var x = 1;")), options);
+    compiler.parse();
+    compiler.check();
+    assertThat(compiler.getJsTypeRegistryState())
+        .isEqualTo(AbstractCompiler.JsTypeRegistryState.UNINITIALIZED);
+
+    assertThat(compiler.buildKnownSymbolTable()).isNotNull();
+    assertThat(compiler.getJsTypeRegistryState())
+        .isEqualTo(AbstractCompiler.JsTypeRegistryState.UNINITIALIZED);
+
+    compiler.clearJSTypeRegistry();
+    assertThat(compiler.buildKnownSymbolTable()).isNotNull();
+    assertThat(compiler.getJsTypeRegistryState())
+        .isEqualTo(AbstractCompiler.JsTypeRegistryState.CLEARED);
+  }
 }
