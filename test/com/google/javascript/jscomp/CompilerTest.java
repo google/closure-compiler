@@ -30,6 +30,7 @@ import static org.junit.Assert.assertThrows;
 import com.google.common.base.Joiner;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Iterables;
 import com.google.common.io.Files;
 import com.google.debugging.sourcemap.FilePosition;
@@ -60,6 +61,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.PrintStream;
 import java.io.StringWriter;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -221,6 +223,60 @@ public final class CompilerTest {
                 .setPrecision(Precision.APPROXIMATE_LINE)
                 .build());
     assertThat(compiler.getSourceLine(origSourceName, 1)).isEqualTo("<div ng-show='foo()'>");
+  }
+
+  @Test
+  public void testSourceMappingAndJsonReportOriginalLocation() throws Exception {
+    SourceMapGeneratorV3 smGenerator = new SourceMapGeneratorV3();
+    smGenerator.addMapping(
+        "../src/orig.soy",
+        "origIdent",
+        new FilePosition(141, 28),
+        new FilePosition(0, 6),
+        new FilePosition(0, 11));
+    StringBuilder renderedMap = new StringBuilder();
+    smGenerator.appendTo(renderedMap, "dir/out.js");
+
+    CompilerOptions options = new CompilerOptions();
+    options.setInputSourceMaps(
+        ImmutableMap.of(
+            "dir/out.js",
+            new SourceMapInput(SourceFile.fromCode("dir/out.js.map", renderedMap.toString()))));
+
+    Compiler compiler = new Compiler();
+    compiler.init(
+        ImmutableList.of(),
+        ImmutableList.of(SourceFile.fromCode("dir/out.js", "const x = 1;\n")),
+        options);
+
+    OriginalMapping mapped = compiler.getSourceMapping("dir/out.js", 1, 6);
+    assertThat(mapped).isNotNull();
+    assertThat(mapped.getOriginalFile()).isEqualTo("src/orig.soy");
+    assertThat(mapped.getLineNumber()).isEqualTo(142);
+    assertThat(mapped.getColumnPosition()).isEqualTo(28);
+    assertThat(mapped.getIdentifier()).isEqualTo("origIdent");
+
+    assertThat(compiler.getSourceMapping("unknown.js", 1, 0)).isNull();
+
+    OriginalMapping unmapped = compiler.getSourceMapping("dir/out.js", 20, 0);
+    assertThat(unmapped).isNotNull();
+    assertThat(unmapped.getOriginalFile()).isEmpty();
+    assertThat(unmapped.getLineNumber()).isEqualTo(0);
+    assertThat(unmapped.getColumnPosition()).isEqualTo(0);
+
+    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+    try (PrintStream ps = new PrintStream(baos, true, UTF_8)) {
+      JsonErrorReportGenerator generator = new JsonErrorReportGenerator(ps, compiler);
+      SortingErrorManager manager = new SortingErrorManager(ImmutableSet.of(generator));
+      JSError err =
+          JSError.make("dir/out.js", 1, 6, DiagnosticType.warning("JSC_TEST", "test {0}"), "arg");
+      manager.report(CheckLevel.WARNING, err);
+      manager.generateReport();
+    }
+
+    String json = baos.toString(UTF_8);
+    assertThat(json)
+        .contains("\"originalLocation\":{\"source\":\"src/orig.soy\",\"line\":142,\"column\":28}");
   }
 
   private SourceMapInput sourcemap(

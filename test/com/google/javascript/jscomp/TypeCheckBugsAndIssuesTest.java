@@ -1375,4 +1375,55 @@ public final class TypeCheckBugsAndIssuesTest {
 
     newTest().addSource(src).run();
   }
+
+  @Test
+  public void testUnknownTypePropertyRegistrationRecordLoosePropertyParity() {
+    String withUnknownState =
+        """
+        /** @record @struct */
+        function BuganizerBug() {}
+        /** @type {(string|undefined)} */
+        BuganizerBug.prototype.customFields;
+
+        function setStateOnUnknown(u) {
+          u.state = '';
+        }
+
+        /** @param {{state: string}} response */
+        function readCustomFields(response) {
+          return response.customFields;
+        }
+        """;
+
+    // With `u.state = ''` and STRICT_MISSING_PROPERTIES suppressed: 0 diagnostics (loose match via
+    // UnknownType).
+    newTest()
+        .addSource(withUnknownState)
+        .suppress(DiagnosticGroups.STRICT_MISSING_PROPERTIES)
+        .run();
+
+    // With `u.state = ''` and STRICT_MISSING_PROPERTIES enabled: reports
+    // STRICT_INEXISTENT_PROPERTY (not INEXISTENT_PROPERTY).
+    newTest().addSource(withUnknownState).addDiagnostic(TypeCheck.STRICT_INEXISTENT_PROPERTY).run();
+
+    // Negative control: without `u.state = ''`, `{state: string}` has no common subtype with
+    // `BuganizerBug`, so `response.customFields` reports INEXISTENT_PROPERTY even with
+    // STRICT_MISSING_PROPERTIES suppressed.
+    newTest()
+        .addSource(
+            """
+            /** @record @struct */
+            function BuganizerBug() {}
+            /** @type {(string|undefined)} */
+            BuganizerBug.prototype.customFields;
+
+            /** @param {{state: string}} response */
+            function readCustomFields(response) {
+              return response.customFields;
+            }
+            """)
+        .suppress(DiagnosticGroups.STRICT_MISSING_PROPERTIES)
+        .addDiagnostic(TypeCheck.INEXISTENT_PROPERTY)
+        .run();
+  }
 }

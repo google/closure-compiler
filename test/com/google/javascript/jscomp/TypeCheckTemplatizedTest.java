@@ -1041,4 +1041,34 @@ public final class TypeCheckTemplatizedTest extends TypeCheckTestCase {
             """)
         .run();
   }
+
+  @Test
+  public void testTypedefOfTemplatizedRecordTemplateParamCountParity() {
+    newTest()
+        .addSource(
+            """
+            /** @record @template T */
+            function GenericRpcResponse() {}
+            /** @const */
+            var ns = {};
+            /** @typedef {!GenericRpcResponse<number>} */
+            ns.RpcResponse;
+            /** @record */
+            function PlainRec() {}
+            /** @typedef {!PlainRec} */
+            ns.PlainTypedef;
+            /** @const */
+            var alias = ns;
+
+            /** @type {!alias.RpcResponse<string>} */
+            var ok;
+            /** @type {!alias.RpcResponse<string, number>} */
+            var tooMany;
+            /** @type {!alias.PlainTypedef<string>} */
+            var bad;
+            """)
+        .addDiagnostic("Too many template parameters\nFound 2, required at most 1")
+        .addDiagnostic("Too many template parameters\nFound 1, required at most 0")
+        .run();
+  }
 }

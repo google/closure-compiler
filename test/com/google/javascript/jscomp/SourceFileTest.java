@@ -24,6 +24,8 @@ import static org.junit.Assert.assertThrows;
 import com.google.common.collect.Iterables;
 import com.google.common.io.MoreFiles;
 import com.google.javascript.jscomp.serialization.SourceFileProto;
+import com.google.javascript.rhino.IR;
+import com.google.javascript.rhino.Node;
 import com.google.javascript.rhino.StaticSourceFile.SourceKind;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -771,6 +773,49 @@ public final class SourceFileTest {
         SourceFileProto.newBuilder().setFilename("bazel-out/k8-opt/bin/other/bar.js").build();
     assertThrows(
         IllegalStateException.class, () -> sourceFile.restoreCachedStateFrom(protoSourceFile));
+  }
+
+  @Test
+  public void testMakeWithNodeOnMissingOnDiskSourceFileDoesNotPanic() {
+    SourceFile missingSf =
+        SourceFile.builder()
+            .withOriginalPath(
+                "third_party/java_src/jscomp/java/com/google/javascript/jscomp/js/es6/util/construct.js")
+            .withPath("/nonexistent/stage2/sandbox/es6/util/construct.js")
+            .withKind(SourceKind.STRONG)
+            .build();
+
+    Node node = IR.string("Reflect");
+    node.setLinenoCharno(57, 25);
+    node.setLength(7);
+    node.setStaticSourceFile(missingSf);
+
+    DiagnosticType diag =
+        DiagnosticType.warning(
+            "JSC_INSUFFICIENT_OUTPUT_VERSION", "feature {0} requires newer language_out");
+    JSError err = JSError.make(node, diag, "Reflect.setPrototypeOf");
+    assertThat(err.getSourceName())
+        .isEqualTo(
+            "third_party/java_src/jscomp/java/com/google/javascript/jscomp/js/es6/util/construct.js");
+    assertThat(err.getLineNumber()).isEqualTo(57);
+    assertThat(err.getCharno()).isEqualTo(25);
+    assertThat(err.getLength()).isEqualTo(7);
+    assertThrows(IllegalArgumentException.class, err::getNodeSourceOffset);
+  }
+
+  @Test
+  public void testMissingOnDiskSourceFileGetLineOffsetPanicsFailFast() {
+    SourceFile missingSf =
+        SourceFile.builder()
+            .withOriginalPath(
+                "third_party/java_src/jscomp/java/com/google/javascript/jscomp/js/es6/util/construct.js")
+            .withPath("/nonexistent/stage2/sandbox/es6/util/construct.js")
+            .withKind(SourceKind.STRONG)
+            .build();
+
+    IllegalArgumentException ex =
+        assertThrows(IllegalArgumentException.class, () -> missingSf.getLineOffset(57));
+    assertThat(ex).hasMessageThat().contains("Expected line number between 1 and 1");
   }
 
   private static String stringOfLength(int length) {

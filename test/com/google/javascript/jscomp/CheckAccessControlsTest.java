@@ -4318,6 +4318,49 @@ public final class CheckAccessControlsTest extends CompilerTestCase {
         error(CONST_PROPERTY_REASSIGNED_VALUE));
   }
 
+  @Test
+  public void testTemplatedConstructorWithoutInstanceTypeDoesNotPanic() {
+    testSame(
+        srcs(
+            """
+            /**
+             * @template T
+             * @param {?function(new:T, ...?)} eventClass
+             * @return {T}
+             */
+            function instantiateEvent(eventClass) {
+              if (!eventClass) {
+                throw new Error('Unknown event type.');
+              }
+              return new eventClass();
+            }
+            """));
+  }
+
+  @Test
+  public void testPrivateEs5ClassNamespaceStaticMethodInsideDeprecatedMethod() {
+    testSame(
+        srcs(
+            """
+            var ns = {};
+            /**
+             * @constructor
+             * @private
+             */
+            ns.PrivateCtor = function() {};
+            /** @return {!ns.PrivateCtor} */
+            ns.PrivateCtor.getInstance = function() {
+              return new ns.PrivateCtor();
+            };
+            """,
+            """
+            /** @deprecated */
+            function legacyCaller() {
+              return ns.PrivateCtor.getInstance();
+            }
+            """));
+  }
+
   private static Diagnostic deprecatedName(String errorMessage) {
     return error(DEPRECATED_NAME_REASON).withMessage(errorMessage);
   }

@@ -94,6 +94,8 @@ public final class RemoveUnusedCodeTest extends CompilerTestCase {
       """;
 
   private boolean disambiguateProperties = false;
+  private @Nullable Boolean hasRegExpGlobalReferences;
+  private boolean useTypesForLocalOptimization;
 
   @Override
   @Before
@@ -107,11 +109,15 @@ public final class RemoveUnusedCodeTest extends CompilerTestCase {
     removeGlobal = true;
     preserveFunctionExpressionNames = false;
     disambiguateProperties = false;
+    hasRegExpGlobalReferences = null;
+    useTypesForLocalOptimization = false;
   }
 
   @Override
   protected CompilerOptions getOptions() {
-    return super.getOptions();
+    CompilerOptions options = super.getOptions();
+    options.setUseTypesForLocalOptimization(useTypesForLocalOptimization);
+    return options;
   }
 
   @Override
@@ -119,6 +125,9 @@ public final class RemoveUnusedCodeTest extends CompilerTestCase {
     return new CompilerPass() {
       @Override
       public void process(Node externs, Node root) {
+        if (hasRegExpGlobalReferences != null) {
+          compiler.setHasRegExpGlobalReferences(hasRegExpGlobalReferences);
+        }
         new RemoveUnusedCode.Builder(compiler)
             .removeLocalVars(true)
             .removeGlobals(removeGlobal)
@@ -4042,5 +4051,58 @@ public final class RemoveUnusedCodeTest extends CompilerTestCase {
         }
         alert(C.isC({}));
         """);
+  }
+
+  @Test
+  public void testRegexpGlobalReferencesAndTypeRegistryAstAnalyzerParity() {
+    Externs regexpExterns =
+        externs(
+            new TestExternsBuilder()
+                .addRegExp()
+                .addString()
+                .addAlert()
+                .addExtra("/** @type {string} */ var externString;")
+                .build());
+
+    // 1. Default (hasRegExpGlobalReferences == true): RegExp.prototype.test and
+    // String.prototype.replace(/.../g, ...) may mutate global RegExp.$1 / lastMatch state, so
+    // removing an unused variable must preserve its RegExp call initializer for side effects.
+    test(
+        regexpExterns,
+        srcs(
+            "var unused1 = 'a'.replace(/ /g, '\\u00a0');"
+                + " var unused2 = /\\uffff/.test('\\uffff');"),
+        expected("'a'.replace(/ /g, '\\u00a0'); /\\uffff/.test('\\uffff');"));
+
+    // 2. When hasRegExpGlobalReferences is false, unused literal RegExp call initializers become
+    // side-effect-free and are removed completely along with their vars.
+    hasRegExpGlobalReferences = false;
+    test(
+        regexpExterns,
+        srcs(
+            "var unused1 = 'a'.replace(/ /g, '\\u00a0');"
+                + " var unused2 = /\\uffff/.test('\\uffff');"),
+        expected(""));
+
+    // 3. With type checking + useTypesForLocalOptimization, compiler.getAstAnalyzer() supplies
+    // JSTypeRegistry so a non-literal string receiver's String.prototype.replace(/.../g, '...')
+    // initializer is recognized as pure iff hasRegExpGlobalReferences is false.
+    enableTypeCheck();
+    useTypesForLocalOptimization = true;
+    hasRegExpGlobalReferences = true;
+    test(
+        regexpExterns,
+        srcs(
+            "/** @type {string} */ var a = externString;"
+                + " var unused = a.replace(/ /g, '\\u00a0'); alert(a);"),
+        expected("var a = externString; a.replace(/ /g, '\\u00a0'); alert(a);"));
+
+    hasRegExpGlobalReferences = false;
+    test(
+        regexpExterns,
+        srcs(
+            "/** @type {string} */ var a = externString;"
+                + " var unused = a.replace(/ /g, '\\u00a0'); alert(a);"),
+        expected("var a = externString; alert(a);"));
   }
 }

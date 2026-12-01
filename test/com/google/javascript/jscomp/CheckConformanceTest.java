@@ -4846,4 +4846,62 @@ public final class CheckConformanceTest extends CompilerTestCase {
       }
     }
   }
+
+  @Test
+  public void testBannedCodePatternExactMatchesForwardRefResolverPromise() {
+    configuration =
+        """
+        requirement: {
+          rule_id: 'gws:return_GoogPromise'
+          type: BANNED_CODE_PATTERN
+          type_matching_strategy: EXACT
+          value: '/** @param {!goog.Promise<?,?>} p */ function template(p) { return p; }'
+          error_message: 'Prefer returning PromiseLike/IThenable.'
+        }
+        """;
+
+    String declarations =
+        """
+        /** @const */ goog.promise = {};
+        /** @interface @template TYPE */
+        goog.promise.Resolver = function() {};
+        /** @type {!goog.Promise<TYPE>} */
+        goog.promise.Resolver.prototype.promise;
+        /** @constructor @template TYPE @template RESOLVER_CONTEXT */
+        goog.Promise = function(resolver, opt_context) {};
+        /** @return {!goog.promise.Resolver<TYPE>} @template TYPE */
+        goog.Promise.withResolver = function() {
+          return /** @type {!goog.promise.Resolver} */ ({});
+        };
+        """;
+
+    testWarning(
+        declarations
+            + """
+            function returnsUninferredResolverPromise() {
+              const resolver = goog.Promise.withResolver();
+              return resolver.promise;
+            }
+            """,
+        CheckConformance.CONFORMANCE_VIOLATION);
+
+    testNoWarning(
+        declarations
+            + """
+            function returnsTypedResolverPromise() {
+              const resolver =
+                  /** @type {!goog.promise.Resolver<string>} */ (goog.Promise.withResolver());
+              return resolver.promise;
+            }
+            """);
+
+    testWarning(
+        declarations
+            + """
+            function returnsNewPromise() {
+              return new goog.Promise(() => {});
+            }
+            """,
+        CheckConformance.CONFORMANCE_VIOLATION);
+  }
 }

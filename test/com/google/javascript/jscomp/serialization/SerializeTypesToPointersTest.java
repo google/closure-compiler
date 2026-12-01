@@ -28,6 +28,7 @@ import com.google.javascript.jscomp.type.ClosureReverseAbstractInterpreter;
 import com.google.javascript.rhino.IR;
 import com.google.javascript.rhino.Node;
 import com.google.javascript.rhino.jstype.JSType;
+import java.util.Arrays;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -150,6 +151,70 @@ public final class SerializeTypesToPointersTest {
                 .getObject()
                 .getOwnPropertyList())
         .isEqualTo(findAllInStringPool("andMe", "serializeMe"));
+  }
+
+  @Test
+  public void serializesBackInferredAnonymousConstructorWithPrototypePropertyUuid() {
+    Node src =
+        parseAndTypecheckFiles(
+            """
+            /** @param {(undefined|function(new:?))=} ctor */
+            function takeCtor(ctor) {}
+            takeCtor(() => {});
+            """);
+
+    SerializeTypesToPointers serializer =
+        SerializeTypesToPointers.create(
+            compiler,
+            stringPoolBuilder,
+            SerializationOptions.builder().setIncludeDebugInfo(true).build());
+    serializer.gatherTypesOnAst(src);
+
+    // JSTypeColorIdHasher hashes anonymous ObjectTypes using FarmHash64 over
+    // Marker.HAS_INSTANCE_TYPE plus each own property name. Because "prototype" is not referenced
+    // in the AST, it is omitted from ObjectTypeProto.ownProperties, so verifying the hashed
+    // ColorId UUID distinguishes a back-inferred constructor that materialized "prototype"
+    // (HAS_INSTANCE_TYPE + "prototype") from one that did not (HAS_INSTANCE_TYPE alone).
+    byte[] expectedUuid =
+        new byte[] {
+          (byte) 0xfb,
+          (byte) 0x97,
+          (byte) 0x71,
+          (byte) 0x18,
+          (byte) 0xaa,
+          (byte) 0x32,
+          (byte) 0x68,
+          (byte) 0x22,
+        };
+    byte[] missingPrototypeUuid =
+        new byte[] {
+          (byte) 0xce,
+          (byte) 0x4a,
+          (byte) 0x16,
+          (byte) 0x5a,
+          (byte) 0xdb,
+          (byte) 0x92,
+          (byte) 0xfe,
+          (byte) 0x1d,
+        };
+
+    boolean hasCtorWithPrototypeUuid = false;
+    boolean hasMissingPrototypeUuid = false;
+    for (TypeProto typeProto : serializer.getTypePool().getTypeList()) {
+      if (!typeProto.hasObject()) {
+        continue;
+      }
+      ObjectTypeProto obj = typeProto.getObject();
+      byte[] uuid = obj.getUuid().toByteArray();
+      if (obj.getInstanceTypeCount() > 0 && Arrays.equals(uuid, expectedUuid)) {
+        hasCtorWithPrototypeUuid = true;
+      }
+      if (Arrays.equals(uuid, missingPrototypeUuid)) {
+        hasMissingPrototypeUuid = true;
+      }
+    }
+    assertThat(hasCtorWithPrototypeUuid).isTrue();
+    assertThat(hasMissingPrototypeUuid).isFalse();
   }
 
   JSType getGlobalType(String typeName) {
