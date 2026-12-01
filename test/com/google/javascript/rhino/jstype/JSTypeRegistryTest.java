@@ -1544,4 +1544,362 @@ public class JSTypeRegistryTest {
     node.addChildToFront(block);
     return node;
   }
+
+  @Test
+  public void testResolveOwnPropertiesUpdatesCollapsedUnionAndRebuiltTemplatized() {
+    TestErrorReporter reporter = new TestErrorReporter();
+    JSTypeRegistry reg = new JSTypeRegistry(reporter);
+    StaticTypedScope emptyScope = MapBasedScope.emptyScope();
+    JSType numJs = reg.getNativeType(JSTypeNative.NUMBER_TYPE);
+    JSType strJs = reg.getNativeType(JSTypeNative.STRING_TYPE);
+    JSType fnNative = reg.getNativeType(JSTypeNative.FUNCTION_TYPE);
+    ObjectType arrObj = reg.getNativeObjectType(JSTypeNative.ARRAY_TYPE);
+
+    ObjectType instOwner;
+    ObjectType objOwner;
+    ObjectType fnOwner;
+    ObjectType recOwner;
+    JSType origUnion;
+    JSType origTmpl;
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      JSType namedCbA = reg.createNamedType(emptyScope, "CbA", "a.js", 1, 0);
+      JSType namedCbB = reg.createNamedType(emptyScope, "CbB", "a.js", 2, 0);
+      origUnion = reg.createUnionType(namedCbA, namedCbB);
+
+      JSType namedElem = reg.createNamedType(emptyScope, "ElemAlias", "a.js", 3, 0);
+      origTmpl = reg.createTemplatizedType(arrObj, ImmutableList.of(namedElem));
+
+      FunctionType ctor = FunctionType.builder(reg).withName("Handler").forConstructor().build();
+      fnOwner = ctor;
+      instOwner = ctor.getInstanceType();
+      assertThat(instOwner.defineDeclaredProperty("cb", origUnion, null)).isTrue();
+      assertThat(instOwner.defineDeclaredProperty("items", origTmpl, null)).isTrue();
+
+      assertThat(fnOwner.defineDeclaredProperty("cb", origUnion, null)).isTrue();
+      assertThat(fnOwner.defineDeclaredProperty("items", origTmpl, null)).isTrue();
+
+      objOwner = reg.createAnonymousObjectType(null);
+      assertThat(objOwner.defineDeclaredProperty("cb", origUnion, null)).isTrue();
+      assertThat(objOwner.defineDeclaredProperty("items", origTmpl, null)).isTrue();
+
+      recOwner =
+          new RecordTypeBuilder(reg)
+              .addProperty("cb", origUnion, null)
+              .addProperty("items", origTmpl, null)
+              .build()
+              .toMaybeObjectType();
+
+      FunctionType fnA = FunctionType.builder(reg).withReturnType(numJs).build();
+      FunctionType fnB = FunctionType.builder(reg).withReturnType(strJs).build();
+      reg.declareType(null, "CbA", fnA);
+      reg.declareType(null, "CbB", fnB);
+      reg.declareType(null, "ElemAlias", strJs);
+    }
+
+    JSType rebuiltTmpl = origTmpl.resolve(reporter);
+    assertThat(rebuiltTmpl).isNotSameInstanceAs(origTmpl);
+    assertType(origUnion.resolve(reporter)).isEqualTo(fnNative);
+
+    for (ObjectType owner : ImmutableList.of(instOwner, fnOwner, objOwner, recOwner)) {
+      JSType cbType = owner.findPropertyType("cb");
+      assertType(cbType).isEqualTo(fnNative);
+      assertThat(cbType.isFunctionType()).isTrue();
+      JSType itemsType = owner.findPropertyType("items");
+      assertType(itemsType).isEqualTo(rebuiltTmpl);
+      assertThat(itemsType).isSameInstanceAs(rebuiltTmpl);
+    }
+    reporter.verifyHasEncounteredAllWarningsAndErrors();
+  }
+
+  @Test
+  public void testCyclicRecordDiamondHasAnyTemplateTypesAndReplacerLinearTime() {
+    TestErrorReporter reporter = new TestErrorReporter();
+    JSTypeRegistry reg = new JSTypeRegistry(reporter);
+    StaticTypedScope emptyScope = MapBasedScope.emptyScope();
+    TemplateType tplT = reg.createTemplateType("T");
+
+    JSType root;
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      JSType fwdRoot = reg.createNamedType(emptyScope, "CyclicProtoRoot", "proto.js", 1, 0);
+      JSType cur = fwdRoot;
+      for (int i = 0; i < 32; i++) {
+        cur = reg.createRecordType(ImmutableMap.of("a", cur, "b", cur));
+      }
+      root = cur;
+      reg.declareType(null, "CyclicProtoRoot", root);
+      assertThat(root.hasAnyTemplateTypes()).isFalse();
+    }
+
+    assertThat(root.hasAnyTemplateTypes()).isFalse();
+    TemplateTypeReplacer replacer =
+        TemplateTypeReplacer.forInference(
+            reg, ImmutableMap.of(tplT, reg.getNativeType(STRING_TYPE)));
+    JSType replaced = root.visit(replacer);
+    assertThat(replaced).isSameInstanceAs(root);
+    assertThat(replacer.hasMadeReplacement()).isFalse();
+    reporter.verifyHasEncounteredAllWarningsAndErrors();
+  }
+
+  @Test
+  public void testResolveOwnPropertiesUnwrapsForwardTemplatizedNamedType() {
+    TestErrorReporter reporter = new TestErrorReporter();
+    JSTypeRegistry reg = new JSTypeRegistry(reporter);
+    StaticTypedScope emptyScope = MapBasedScope.emptyScope();
+    TemplateType resolverT = reg.createTemplateType("TYPE");
+    TemplateType promiseT = reg.createTemplateType("TYPE");
+    TemplateType promiseCtx = reg.createTemplateType("RESOLVER_CONTEXT");
+
+    ObjectType resolverInst;
+    ObjectType promiseInst;
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      FunctionType resolverCtor =
+          FunctionType.builder(reg)
+              .forInterface()
+              .withName("Resolver")
+              .withTemplateKeys(ImmutableList.of(resolverT))
+              .build();
+      resolverInst = resolverCtor.getInstanceType();
+      ObjectType resolverProto = resolverCtor.getPrototype();
+
+      NamedType fwdPromiseNamed =
+          NamedType.builder(reg, "MyPromise")
+              .setScope(emptyScope)
+              .setResolutionKind(NamedType.ResolutionKind.TYPE_NAME)
+              .setErrorReportingLocation("resolver.js", 1, 0)
+              .setTemplateTypes(ImmutableList.of(resolverT))
+              .build();
+      assertThat(resolverProto.defineDeclaredProperty("promise", fwdPromiseNamed, null)).isTrue();
+
+      FunctionType promiseCtor =
+          reg.createConstructorType(
+              "MyPromise", null, null, null, ImmutableList.of(promiseT, promiseCtx), false);
+      promiseInst = promiseCtor.getInstanceType();
+      reg.declareType(null, "MyPromise", promiseInst);
+    }
+
+    TemplatizedType resolverStr =
+        reg.createTemplatizedType(resolverInst, reg.getNativeType(STRING_TYPE));
+    JSType propStr = resolverStr.findPropertyType("promise");
+    assertThat(propStr).isNotNull();
+    assertThat(propStr.toString()).isEqualTo("MyPromise<string,?>");
+    assertThat(propStr.hasAnyTemplateTypes()).isFalse();
+
+    TemplatizedType resolverUnk =
+        reg.createTemplatizedType(resolverInst, reg.getNativeType(JSTypeNative.UNKNOWN_TYPE));
+    JSType propUnk = resolverUnk.findPropertyType("promise");
+    assertThat(propUnk).isNotNull();
+    assertThat(propUnk.toString()).isEqualTo("MyPromise<?,?>");
+
+    TemplatizedType expectedPromiseUnk =
+        reg.createTemplatizedType(
+            promiseInst,
+            reg.getNativeType(JSTypeNative.UNKNOWN_TYPE),
+            reg.getNativeType(JSTypeNative.UNKNOWN_TYPE));
+    assertType(propUnk).isEqualTo(expectedPromiseUnk);
+
+    JSTypeRegistry aliasReg = new JSTypeRegistry(reporter, ImmutableSet.of("MissingOuter"));
+    ObjectType holderInst;
+    try (JSTypeResolver.Closer closer = aliasReg.getResolver().openForDefinition()) {
+      FunctionType holderCtor =
+          FunctionType.builder(aliasReg).forConstructor().withName("Holder").build();
+      holderInst = holderCtor.getInstanceType();
+      NamedType missingOuterNamed =
+          NamedType.builder(aliasReg, "MissingOuter")
+              .setScope(emptyScope)
+              .setResolutionKind(NamedType.ResolutionKind.TYPE_NAME)
+              .setErrorReportingLocation("a.js", 1, 0)
+              .setTemplateTypes(ImmutableList.of(aliasReg.getNativeType(STRING_TYPE)))
+              .build();
+      aliasReg.declareType(null, "OuterAlias", missingOuterNamed);
+      JSType aliasRef = aliasReg.createNamedType(emptyScope, "OuterAlias", "a.js", 2, 0);
+      assertThat(holderInst.defineDeclaredProperty("field", aliasRef, null)).isTrue();
+    }
+    JSType field = holderInst.findPropertyType("field");
+    assertThat(field).isNotNull();
+    assertThat(field.isNoResolvedType()).isTrue();
+    assertThat(field.toString()).isEqualTo("NoResolvedType<MissingOuter>");
+    assertThat(field.getPossibleToBooleanOutcomes()).isEqualTo(BooleanLiteralSet.BOTH);
+    reporter.verifyHasEncounteredAllWarningsAndErrors();
+  }
+
+  @Test
+  public void testBuiltinMapTemplateMapResolvedAndUnionCollapsesSubtypes() {
+    TestErrorReporter reporter = new TestErrorReporter();
+    JSTypeRegistry reg = new JSTypeRegistry(reporter);
+    JSType mapType = reg.getNativeType(JSTypeNative.MAP_TYPE);
+    JSType roMapType = reg.getNativeType(JSTypeNative.READONLY_MAP_TYPE);
+    assertThat(mapType.hasAnyTemplateTypes()).isFalse();
+    assertThat(roMapType.hasAnyTemplateTypes()).isFalse();
+
+    ObjectType subMap;
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      ObjectType mapObj = reg.getNativeObjectType(JSTypeNative.MAP_TYPE);
+      TemplatizedType mapOfStr = reg.createTemplatizedType(mapObj, reg.getNativeType(STRING_TYPE));
+      FunctionType subCtor =
+          FunctionType.builder(reg).forInterface().withName("ResolvedValueMap").build();
+      subCtor.setImplicitMatch(true);
+      subCtor.setExtendedInterfaces(ImmutableList.of(mapOfStr));
+      subMap = subCtor.getInstanceType();
+    }
+
+    assertThat(subMap.isSubtypeWithoutStructuralTyping(mapType)).isTrue();
+    assertType(reg.createUnionType(mapType, subMap)).isEqualTo(mapType);
+
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      FunctionType mapFn = reg.getNativeType(JSTypeNative.MAP_FUNCTION_TYPE).toMaybeFunctionType();
+      mapFn.setImplementedInterfaces(ImmutableList.copyOf(mapFn.getOwnImplementedInterfaces()));
+    }
+    assertThat(mapType.hasAnyTemplateTypesInternal()).isFalse();
+    assertType(reg.createUnionType(mapType, subMap)).isEqualTo(mapType);
+    reporter.verifyHasEncounteredAllWarningsAndErrors();
+  }
+
+  @Test
+  public void testRecordTypePropertyRegistrationUsesSentinelAndGreatestSubtypeExcludesRecords() {
+    TestErrorReporter reporter = new TestErrorReporter();
+    JSTypeRegistry reg = new JSTypeRegistry(reporter);
+    JSType strJs = reg.getNativeType(STRING_TYPE);
+    JSType numJs = reg.getNativeType(NUMBER_TYPE);
+    JSType boolJs = reg.getNativeType(BOOLEAN_TYPE);
+    JSType objJs = reg.getNativeType(JSTypeNative.OBJECT_TYPE);
+    JSType noObjJs = reg.getNativeType(JSTypeNative.NO_OBJECT_TYPE);
+
+    JSType recIdOnly;
+    JSType recA;
+    ObjectType nominalBase;
+    ObjectType nominalWithId;
+    ObjectType nominalWithoutId;
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      FunctionType baseCtor =
+          FunctionType.builder(reg).forConstructor().withName("NominalBase").build();
+      nominalBase = baseCtor.getInstanceType();
+
+      FunctionType withIdCtor =
+          FunctionType.builder(reg)
+              .forConstructor()
+              .withName("NominalWithId")
+              .withPrototypeBasedOn(nominalBase)
+              .build();
+      nominalWithId = withIdCtor.getInstanceType();
+      assertThat(nominalWithId.defineDeclaredProperty("id", strJs, null)).isTrue();
+
+      FunctionType withoutIdCtor =
+          FunctionType.builder(reg).forConstructor().withName("NominalWithoutId").build();
+      nominalWithoutId = withoutIdCtor.getInstanceType();
+
+      recIdOnly = new RecordTypeBuilder(reg).addProperty("id", strJs, null).build();
+      recA = new RecordTypeBuilder(reg).addProperty("onlyOnRecA", numJs, null).build();
+      JSType unusedRecB =
+          new RecordTypeBuilder(reg)
+              .addProperty("id", strJs, null)
+              .addProperty("extra", boolJs, null)
+              .build();
+    }
+
+    assertThat(reg.canPropertyBeDefined(objJs, "onlyOnRecA"))
+        .isEqualTo(JSTypeRegistry.PropDefinitionKind.LOOSE);
+    assertThat(reg.canPropertyBeDefined(nominalWithoutId, "onlyOnRecA"))
+        .isEqualTo(JSTypeRegistry.PropDefinitionKind.UNKNOWN);
+    assertThat(reg.canPropertyBeDefined(nominalWithId, "id"))
+        .isEqualTo(JSTypeRegistry.PropDefinitionKind.KNOWN);
+
+    List<ObjectType> refsWithId = new ArrayList<>();
+    for (ObjectType ref : reg.getEachReferenceTypeWithProperty("id")) {
+      refsWithId.add(ref);
+    }
+    assertThat(refsWithId).hasSize(1);
+    assertThat(refsWithId.get(0).getReferenceName()).isEqualTo("NominalWithId");
+
+    assertType(recIdOnly.getGreatestSubtype(nominalBase)).isEqualTo(nominalWithId);
+    assertType(recA.getGreatestSubtype(nominalBase)).isEqualTo(noObjJs);
+    reporter.verifyHasEncounteredAllWarningsAndErrors();
+  }
+
+  @Test
+  public void testCrtpSelfReferentialTemplateTypeMapDoesNotStackOverflow() {
+    TestErrorReporter reporter = new TestErrorReporter();
+    JSTypeRegistry reg = new JSTypeRegistry(reporter);
+    StaticTypedScope emptyScope = MapBasedScope.emptyScope();
+
+    TemplateType keyEBase = reg.createTemplateType("E_base");
+    TemplateType keySBase = reg.createTemplateType("S_base");
+    TemplateType keyESub = reg.createTemplateType("E_sub");
+    TemplateType keyTComp = reg.createTemplateType("T_comp");
+    TemplateType keyCCut = reg.createTemplateType("C_cut");
+
+    ObjectType immInst;
+    ObjectType cutInst;
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      FunctionType absCtor =
+          FunctionType.builder(reg)
+              .forConstructor()
+              .withName("AbstractImmutableJsSet")
+              .withTemplateKeys(ImmutableList.of(keyEBase, keySBase))
+              .build();
+      ObjectType absInst = absCtor.getInstanceType();
+      reg.declareType(null, "AbstractImmutableJsSet", absInst);
+
+      FunctionType compCtor =
+          FunctionType.builder(reg)
+              .forInterface()
+              .withName("Comparable")
+              .withTemplateKeys(ImmutableList.of(keyTComp))
+              .build();
+      ObjectType compInst = compCtor.getInstanceType();
+      reg.declareType(null, "Comparable", compInst);
+
+      NamedType fwdImm =
+          NamedType.builder(reg, "ImmutableJsSet")
+              .setScope(emptyScope)
+              .setResolutionKind(NamedType.ResolutionKind.TYPE_NAME)
+              .setErrorReportingLocation("crtp.js", 1, 0)
+              .setTemplateTypes(ImmutableList.of(keyESub))
+              .build();
+      TemplatizedType absBase =
+          reg.createTemplatizedType(absInst, ImmutableList.of(keyESub, fwdImm));
+      FunctionType immCtor =
+          FunctionType.builder(reg)
+              .forConstructor()
+              .withName("ImmutableJsSet")
+              .withTemplateKeys(ImmutableList.of(keyESub))
+              .withPrototypeBasedOn(absBase)
+              .build();
+      immInst = immCtor.getInstanceType();
+      immInst.mergeSupertypeTemplateTypes(absBase);
+      reg.declareType(null, "ImmutableJsSet", immInst);
+
+      NamedType fwdCut =
+          NamedType.builder(reg, "Cut")
+              .setScope(emptyScope)
+              .setResolutionKind(NamedType.ResolutionKind.TYPE_NAME)
+              .setErrorReportingLocation("crtp.js", 2, 0)
+              .setTemplateTypes(ImmutableList.of(keyCCut))
+              .build();
+      TemplatizedType compCut = reg.createTemplatizedType(compInst, ImmutableList.of(fwdCut));
+      FunctionType cutCtor =
+          FunctionType.builder(reg)
+              .forConstructor()
+              .withName("Cut")
+              .withTemplateKeys(ImmutableList.of(keyCCut))
+              .build();
+      cutCtor.setImplementedInterfaces(ImmutableList.of(compCut));
+      cutInst = cutCtor.getInstanceType();
+      reg.declareType(null, "Cut", cutInst);
+    }
+
+    JSType strJs = reg.getNativeType(STRING_TYPE);
+    JSType numJs = reg.getNativeType(NUMBER_TYPE);
+
+    TemplatizedType immStr = reg.createTemplatizedType(immInst, ImmutableList.of(strJs));
+    TemplateTypeMap immStrMap = immStr.getTemplateTypeMap();
+    assertType(immStrMap.getResolvedTemplateType(keyEBase)).isEqualTo(strJs);
+    assertType(immStrMap.getResolvedTemplateType(keyESub)).isEqualTo(strJs);
+    assertThat(immStrMap.getResolvedTemplateType(keySBase).isNamedType()).isTrue();
+
+    TemplatizedType cutNum = reg.createTemplatizedType(cutInst, ImmutableList.of(numJs));
+    TemplateTypeMap cutNumMap = cutNum.getTemplateTypeMap();
+    assertType(cutNumMap.getResolvedTemplateType(keyCCut)).isEqualTo(numJs);
+    assertThat(cutNumMap.getResolvedTemplateType(keyTComp).isNamedType()).isTrue();
+    reporter.verifyHasEncounteredAllWarningsAndErrors();
+  }
 }

@@ -43,9 +43,13 @@ import static com.google.javascript.rhino.testing.MapBasedScope.emptyScope;
 import static com.google.javascript.rhino.testing.TypeSubject.assertType;
 import static org.junit.Assert.assertThrows;
 
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableSet;
 import com.google.common.testing.EqualsTester;
 import com.google.javascript.rhino.ErrorReporter;
+import com.google.javascript.rhino.IR;
+import com.google.javascript.rhino.Node;
 import com.google.javascript.rhino.jstype.NamedType.ResolutionKind;
 import com.google.javascript.rhino.testing.BaseJSTypeTestCase;
 import com.google.javascript.rhino.testing.MapBasedScope;
@@ -372,5 +376,115 @@ public class NamedTypeTest extends BaseJSTypeTestCase {
         .setResolutionKind(ResolutionKind.TYPE_NAME)
         .setScope(emptyScope())
         .setErrorReportingLocation("source", 1, 0);
+  }
+
+  @Test
+  public void testNamedTypeTemplatizedResolutionAndResolutionKindNoneUnwrap() {
+    TemplateType tplK = registry.createTemplateType("K");
+    ObjectType boxInst;
+    try (JSTypeResolver.Closer closer = registry.getResolver().openForDefinition()) {
+      FunctionType boxCtor =
+          registry.createConstructorType(
+              "GenericBox", null, null, null, ImmutableList.of(tplK), false);
+      boxInst = boxCtor.getInstanceType();
+    }
+    TemplatizedType alreadyTemplatized = registry.createTemplatizedType(boxInst, NUMBER_TYPE);
+
+    NamedType rawApplied;
+    NamedType alreadyApplied;
+    try (JSTypeResolver.Closer closer = registry.getResolver().openForDefinition()) {
+      rawApplied =
+          namedTypeBuilder("RawBoxAlias")
+              .setTemplateTypes(ImmutableList.of(STRING_TYPE, NUMBER_TYPE))
+              .build();
+      alreadyApplied =
+          namedTypeBuilder("NumBoxAlias").setTemplateTypes(ImmutableList.of(STRING_TYPE)).build();
+      registry.declareType(null, "RawBoxAlias", boxInst);
+      registry.declareType(null, "NumBoxAlias", alreadyTemplatized);
+    }
+
+    assertThat(rawApplied.toString()).isEqualTo("GenericBox<string>");
+    assertThat(alreadyApplied.toString()).isEqualTo("GenericBox<number>");
+
+    JSType record = registry.createRecordType(ImmutableMap.of("ExportedFoo", fooCtorType));
+    try (JSTypeResolver.Closer closer = registry.getResolver().openForDefinition()) {
+      NamedType wrapper =
+          NamedType.builder(registry, "typeof RawNs")
+              .setResolutionKind(ResolutionKind.NONE)
+              .setReferencedType(record)
+              .build();
+      assertThat(wrapper.isResolved()).isFalse();
+      Node defNode = IR.empty();
+      registry.registerNonLegacyClosureNamespace("test.ns", defNode, wrapper);
+      JSType resolvedProp = registry.resolveViaClosureNamespace("test.ns.ExportedFoo");
+      assertThat(resolvedProp).isNotNull();
+      assertType(resolvedProp).isEqualTo(fooType);
+    }
+  }
+
+  @Test
+  public void testNamedTypeResolvesClosureNamespaceTypedefExportBeforeSlotType() {
+    Node defNode = IR.empty();
+    JSType typedefRecord = registry.createRecordType(ImmutableMap.of("requestId", STRING_TYPE));
+    defNode.setTypedefTypeProp(typedefRecord);
+    registry.registerNonLegacyClosureNamespace("af.data.MutateRequest", defNode, VOID_TYPE);
+
+    NamedType namedBang;
+    JSType bangJs;
+    try (JSTypeResolver.Closer closer = registry.getResolver().openForDefinition()) {
+      namedBang = namedTypeBuilder("af.data.MutateRequest").setScope(emptyScope()).build();
+      bangJs = namedBang.getBangType();
+    }
+
+    assertType(namedBang.getReferencedType()).isEqualTo(typedefRecord);
+    assertThat(bangJs.isNoType()).isFalse();
+  }
+
+  @Test
+  public void testNamedResolveResultBooleanOutcomesAndNullScope() {
+    JSTypeRegistry reg = new JSTypeRegistry(errorReporter, ImmutableSet.of("tsickle.Node"));
+    StaticTypedScope scope = MapBasedScope.emptyScope();
+
+    NamedType fwd;
+    NamedType strTd;
+    NamedType noScopeNt;
+    NamedType noneKindNt;
+    ObjectType propOwner;
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      JSType nullableStr = reg.createNullableType(reg.getNativeType(JSTypeNative.STRING_TYPE));
+      reg.declareType(null, "NullableStr", nullableStr);
+
+      fwd = (NamedType) reg.createNamedType(scope, "tsickle.Node", "ts.js", 1, 0);
+      strTd = (NamedType) reg.createNamedType(scope, "NullableStr", "ts.js", 2, 0);
+      noScopeNt =
+          NamedType.builder(reg, "NoScopeRef").setResolutionKind(ResolutionKind.TYPE_NAME).build();
+      noneKindNt =
+          NamedType.builder(reg, "typeof ns")
+              .setResolutionKind(ResolutionKind.NONE)
+              .setReferencedType(reg.getNativeType(JSTypeNative.OBJECT_TYPE))
+              .build();
+
+      FunctionType ownerCtor = FunctionType.builder(reg).forConstructor().withName("Owner").build();
+      propOwner = ownerCtor.getInstanceType();
+      assertThat(propOwner.defineDeclaredProperty("a", fwd, null)).isTrue();
+      assertThat(propOwner.defineDeclaredProperty("b", fwd, null)).isTrue();
+      assertThat(propOwner.defineDeclaredProperty("noScope", noScopeNt, null)).isTrue();
+    }
+
+    JSType resFwd1 = fwd.resolve(errorReporter);
+    JSType resFwd2 = fwd.resolve(errorReporter);
+    assertThat(resFwd1).isSameInstanceAs(resFwd2);
+    assertThat(resFwd1.isNoResolvedType()).isTrue();
+    assertThat(resFwd1.getPossibleToBooleanOutcomes()).isEqualTo(BooleanLiteralSet.BOTH);
+    assertThat(propOwner.findPropertyType("a")).isSameInstanceAs(resFwd1);
+    assertThat(propOwner.findPropertyType("b")).isSameInstanceAs(resFwd1);
+
+    JSType resTd = strTd.resolve(errorReporter);
+    assertThat(resTd.getPossibleToBooleanOutcomes()).isEqualTo(BooleanLiteralSet.BOTH);
+
+    assertThat(noScopeNt.resolve(errorReporter)).isSameInstanceAs(noScopeNt);
+    assertThat(propOwner.findPropertyType("noScope")).isSameInstanceAs(noScopeNt);
+    assertThat(noScopeNt.getPossibleToBooleanOutcomes()).isEqualTo(BooleanLiteralSet.TRUE);
+    assertThat(noneKindNt.resolve(errorReporter)).isSameInstanceAs(noneKindNt);
   }
 }

@@ -6645,4 +6645,118 @@ public class JSTypeTest extends BaseJSTypeTestCase {
       return cb.get();
     }
   }
+
+  @Test
+  public void testNamedTypeVsNoResolvedTypePossibleToBooleanOutcomes() {
+    assertThat(forwardDeclaredNamedType.getPossibleToBooleanOutcomes())
+        .isEqualTo(BooleanLiteralSet.TRUE);
+    assertThat(unresolvedNamedType.getPossibleToBooleanOutcomes())
+        .isEqualTo(BooleanLiteralSet.TRUE);
+    assertThat(namedGoogBar.getPossibleToBooleanOutcomes()).isEqualTo(BooleanLiteralSet.TRUE);
+
+    NoResolvedType noResolved = new NoResolvedType(registry, "MissingFwd", null);
+    assertThat(noResolved.getPossibleToBooleanOutcomes()).isEqualTo(BooleanLiteralSet.BOTH);
+  }
+
+  @Test
+  public void testFindPropertyTypeInPartialReplacementPreservesUnfilledSubclassTemplateKey() {
+    TemplateType superKeyT = registry.createTemplateType("T");
+    TemplateType subKeyU = registry.createTemplateType("U");
+    ObjectType subInst;
+    try (JSTypeResolver.Closer closer = registry.getResolver().openForDefinition()) {
+      FunctionType superCtor =
+          FunctionType.builder(registry)
+              .forConstructor()
+              .withName("BoxedLightEnum")
+              .withTemplateKeys(ImmutableList.of(superKeyT))
+              .build();
+      ObjectType superInst = superCtor.getInstanceType();
+      assertThat(superInst.defineDeclaredProperty("f_value", superKeyT, null)).isTrue();
+
+      TemplatizedType superOfU = registry.createTemplatizedType(superInst, subKeyU);
+      FunctionType subCtor =
+          FunctionType.builder(registry)
+              .forConstructor()
+              .withName("BoxedComparableLightEnum")
+              .withTemplateKeys(ImmutableList.of(subKeyU))
+              .withPrototypeBasedOn(superOfU)
+              .build();
+      subInst = subCtor.getInstanceType();
+      subInst.mergeSupertypeTemplateTypes(superOfU);
+    }
+    JSType inheritedProp = subInst.findPropertyType("f_value");
+    assertThat(inheritedProp).isNotNull();
+    assertThat(inheritedProp.isTemplateType()).isTrue();
+    assertThat(inheritedProp.toMaybeTemplateType()).isEqualTo(subKeyU);
+  }
+
+  @Test
+  public void testBivariantObjectVsSetTemplateIdentity() {
+    TemplatizedType objUnkBool =
+        registry.createTemplatizedType(OBJECT_TYPE, UNKNOWN_TYPE, BOOLEAN_TYPE);
+    TemplatizedType objUnkStr =
+        registry.createTemplatizedType(OBJECT_TYPE, UNKNOWN_TYPE, STRING_TYPE);
+
+    TemplateType setKeyT = registry.createTemplateType("T");
+    TemplatizedType iterableOfT =
+        registry.createTemplatizedType(
+            registry.getNativeObjectType(JSTypeNative.ITERABLE_TYPE), setKeyT);
+    ObjectType setInst;
+    try (JSTypeResolver.Closer closer = registry.getResolver().openForDefinition()) {
+      FunctionType setCtor =
+          FunctionType.builder(registry)
+              .forConstructor()
+              .withName("Set")
+              .withTemplateKeys(ImmutableList.of(setKeyT))
+              .build();
+      setCtor.setImplementedInterfaces(ImmutableList.of(iterableOfT));
+      setInst = setCtor.getInstanceType();
+    }
+    TemplatizedType setOfString = registry.createTemplatizedType(setInst, STRING_TYPE);
+
+    TemplatizedType arrOfString = registry.createTemplatizedType(ARRAY_TYPE, STRING_TYPE);
+
+    assertType(setOfString).isSubtypeOf(objUnkBool);
+    assertType(arrOfString).isNotSubtypeOf(objUnkBool);
+    assertType(arrOfString).isSubtypeOf(objUnkStr);
+  }
+
+  @Test
+  public void testFunctionGetLeastSupertypeReturnUnionOrder() {
+    FunctionType fnA;
+    FunctionType fnB;
+    ObjectType errA;
+    ObjectType errB;
+    try (JSTypeResolver.Closer closer = registry.getResolver().openForDefinition()) {
+      errA =
+          FunctionType.builder(registry)
+              .forConstructor()
+              .withName("ImmutableError")
+              .build()
+              .getInstanceType();
+      errB =
+          FunctionType.builder(registry)
+              .forConstructor()
+              .withName("MutableError")
+              .build()
+              .getInstanceType();
+      fnA =
+          FunctionType.builder(registry)
+              .withParameters(registry.createParameters())
+              .withReturnType(errA)
+              .build();
+      fnB =
+          FunctionType.builder(registry)
+              .withParameters(registry.createParameters())
+              .withReturnType(errB)
+              .build();
+    }
+
+    JSType sup = fnA.getLeastSupertype(fnB);
+    FunctionType supFn = sup.toMaybeFunctionType();
+    assertThat(supFn).isNotNull();
+    UnionType retUnion = supFn.getReturnType().toMaybeUnionType();
+    assertThat(retUnion).isNotNull();
+    assertThat(retUnion.getAlternates()).containsExactly(errB, errA).inOrder();
+  }
 }

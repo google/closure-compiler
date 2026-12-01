@@ -128,4 +128,39 @@ public class EnumElementTypeTest extends BaseJSTypeTestCase {
   private EnumType createEnumType(String name, JSType elementType) {
     return EnumType.builder(registry).setName(name).setElementType(elementType).build();
   }
+
+  @Test
+  public void testEnumElementGetGreatestSubtypePreservesObjectSubtype() {
+    ObjectType baseInst;
+    ObjectType subInst;
+    EnumElementType enumElem;
+    try (JSTypeResolver.Closer closer = registry.getResolver().openForDefinition()) {
+      baseInst =
+          FunctionType.builder(registry)
+              .forConstructor()
+              .withName("BaseElem")
+              .build()
+              .getInstanceType();
+      subInst =
+          FunctionType.builder(registry)
+              .forConstructor()
+              .withName("SubElem")
+              .withPrototypeBasedOn(baseInst)
+              .build()
+              .getInstanceType();
+      JSType unionPrim = registry.createUnionType(baseInst, STRING_TYPE);
+      enumElem = createEnumType("TouchEnum", unionPrim).getElementsType();
+    }
+
+    JSType meetLr = enumElem.getGreatestSubtype(subInst);
+    JSType meetRl = subInst.getGreatestSubtype(enumElem);
+    assertType(meetLr.toMaybeEnumElementType().getPrimitiveType()).isEqualTo(subInst);
+    assertType(meetRl.toMaybeEnumElementType().getPrimitiveType()).isEqualTo(subInst);
+
+    JSType meetBase = enumElem.getGreatestSubtype(baseInst);
+    assertType(meetBase.toMaybeEnumElementType().getPrimitiveType()).isEqualTo(baseInst);
+
+    JSType meetDisjoint = enumElem.getGreatestSubtype(NUMBER_TYPE);
+    assertThat(meetDisjoint.isNoType()).isTrue();
+  }
 }

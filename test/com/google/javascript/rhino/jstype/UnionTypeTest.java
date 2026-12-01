@@ -42,6 +42,9 @@ import static com.google.common.truth.Truth.assertThat;
 import static com.google.javascript.rhino.testing.TypeSubject.assertType;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
+import com.google.common.truth.Correspondence;
+import com.google.javascript.jscomp.base.JSCompObjects;
 import com.google.javascript.jscomp.base.Tri;
 import com.google.javascript.rhino.testing.Asserts;
 import com.google.javascript.rhino.testing.BaseJSTypeTestCase;
@@ -543,5 +546,66 @@ public class UnionTypeTest extends BaseJSTypeTestCase {
   @Test
   public void testToStringNameConflict() {
     assertThat(createUnionType(base, baseNameConflict).toString()).isEqualTo("(Base|Base)");
+  }
+
+  @Test
+  public void testUnionResolvePreservesOriginalAlternateIdentities() {
+    JSTypeRegistry reg =
+        new JSTypeRegistry(errorReporter, ImmutableSet.of("xid.String", "ns.MissingCtor"));
+    JSType strType = reg.getNativeType(JSTypeNative.STRING_TYPE);
+    JSType allType = reg.getNativeType(JSTypeNative.ALL_TYPE);
+    JSType voidType = reg.getNativeType(JSTypeNative.VOID_TYPE);
+    ObjectType arrType = reg.getNativeObjectType(JSTypeNative.ARRAY_TYPE);
+    ObjectType objType = reg.getNativeObjectType(JSTypeNative.OBJECT_TYPE);
+    ObjectType mapRaw = reg.getNativeObjectType(JSTypeNative.MAP_TYPE);
+
+    TemplatizedType origMap;
+    TemplatizedType origObj;
+    NamedType fwdNamed;
+    UnionType uTypedef;
+    UnionType uParam;
+    UnionType uFwd;
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      JSType strAlias = reg.createNamedType(EMPTY_SCOPE, "StrAlias", "a.js", 1, 0);
+      TemplatizedType innerArr = reg.createTemplatizedType(arrType, ImmutableList.of(strAlias));
+      origMap = reg.createTemplatizedType(mapRaw, ImmutableList.of(strType, innerArr));
+      reg.declareType(null, "StrAlias", strType);
+
+      JSType xidKey = reg.createNamedType(EMPTY_SCOPE, "xid.String", "b.js", 1, 0);
+      JSType xidAlt = reg.createNamedType(EMPTY_SCOPE, "xid.String", "b.js", 2, 0);
+      origObj = reg.createTemplatizedType(objType, ImmutableList.of(xidKey, allType));
+
+      fwdNamed = (NamedType) reg.createNamedType(EMPTY_SCOPE, "ns.MissingCtor", "c.js", 1, 0);
+
+      uTypedef = (UnionType) reg.createUnionType(origMap, voidType);
+      uParam = (UnionType) reg.createUnionType(origObj, xidAlt);
+      uFwd = (UnionType) reg.createUnionType(voidType, fwdNamed);
+    }
+
+    Correspondence<JSType, JSType> isSameInstance =
+        Correspondence.from(JSCompObjects::identical, "is same instance as");
+
+    assertThat(origMap.resolve(errorReporter)).isNotSameInstanceAs(origMap);
+    assertThat(uTypedef.getAlternates()).comparingElementsUsing(isSameInstance).contains(origMap);
+
+    assertThat(origObj.resolve(errorReporter)).isNotSameInstanceAs(origObj);
+    assertThat(uParam.getAlternates()).comparingElementsUsing(isSameInstance).contains(origObj);
+    JSType uParamObj =
+        uParam.getAlternates().stream()
+            .filter(t -> JSCompObjects.identical(t, origObj))
+            .findFirst()
+            .orElseThrow();
+    assertThat(uParamObj.toMaybeTemplatizedType().getTemplateTypes().get(0).isNamedType()).isTrue();
+
+    assertThat(uFwd.getAlternates()).comparingElementsUsing(isSameInstance).contains(fwdNamed);
+    JSType uFwdNamed =
+        uFwd.getAlternates().stream()
+            .filter(t -> JSCompObjects.identical(t, fwdNamed))
+            .findFirst()
+            .orElseThrow();
+    assertThat(uFwdNamed.getPossibleToBooleanOutcomes()).isEqualTo(BooleanLiteralSet.TRUE);
+    JSType resolvedFwd = fwdNamed.resolve(errorReporter);
+    assertThat(resolvedFwd.isNoResolvedType()).isTrue();
+    assertThat(resolvedFwd.getPossibleToBooleanOutcomes()).isEqualTo(BooleanLiteralSet.BOTH);
   }
 }

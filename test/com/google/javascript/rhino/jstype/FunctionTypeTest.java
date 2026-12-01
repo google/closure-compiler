@@ -597,4 +597,104 @@ public class FunctionTypeTest extends BaseJSTypeTestCase {
     }
     return fn;
   }
+
+  @Test
+  public void testFindAndGetPropertyTypeLazilyDefinesCallApplyBind() {
+    JSTypeRegistry reg = new JSTypeRegistry(errorReporter);
+    FunctionType ctor;
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      ctor = FunctionType.builder(reg).withName("MyService").forConstructor().build();
+    }
+
+    assertThat(ctor.findPropertyType("apply")).isNull();
+    assertThat(ctor.getOwnPropertyNames()).containsNoneOf("apply", "call", "bind");
+
+    JSType callType = ctor.getPropertyType("call");
+    assertThat(callType.isFunctionType()).isTrue();
+    assertThat(ctor.getOwnPropertyNames()).contains("call");
+
+    ObjectType fnProto = reg.getNativeObjectType(JSTypeNative.FUNCTION_PROTOTYPE);
+    JSType fnType = reg.getNativeType(JSTypeNative.FUNCTION_TYPE);
+    for (String prop : ImmutableList.of("apply", "call", "bind")) {
+      fnProto.defineDeclaredProperty(prop, fnType, null);
+    }
+
+    for (String prop : ImmutableList.of("apply", "bind")) {
+      JSType propType = ctor.findPropertyType(prop);
+      assertThat(propType).isNotNull();
+      assertThat(propType.isFunctionType()).isTrue();
+      assertThat(ctor.getOwnPropertyNames()).contains(prop);
+    }
+
+    FunctionType ctor2;
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      ctor2 = FunctionType.builder(reg).withName("ElementCtor").forConstructor().build();
+    }
+    assertThat(ctor2.hasOwnProperty("apply")).isFalse();
+    assertThat(ctor2.getOwnPropertyNames()).doesNotContain("apply");
+
+    JSType rec = new RecordTypeBuilder(reg).addProperty("apply", fnType, null).build();
+    assertType(ctor2).isSubtypeOf(rec);
+    assertThat(ctor2.hasOwnProperty("apply")).isTrue();
+    assertThat(ctor2.getOwnPropertyNames()).contains("apply");
+    assertThat(ctor2.getOwnPropertyNames()).containsNoneOf("call", "bind");
+  }
+
+  @Test
+  public void testArrowResolvePreservesNamedTemplatizedParamForTemplateTypeReplacer() {
+    JSTypeRegistry reg = new JSTypeRegistry(errorReporter);
+    StaticTypedScope emptyScope = MapBasedScope.emptyScope();
+
+    FunctionType baseCtor;
+    TemplateType tplT;
+    NamedType fwdServiceId;
+    FunctionType subCtor;
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      baseCtor = FunctionType.builder(reg).forConstructor().withName("BaseKey").build();
+      ObjectType baseInst = baseCtor.getInstanceType();
+
+      tplT = reg.createTemplateType("T");
+      fwdServiceId =
+          NamedType.builder(reg, "FwdServiceId")
+              .setScope(emptyScope)
+              .setResolutionKind(NamedType.ResolutionKind.TYPE_NAME)
+              .setErrorReportingLocation("patchers.js", 10, 0)
+              .setTemplateTypes(ImmutableList.of(tplT))
+              .build();
+
+      subCtor =
+          FunctionType.builder(reg)
+              .forConstructor()
+              .withName("SyncKey")
+              .withParameters(reg.createParameters(fwdServiceId))
+              .withTemplateKeys(ImmutableList.of(tplT))
+              .build();
+      subCtor.setImplicitPrototype(baseCtor);
+      subCtor.setPrototypeBasedOn(baseInst);
+
+      TemplateType tplV = reg.createTemplateType("V");
+      FunctionType svcCtor =
+          FunctionType.builder(reg)
+              .forConstructor()
+              .withName("FwdServiceId")
+              .withTemplateKeys(ImmutableList.of(tplV))
+              .build();
+      reg.declareType(null, "FwdServiceId", svcCtor.getInstanceType());
+    }
+
+    JSType paramType = subCtor.getParameters().get(0).getJSType();
+    assertThat(paramType).isSameInstanceAs(fwdServiceId);
+    assertThat(paramType.isNamedType()).isTrue();
+    assertThat(fwdServiceId.getReferencedType().isTemplatizedType()).isTrue();
+
+    TemplateTypeMap map =
+        reg.getEmptyTemplateTypeMap()
+            .copyWithExtension(
+                ImmutableList.of(tplT),
+                ImmutableList.of(reg.getNativeType(JSTypeNative.STRING_TYPE)));
+    TemplateTypeReplacer replacer = TemplateTypeReplacer.forTotalReplacement(reg, map);
+    JSType replaced = subCtor.visit(replacer);
+    assertThat(replaced).isSameInstanceAs(subCtor);
+    assertThat(replaced.toMaybeFunctionType().getImplicitPrototype()).isSameInstanceAs(baseCtor);
+  }
 }
