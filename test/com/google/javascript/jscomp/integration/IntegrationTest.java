@@ -6772,5 +6772,95 @@ async function abc() {
         window["run"] = _.ns$helper;
         """);
   }
+
+  @Test
+  public void testIndirectEvalAndFreeCallInCastWhitespaceOnly() {
+    String input =
+        """
+        function f(code) {
+          var secret = 'token';
+          return /** @type {?} */ (0, eval)(code);
+        }
+        var tbl = {m: function() { return this; }};
+        /** @type {?} */ (0, tbl.m)();
+        (/** @type {?} */ (0, tbl.m))?.();
+        (/** @type {?} */ (0, tbl.m))`x`;
+        /** @type {?} */ (tbl?.m)();
+        /** @type {?} */ (eval)('direct');
+        /** @type {?} */ (tbl.m)();
+        """;
+    CompilerOptions options = createCompilerOptions();
+    CompilationLevel.WHITESPACE_ONLY.setOptionsForCompilationLevel(options);
+    options.setLanguageIn(LanguageMode.ECMASCRIPT_2020);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT_2020);
+
+    Compiler compiler = compile(options, input);
+    String compiledSource = compiler.toSource();
+
+    assertThat(compiler.getErrors()).isEmpty();
+    assertThat(compiler.getWarnings()).isEmpty();
+    assertThat(compiledSource)
+        .isEqualTo(
+            """
+            'use strict';
+            function f(code) {
+              var secret = "token";
+              return (0,eval)(code);
+            }
+            var tbl = {m:function() {
+              return this;
+            }};
+            (0,tbl.m)();
+            (0,tbl.m)?.();
+            (0,tbl.m)`x`;
+            (tbl?.m)();
+            eval("direct");
+            tbl.m();
+            """);
+  }
+
+  @Test
+  public void testTransparentCastParenthesesWhitespaceOnly() {
+    String input =
+        """
+        var r1 = (/** @type {?} */ (a?.b)).c;
+        var r2 = (/** @type {?} */ (2)).toString();
+        var r3 = (/** @type {?} */ (a?.b))['c'];
+        var r4 = new (/** @type {?} */ (a?.b))();
+        var r5 = new (/** @type {?} */ (void 0));
+        var r6 = new (/** @type {?} */ (new Foo))();
+        for (/** @type {?} */ (a in b); ; ) { break; }
+        for (var x = /** @type {?} */ (a in b); ; ) { break; }
+        var r7 = (/** @type {?} */ (-2)) ** 2;
+        """;
+    CompilerOptions options = createCompilerOptions();
+    CompilationLevel.WHITESPACE_ONLY.setOptionsForCompilationLevel(options);
+    options.setLanguageIn(LanguageMode.ECMASCRIPT_2020);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT_2020);
+
+    Compiler compiler = compile(options, input);
+    String compiledSource = compiler.toSource();
+
+    assertThat(compiler.getErrors()).isEmpty();
+    assertThat(compiler.getWarnings()).isEmpty();
+    assertThat(compiledSource)
+        .isEqualTo(
+            """
+            'use strict';
+            var r1 = (a?.b).c;
+            var r2 = (2).toString();
+            var r3 = (a?.b)["c"];
+            var r4 = new (a?.b)();
+            var r5 = new (void 0)();
+            var r6 = new (new Foo())();
+            for ((a in b);;) {
+              break;
+            }
+            for (var x = (a in b);;) {
+              break;
+            }
+            var r7 = (-2) ** 2;
+            """);
+  }
 }
 

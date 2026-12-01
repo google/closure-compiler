@@ -863,11 +863,12 @@ public class CodeGenerator {
           addGetpropIdentifier(node);
           break;
         }
+        Node unwrappedFirst = skipTransparentCasts(first);
         // We need parentheses to distinguish
         // `a?.b.c` from `(a?.b).c`
-        boolean breakOutOfOptionalChain = NodeUtil.isOptChainNode(first);
+        boolean breakOutOfOptionalChain = NodeUtil.isOptChainNode(unwrappedFirst);
         // `2.toString()` is invalid - it must be `(2).toString()`
-        boolean needsParens = first.isNumber() || breakOutOfOptionalChain;
+        boolean needsParens = unwrappedFirst.isNumber() || breakOutOfOptionalChain;
         if (needsParens) {
           add("(");
         }
@@ -907,7 +908,7 @@ public class CodeGenerator {
             "Bad GETELEM node: Expected 2 children but got %s. For node: %s",
             childCount,
             node);
-        boolean needsParens = NodeUtil.isOptChainNode(first);
+        boolean needsParens = NodeUtil.isOptChainNode(skipTransparentCasts(first));
         if (needsParens) {
           add("(");
         }
@@ -939,23 +940,7 @@ public class CodeGenerator {
         }
       }
       case OPTCHAIN_CALL -> {
-        // We have two special cases here:
-        // 1) If the left hand side of the call is a direct reference to eval,
-        // then it must have a DIRECT_EVAL annotation. If it does not, then
-        // that means it was originally an indirect call to eval, and that
-        // indirectness must be preserved.
-        // 2) If the left hand side of the call is a property reference,
-        // then the call must not a FREE_CALL annotation. If it does, then
-        // that means it was originally an call without an explicit this and
-        // that must be preserved.
-        if (isIndirectEval(first)
-            || (node.getBooleanProp(Node.FREE_CALL) && NodeUtil.isNormalOrOptChainGet(first))) {
-          add("(0,");
-          addExpr(first, NodeUtil.precedence(Token.COMMA), Context.OTHER);
-          add(")");
-        } else {
-          addExpr(first, NodeUtil.precedence(type), context);
-        }
+        this.addInvocationTarget(node, context);
         Node args = first.getNext();
         if (node.isOptionalChainStart()) {
           add("?.");
@@ -1075,9 +1060,11 @@ public class CodeGenerator {
         add("new ");
         int precedence = NodeUtil.precedence(type);
 
+        Node unwrappedFirst = skipTransparentCasts(first);
+
         // `new void 0` is a syntax error add parenthese in this case.  This is only particularly
         // interesting for code in dead branches.
-        int precedenceOfFirst = NodeUtil.precedence(first.getToken());
+        int precedenceOfFirst = NodeUtil.precedence(unwrappedFirst.getToken());
         if (precedenceOfFirst == precedence) {
           precedence = precedence + 1;
         }
@@ -1088,8 +1075,8 @@ public class CodeGenerator {
         // Also, NEW requires parentheses around an optional chain callee.
         // If the first child is an arrow function, then parentheses is needed
         if (NodeUtil.has(first, Node::isCall, NodeUtil.MATCH_NOT_FUNCTION)
-            || NodeUtil.isOptChainNode(first)) {
-          precedence = NodeUtil.precedence(first.getToken()) + 1;
+            || NodeUtil.isOptChainNode(unwrappedFirst)) {
+          precedence = precedenceOfFirst + 1;
         }
         addExpr(first, precedence, Context.OTHER);
 
@@ -1398,26 +1385,37 @@ public class CodeGenerator {
   }
 
   /**
-   * We have two special cases here:
+   * Emits the callee expression for a CALL, OPTCHAIN_CALL, or TAGGED_TEMPLATELIT.
+   *
+   * <p>We have two special cases here:
    *
    * <ul>
    *   <li>If the left hand side of the call is a direct reference to eval, then it must have a
    *       DIRECT_EVAL annotation. If it does not, then that means it was originally an indirect
    *       call to eval, and that indirectness must be preserved.
-   *   <li>If the left hand side of the call is a property reference, then the call must not a
-   *       FREE_CALL annotation. If it does, then that means it was originally an call without an
+   *   <li>If the left hand side of the call is a property reference, then the call must not have a
+   *       FREE_CALL annotation. If it does, then that means it was originally a call without an
    *       explicit this and that must be preserved.
+   * </ul>
    */
   private void addInvocationTarget(Node node, Context context) {
     Node first = node.getFirstChild();
+    // Look through all CAST nodes (even when preserving type annotations): parentheses emitted for
+    // a CAST do not dereference a Reference, so `(eval)(x)` is still a direct eval and `(a.b)()`
+    // still binds `this` to `a`.
+    Node unwrappedFirst = skipCasts(first);
 
-    boolean needsParens = NodeUtil.isOptChainNode(first);
-    if (isIndirectEval(first)
-        || (node.getBooleanProp(Node.FREE_CALL) && NodeUtil.isNormalOrOptChainGet(first))) {
+    if (isIndirectEval(unwrappedFirst)
+        || (node.getBooleanProp(Node.FREE_CALL)
+            && NodeUtil.isNormalOrOptChainGet(unwrappedFirst))) {
       add("(0,");
       addExpr(first, NodeUtil.precedence(Token.COMMA), Context.OTHER);
       add(")");
     } else {
+      // Unlike indirect eval and FREE_CALL, parentheses emitted for a preserved CAST do terminate
+      // an optional chain, so only skip transparent CASTs when checking whether parens are needed.
+      boolean needsParens =
+          !node.isOptChainCall() && NodeUtil.isOptChainNode(skipTransparentCasts(first));
       if (needsParens) {
         add("(");
       }
@@ -1746,10 +1744,11 @@ public class CodeGenerator {
   }
 
   private boolean opRequiresParentheses(Node n, int minPrecedence, Context context) {
-    if (context.inForInInitClause() && n.isIn()) {
+    Node expr = skipTransparentCasts(n);
+    if (context.inForInInitClause() && expr.isIn()) {
       // make sure this operator 'in' isn't confused with the for-loop 'in'
       return true;
-    } else if (NodeUtil.isUnaryOperator(n) && isFirstOperandOfExponentiationExpression(n)) {
+    } else if (NodeUtil.isUnaryOperator(expr) && isFirstOperandOfExponentiationExpression(n)) {
       // Unary operators are higher precedence than '**', but
       // ExponentiationExpression cannot expand to
       //     UnaryExpression ** ExponentiationExpression
@@ -1777,6 +1776,14 @@ public class CodeGenerator {
     Node parent = n.getParent();
     boolean childOfLogicalAndOrLogicalOr = parent != null && (parent.isAnd() || parent.isOr());
     return expr.isNullishCoalesce() && childOfLogicalAndOrLogicalOr;
+  }
+
+  /** Returns the expression underneath any enclosing CAST nodes. */
+  private static Node skipCasts(Node n) {
+    while (n.isCast()) {
+      n = n.getFirstChild();
+    }
+    return n;
   }
 
   /**

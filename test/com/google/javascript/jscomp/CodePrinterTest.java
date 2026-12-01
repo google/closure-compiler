@@ -2916,6 +2916,166 @@ public final class CodePrinterTest extends CodePrinterTestBase {
   }
 
   @Test
+  public void testIndirectEvalInCast() {
+    preserveTypeAnnotations = false;
+    assertPrint("/** @type {?} */ (0, eval)(code)", "(0,eval)(code)");
+    assertPrint("(0, /** @type {?} */ (eval))(code)", "(0,eval)(code)");
+    assertPrint("/** @type {?} */ (/** @type {?} */ (0, eval))(code)", "(0,eval)(code)");
+    assertPrint("/** @type {?} */ (eval)(code)", "eval(code)");
+
+    preserveTypeAnnotations = true;
+    assertPrint("/** @type {?} */ (0, eval)(code)", "(0,/** @type {?} */ (eval))(code)");
+    assertPrint("(0, /** @type {?} */ (eval))(code)", "(0,/** @type {?} */ (eval))(code)");
+    assertPrint(
+        "/** @type {?} */ (/** @type {?} */ (0, eval))(code)",
+        "(0,/** @type {?} */ (/** @type {?} */ (eval)))(code)");
+    assertPrint("/** @type {?} */ (eval)(code)", "/** @type {?} */ (eval)(code)");
+  }
+
+  @Test
+  public void testFreeCallInCast() {
+    preserveTypeAnnotations = false;
+    assertPrint("/** @type {?} */ (0, a.b)()", "(0,a.b)()");
+    assertPrint("(0, /** @type {?} */ (a.b))()", "(0,a.b)()");
+    assertPrint("/** @type {?} */ (/** @type {?} */ (0, a.b))()", "(0,a.b)()");
+    assertPrint("/** @type {?} */ (0, a['b'])()", "(0,a[\"b\"])()");
+    assertPrint("/** @type {?} */ (0, a?.b)()", "(0,a?.b)()");
+    assertPrint("/** @type {?} */ (0, a?.['b'])()", "(0,a?.[\"b\"])()");
+    assertPrint("/** @type {?} */ (a.b)()", "a.b()");
+
+    preserveTypeAnnotations = true;
+    assertPrint("/** @type {?} */ (0, a.b)()", "(0,/** @type {?} */ (a.b))()");
+    assertPrint("(0, /** @type {?} */ (a.b))()", "(0,/** @type {?} */ (a.b))()");
+    assertPrint("/** @type {?} */ (0, a?.b)()", "(0,/** @type {?} */ (a?.b))()");
+    assertPrint(
+        "/** @type {?} */ (0, /** @type {?} */ (a.b))()",
+        "(0,/** @type {?} */ (/** @type {?} */ (a.b)))()");
+    assertPrint("/** @type {?} */ (a.b)()", "/** @type {?} */ (a.b)()");
+  }
+
+  @Test
+  public void testFreeCallOptChainCallInCast() {
+    preserveTypeAnnotations = false;
+    assertPrint("(/** @type {?} */ (0, a.b))?.()", "(0,a.b)?.()");
+    assertPrint("(0, /** @type {?} */ (a.b))?.()", "(0,a.b)?.()");
+    assertPrint("(/** @type {?} */ (0, a?.b))?.()", "(0,a?.b)?.()");
+    assertPrint("(/** @type {?} */ (0, eval))?.(code)", "(0,eval)?.(code)");
+    assertPrint("(0, /** @type {?} */ (eval))?.(code)", "(0,eval)?.(code)");
+    assertPrint("(/** @type {?} */ (a.b))?.()", "a.b?.()");
+
+    preserveTypeAnnotations = true;
+    assertPrint("(/** @type {?} */ (0, a.b))?.()", "(0,/** @type {?} */ (a.b))?.()");
+    assertPrint("(0, /** @type {?} */ (a.b))?.()", "(0,/** @type {?} */ (a.b))?.()");
+    assertPrint("(/** @type {?} */ (0, a?.b))?.()", "(0,/** @type {?} */ (a?.b))?.()");
+    assertPrint("(/** @type {?} */ (0, eval))?.(code)", "(0,/** @type {?} */ (eval))?.(code)");
+    assertPrint("(/** @type {?} */ (a.b))?.()", "/** @type {?} */ (a.b)?.()");
+  }
+
+  @Test
+  public void testFreeCallTaggedTemplateInCast() {
+    preserveTypeAnnotations = false;
+    assertPrint("(/** @type {?} */ (0, a.b))`xyz`", "(0,a.b)`xyz`");
+    assertPrint("(0, /** @type {?} */ (a.b))`xyz`", "(0,a.b)`xyz`");
+    assertPrint("(/** @type {?} */ (0, eval))`xyz`", "(0,eval)`xyz`");
+    assertPrint("(/** @type {?} */ (a.b))`xyz`", "a.b`xyz`");
+
+    preserveTypeAnnotations = true;
+    assertPrint("(/** @type {?} */ (0, a.b))`xyz`", "(0,/** @type {?} */ (a.b))`xyz`");
+    assertPrint("(0, /** @type {?} */ (a.b))`xyz`", "(0,/** @type {?} */ (a.b))`xyz`");
+    assertPrint("(/** @type {?} */ (0, eval))`xyz`", "(0,/** @type {?} */ (eval))`xyz`");
+    assertPrint("(/** @type {?} */ (a.b))`xyz`", "/** @type {?} */ (a.b)`xyz`");
+  }
+
+  @Test
+  public void testOptChainCalleeInCast() {
+    preserveTypeAnnotations = false;
+    assertPrint("/** @type {?} */ (a?.b)()", "(a?.b)()");
+    assertPrint("/** @type {?} */ (a?.b())()", "(a?.b())()");
+    assertPrint("/** @type {?} */ (a?.['b'])()", "(a?.[\"b\"])()");
+    assertPrint("(/** @type {?} */ (a?.b))`xyz`", "(a?.b)`xyz`");
+    assertPrint("(/** @type {?} */ (a?.b))?.()", "a?.b?.()");
+
+    preserveTypeAnnotations = true;
+    assertPrint("/** @type {?} */ (a?.b)()", "/** @type {?} */ (a?.b)()");
+    assertPrint("/** @type {?} */ (a?.b())()", "/** @type {?} */ (a?.b())()");
+    assertPrint("/** @type {?} */ (a?.['b'])()", "/** @type {?} */ (a?.[\"b\"])()");
+    assertPrint("(/** @type {?} */ (a?.b))`xyz`", "/** @type {?} */ (a?.b)`xyz`");
+    assertPrint("(/** @type {?} */ (a?.b))?.()", "/** @type {?} */ (a?.b)?.()");
+  }
+
+  @Test
+  public void testGetPropAndGetElemInCast() {
+    preserveTypeAnnotations = false;
+    assertPrint("(/** @type {?} */ (a?.b)).c", "(a?.b).c");
+    assertPrint("(/** @type {?} */ (/** @type {?} */ (a?.b))).c", "(a?.b).c");
+    assertPrint("(/** @type {?} */ (a?.b())).c", "(a?.b()).c");
+    assertPrint("(/** @type {?} */ (a.b)).c", "a.b.c");
+    assertPrint("(/** @type {?} */ (2)).toString()", "(2).toString()");
+    assertPrint("(/** @type {?} */ (/** @type {?} */ (2))).toString()", "(2).toString()");
+    assertPrint("(/** @type {?} */ (-2)).toString()", "(-2).toString()");
+    assertPrint("(/** @type {?} */ (2n)).toString()", "2n.toString()");
+    assertPrint("(/** @type {?} */ (a?.b))[\"c\"]", "(a?.b)[\"c\"]");
+    assertPrint("(/** @type {?} */ (/** @type {?} */ (a?.b)))[\"c\"]", "(a?.b)[\"c\"]");
+    assertPrint("(/** @type {?} */ (a?.[\"b\"]))[\"c\"]", "(a?.[\"b\"])[\"c\"]");
+    assertPrint("(/** @type {?} */ (a.b))[\"c\"]", "a.b[\"c\"]");
+
+    preserveTypeAnnotations = true;
+    assertPrint("(/** @type {?} */ (a?.b)).c", "/** @type {?} */ (a?.b).c");
+    assertPrintSame("/** @type {?} */ (a?.b).c");
+    assertPrint("(/** @type {?} */ (2)).toString()", "/** @type {?} */ (2).toString()");
+    assertPrintSame("/** @type {?} */ (2).toString()");
+    assertPrint("(/** @type {?} */ (a?.b))[\"c\"]", "/** @type {?} */ (a?.b)[\"c\"]");
+    assertPrintSame("/** @type {?} */ (a?.b)[\"c\"]");
+  }
+
+  @Test
+  public void testNewTargetInCast() {
+    preserveTypeAnnotations = false;
+    assertPrint("new (/** @type {?} */ (a?.b))", "new (a?.b)");
+    assertPrint("new (/** @type {?} */ (/** @type {?} */ (a?.b)))", "new (a?.b)");
+    assertPrint("new (/** @type {?} */ (a?.b))()", "new (a?.b)");
+    assertPrint("new (/** @type {?} */ (a?.b))(x)", "new (a?.b)(x)");
+    assertPrint("new (/** @type {?} */ (a?.b()))", "new (a?.b())");
+    assertPrint("new (/** @type {?} */ (void 0))", "new (void 0)");
+    assertPrint("new (/** @type {?} */ (/** @type {?} */ (void 0)))", "new (void 0)");
+    assertPrint("new (/** @type {?} */ (typeof x))", "new (typeof x)");
+    assertPrint("new (/** @type {?} */ (!x))", "new (!x)");
+    assertPrint("new (/** @type {?} */ (new Foo))()", "new (new Foo)");
+    assertPrint("new (/** @type {?} */ (new Foo))(x)", "new (new Foo)(x)");
+    assertPrint("new (/** @type {?} */ (foo()))", "new (foo())");
+    assertPrint("new (/** @type {?} */ (Foo))()", "new Foo");
+    assertPrint("new (/** @type {?} */ (Foo))(x)", "new Foo(x)");
+
+    preserveTypeAnnotations = true;
+    assertPrint("new (/** @type {?} */ (a?.b))", "new /** @type {?} */ (a?.b)");
+    assertPrintSame("new /** @type {?} */ (a?.b)");
+    assertPrint("new (/** @type {?} */ (a?.b))(x)", "new /** @type {?} */ (a?.b)(x)");
+    assertPrint("new (/** @type {?} */ (void 0))", "new /** @type {?} */ (void 0)");
+    assertPrintSame("new /** @type {?} */ (void 0)");
+    assertPrint("new (/** @type {?} */ (new Foo))(x)", "new /** @type {?} */ (new Foo)(x)");
+    assertPrint("new (/** @type {?} */ (foo()))", "new (/** @type {?} */ (foo()))");
+    assertPrint("new (/** @type {?} */ (Foo))(x)", "new /** @type {?} */ (Foo)(x)");
+  }
+
+  @Test
+  public void testForInInitAndExponentiationInCast() {
+    preserveTypeAnnotations = false;
+    assertPrint("for (/** @type {?} */ (a in b); ; ) {}", "for((a in b);;);");
+    assertPrint("for (/** @type {?} */ (/** @type {?} */ (a in b)); ; ) {}", "for((a in b);;);");
+    assertPrint("for (var x = /** @type {?} */ (a in b); ; ) {}", "for(var x=(a in b);;);");
+    assertPrint("(/** @type {?} */ (-2)) ** 2", "(-2)**2");
+    assertPrint("(/** @type {?} */ (/** @type {?} */ (!a))) ** b", "(!a)**b");
+    assertPrint("2 ** (/** @type {?} */ (-2))", "2**-2");
+
+    preserveTypeAnnotations = true;
+    assertPrint("for (/** @type {?} */ (a in b); ; ) {}", "for(/** @type {?} */ (a in b);;);");
+    assertPrint(
+        "for (var x = /** @type {?} */ (a in b); ; ) {}",
+        "for(var x=/** @type {?} */ (a in b);;);");
+    assertPrint("(/** @type {?} */ (-2)) ** 2", "/** @type {?} */ (-2)**2");
+  }
+
+  @Test
   public void testPrintScript() {
     // Verify that SCRIPT nodes not marked as synthetic are printed as
     // blocks.
