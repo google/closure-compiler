@@ -28,15 +28,12 @@ var jasmine = {};
 
 
 /**
- * A function that decides whether two values are equal. It returns undefined
- * to leave the decision to Jasmine's default equality check.
  * @typedef {function(?, ?): (boolean|undefined)}
  */
 jasmine.CustomEqualityTester;
 
 
 /**
- * The result of a custom matcher's compare function.
  * @record
  */
 jasmine.CustomMatcherResult = function() {};
@@ -44,7 +41,7 @@ jasmine.CustomMatcherResult = function() {};
 /** @type {boolean} */
 jasmine.CustomMatcherResult.prototype.pass;
 
-/** @type {(string|undefined)} */
+/** @type {string|undefined} */
 jasmine.CustomMatcherResult.prototype.message;
 
 
@@ -60,19 +57,11 @@ jasmine.CustomMatcher = function() {};
  */
 jasmine.CustomMatcher.prototype.compare = function(actual, expected) {};
 
-/**
- * Optional. Used for `.not` expectations instead of negating the result of
- * `compare`.
- * @param {?} actual
- * @param {...?} expected
- * @return {!jasmine.CustomMatcherResult}
- */
-jasmine.CustomMatcher.prototype.negativeCompare = function(actual, expected) {};
+/** @type {(function(?, ...?): !jasmine.CustomMatcherResult)|undefined} */
+jasmine.CustomMatcher.prototype.negativeCompare;
 
 
 /**
- * Equality and failure message helpers that Jasmine passes to custom matcher
- * factories.
  * @interface
  */
 jasmine.MatchersUtil = function() {};
@@ -86,10 +75,11 @@ jasmine.MatchersUtil = function() {};
 jasmine.MatchersUtil.prototype.equals = function(a, b, customTesters) {};
 
 /**
- * @param {?} haystack
+ * @param {!IArrayLike<T>|string} haystack
  * @param {?} needle
  * @param {!Array<!jasmine.CustomEqualityTester>=} customTesters
  * @return {boolean}
+ * @template T
  */
 jasmine.MatchersUtil.prototype.contains = function(
     haystack, needle, customTesters) {};
@@ -106,7 +96,6 @@ jasmine.MatchersUtil.prototype.buildFailureMessage = function(
 
 
 /**
- * Creates the matcher for one matcher name.
  * @typedef {function(!jasmine.MatchersUtil,
  *     !Array<!jasmine.CustomEqualityTester>): !jasmine.CustomMatcher}
  */
@@ -114,7 +103,6 @@ jasmine.CustomMatcherFactory;
 
 
 /**
- * Maps matcher names to the factories that create them.
  * @typedef {!Object<string, !jasmine.CustomMatcherFactory>}
  */
 jasmine.CustomMatcherFactories;
@@ -133,7 +121,6 @@ jasmine.addCustomEqualityTester = function(tester) {};
 
 
 /**
- * Pretty prints a value the way Jasmine does in failure messages.
  * @param {?} value
  * @return {string}
  */
