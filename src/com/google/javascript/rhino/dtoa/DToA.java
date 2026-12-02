@@ -188,9 +188,10 @@ public final class DToA {
       k = lo0bits(y);
       y >>>= k;
       if (k != 0) {
-        stuffBits(dbl_bits, 4, y | z << (32 - k));
+        y |= z << (32 - k);
         z >>= k;
-      } else stuffBits(dbl_bits, 4, y);
+      }
+      stuffBits(dbl_bits, 4, y);
       stuffBits(dbl_bits, 0, z);
       i = (z != 0) ? 2 : 1;
     } else {
@@ -207,7 +208,9 @@ public final class DToA {
       bits[0] = P - k;
     } else {
       e[0] = de - Bias - (P - 1) + 1 + k;
-      bits[0] = 32 * i - hi0bits(z);
+      // Match Gay's dtoa.c `hi0bits(x[i - 1])`: read the highest nonzero 32-bit word (`z` when
+      // nonzero, otherwise the shifted/merged lower word `y`).
+      bits[0] = 32 * i - hi0bits(z != 0 ? z : y);
     }
     return new BigInteger(dbl_bits);
   }
@@ -387,10 +390,10 @@ public final class DToA {
     } else {
       /* d is denormalized */
       i = bbits[0] + be[0] + (Bias + (P - 1) - 1);
-      x =
-          (i > 32)
-              ? ((long) word0(d)) << (64 - i) | word1(d) >>> (i - 32)
-              : ((long) word1(d)) << (32 - i);
+      // Treat word1(d) as unsigned 32-bit (matching ULong in Gay's dtoa.c) so i == 32 subnormals
+      // with bit 31 set do not sign-extend to a negative long and make d2 negative.
+      long loWord = Integer.toUnsignedLong(word1(d));
+      x = (i > 32) ? ((long) word0(d)) << (64 - i) | (loWord >>> (i - 32)) : loWord << (32 - i);
       //            d2 = x;
       //            word0(d2) -= 31*Exp_msk1; /* adjust exponent */
       d2 = setWord0(x, word0(x) - 31 * Exp_msk1);
