@@ -6188,4 +6188,161 @@ PtTestComponentElement.prototype._abc = function() {
         /** @export */ TestBehaviorWithoutHtml.prototype.method2;
         """);
   }
+
+  @Test
+  public void testPolymer2ClassFollowedByPolymer1NativeExtension() {
+    String js =
+        """
+        /** @polymer */
+        class MyEl extends Polymer.Element {}
+        Polymer({
+          is: 'x-input',
+          extends: 'input',
+        });
+        """;
+
+    test(
+        js,
+        """
+        /**
+         * @polymer
+         * @implements {PolymerMyElInterface$UID$0}
+         */
+        class MyEl extends Polymer.Element {}
+        /**
+         * @constructor @extends {PolymerInputElement}
+         * @implements {PolymerXInputElementInterface$UID$1}
+         */
+        var XInputElement = function() {};
+        Polymer(/** @lends {XInputElement.prototype} */ {
+          is: 'x-input',
+          extends: 'input',
+        });
+        """);
+
+    testExternChanges(
+        externs(EXTERNS),
+        srcs(js),
+        expected(
+            """
+            /** @interface */
+            var PolymerMyElInterface$m1146332801$0 = function() {};
+            /** @interface */
+            var PolymerXInputElementInterface$m1146332801$1 = function() {};
+            """,
+            INPUT_EXTERNS + REFLECT_OBJECT_DEF));
+  }
+
+  @Test
+  public void testPolymer2ClassFollowedByPolymer1WithBehavior() {
+    test(
+        """
+        /** @polymer */
+        class MyEl extends Polymer.Element {}
+        /** @polymerBehavior */
+        var FunBehavior = {
+          /** @param {string} msg */
+          sayHi: function(msg) {
+            alert(msg);
+          },
+        };
+        var X = Polymer({
+          is: 'x-element',
+          behaviors: [FunBehavior],
+        });
+        """,
+        """
+        /**
+         * @polymer
+         * @implements {PolymerMyElInterface$UID$0}
+         */
+        class MyEl extends Polymer.Element {}
+        /** @polymerBehavior @nocollapse */
+        var FunBehavior = {
+          /**
+           * @param {string} msg
+           * @suppress {checkTypes,globalThis,visibility}
+           */
+          sayHi: function(msg) {
+            alert(msg);
+          },
+        };
+        /**
+         * @constructor @extends {PolymerElement}
+         * @implements {PolymerXInterface$UID$1}
+         */
+        var X = function() {};
+        /** @param {string} msg */
+        X.prototype.sayHi = function(msg) {
+          alert(msg);
+        };
+        X = Polymer(/** @lends {X.prototype} */ {
+          is: 'x-element',
+          behaviors: [FunBehavior],
+        });
+        /** @export */ X.prototype.sayHi;
+        """);
+  }
+
+  @Test
+  public void testPolymer1MissingExternsReportedLazily() {
+    testError(
+        externs(
+            """
+            /** @constructor */
+            var Element = function() {};
+            /** @param {!Object} a @return {!Function} */
+            var Polymer = function(a) {};
+            /** @polymer */
+            Polymer.Element = class {};
+            """),
+        srcs(
+            """
+            /** @polymer */
+            class MyEl extends Polymer.Element {}
+            var X = Polymer({
+              is: 'x-element',
+            });
+            """),
+        error(PolymerPassErrors.POLYMER_MISSING_EXTERNS));
+  }
+
+  @Test
+  public void testBehaviorOnlyFileStillSuppressedAndProtected() {
+    test(
+        """
+        /** @polymerBehavior */
+        var FunBehavior = {
+          listeners: {
+            tap: 'handleTap',
+          },
+          properties: {
+            /** @type {boolean} */
+            isFun: {
+              type: Boolean,
+              value: true,
+            },
+          },
+        };
+        """,
+        """
+        /** @polymerBehavior @nocollapse */
+        var FunBehavior = {
+          listeners: {
+            'tap': 'handleTap',
+          },
+          properties: {
+            isFun: {
+              type: Boolean,
+              value: true,
+            },
+          },
+        };
+        """);
+  }
+
+  @Test
+  public void testTagNameToTypeReturnsCachedInstance() {
+    assertThat(TagNameToType.getMap()).isSameInstanceAs(TagNameToType.getMap());
+  }
 }

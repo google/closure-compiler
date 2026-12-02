@@ -49,13 +49,16 @@ final class PolymerPass extends ExternsSkippingCallback implements CompilerPass 
   private final AbstractCompiler compiler;
   private final ImmutableMap<String, String> tagNameMap;
 
+  private Node externs;
+  private Node root;
+  private boolean searchedForPolymerElementExterns = false;
   private Node polymerElementExterns;
   private final Set<String> nativeExternsAdded;
-  private ImmutableList<Node> polymerElementProps;
-  private GlobalNamespace globalNames;
+  private ImmutableList<Node> polymerElementProps = ImmutableList.of();
   private PolymerBehaviorExtractor behaviorExtractor;
   private boolean warnedPolymer1ExternsMissing = false;
   private boolean propertySinkExternInjected = false;
+  private boolean sawPolymerBehavior = false;
 
   PolymerPass(AbstractCompiler compiler) {
     this.compiler = compiler;
@@ -65,26 +68,48 @@ final class PolymerPass extends ExternsSkippingCallback implements CompilerPass 
 
   @Override
   public void process(Node externs, Node root) {
+    this.externs = externs;
+    this.root = root;
+
+    Node externsAndJsRoot = root.getParent();
+    NodeTraversal.traverse(compiler, externsAndJsRoot, this);
+    if (sawPolymerBehavior) {
+      PolymerPassSuppressBehaviorsAndProtectKeys suppressBehaviorsCallback =
+          new PolymerPassSuppressBehaviorsAndProtectKeys(compiler);
+      NodeTraversal.traverse(compiler, externsAndJsRoot, suppressBehaviorsCallback);
+    }
+  }
+
+  private void findPolymerElementExternsOnce() {
+    if (searchedForPolymerElementExterns) {
+      return;
+    }
+    searchedForPolymerElementExterns = true;
     PolymerPassFindExterns externsCallback = new PolymerPassFindExterns();
     NodeTraversal.traverse(compiler, externs, externsCallback);
     polymerElementExterns = externsCallback.getPolymerElementExterns();
     polymerElementProps = externsCallback.getPolymerElementProps();
+  }
 
-    globalNames = new GlobalNamespace(compiler, externs, root);
-    behaviorExtractor =
-        new PolymerBehaviorExtractor(
-            compiler, globalNames, compiler.getModuleMetadataMap(), compiler.getModuleMap());
-
-    Node externsAndJsRoot = root.getParent();
-    NodeTraversal.traverse(compiler, externsAndJsRoot, this);
-    PolymerPassSuppressBehaviorsAndProtectKeys suppressBehaviorsCallback =
-        new PolymerPassSuppressBehaviorsAndProtectKeys(compiler);
-    NodeTraversal.traverse(compiler, externsAndJsRoot, suppressBehaviorsCallback);
+  private PolymerBehaviorExtractor getBehaviorExtractor() {
+    if (behaviorExtractor == null) {
+      GlobalNamespace globalNames = new GlobalNamespace(compiler, externs, root);
+      behaviorExtractor =
+          new PolymerBehaviorExtractor(
+              compiler, globalNames, compiler.getModuleMetadataMap(), compiler.getModuleMap());
+    }
+    return behaviorExtractor;
   }
 
   @Override
   public void visit(NodeTraversal traversal, Node node, Node parent) {
+    if (!sawPolymerBehavior
+        && node.getJSDocInfo() != null
+        && node.getJSDocInfo().isPolymerBehavior()) {
+      sawPolymerBehavior = true;
+    }
     if (PolymerPassStaticUtils.isPolymerCall(node)) {
+      findPolymerElementExternsOnce();
       if (polymerElementExterns != null) {
         rewritePolymer1ClassDefinition(node, parent, traversal);
       } else if (!warnedPolymer1ExternsMissing) {
@@ -130,7 +155,7 @@ final class PolymerPass extends ExternsSkippingCallback implements CompilerPass 
     }
     PolymerClassDefinition def =
         PolymerClassDefinition.extractFromCallNode(
-            node, compiler, getModuleMetadata(traversal), behaviorExtractor);
+            node, compiler, getModuleMetadata(traversal), getBehaviorExtractor());
     if (def != null) {
       if (def.nativeBaseElement != null) {
         appendPolymerElementExterns(def);
