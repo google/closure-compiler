@@ -4725,6 +4725,229 @@ use(Foo$Bar$baz$A);
   }
 
   @Test
+  public void testDestructuringWithOptimizationColorsAndTypeValidation() {
+    enableTypeCheck();
+    replaceTypesWithColors();
+    enableTypeInfoValidation();
+    IllegalStateException e =
+        assertThrows(
+            IllegalStateException.class,
+            () ->
+                test(
+                    externs(""),
+                    srcs(
+                        """
+                        function use(...args) {}
+                        /** @const */
+                        const outer = {inner: {x: 1, y: 2}};
+                        const {inner: {x, y}} = outer;
+                        /** @enum {number} */
+                        const ns = {a: 3, b: 4};
+                        let {a = 10} = ns;
+                        var b, rest;
+                        ({b, ...rest} = ns);
+                        use(x, y, a, b, rest);
+                        """),
+                    expected(
+                        """
+                        function use(...args) {}
+                        var outer$inner$x = 1;
+                        var outer$inner$y = 2;
+                        const destructuring$m1146332801$0 = null;
+                        const x = null;
+                        const y = null;
+                        var ns$a = 3;
+                        var ns$b = 4;
+                        const ns = {a:ns$a, b:ns$b};
+                        let {} = ns;
+                        let a = void 0 === ns$a ? 10 : ns$a;
+                        var b;
+                        var rest;
+                        b = ns$b, {...rest} = ns;
+                        use(outer$inner$x, outer$inner$y, a, b, rest);
+                        """)));
+    assertThat(e).hasMessageThat().contains("Color information missing");
+  }
+
+  @Test
+  public void testSimpleDestructuringAliasMultiKeyGetPropWithOptimizationColorsAndTypeValidation() {
+    enableTypeCheck();
+    replaceTypesWithColors();
+    enableTypeInfoValidation();
+    IllegalStateException e =
+        assertThrows(
+            IllegalStateException.class,
+            () ->
+                test(
+                    externs(""),
+                    srcs(
+                        """
+                        function use(...args) {}
+                        /** @const */
+                        const outer = {inner: {x: 1, y: 2}};
+                        const {x: x2, y: y2} = outer.inner;
+                        use(x2, y2);
+                        """),
+                    expected(
+                        """
+                        function use(...args) {}
+                        var outer$inner$x = 1;
+                        var outer$inner$y = 2;
+                        const destructuring$m1146332801$0 = null;
+                        const x2 = null;
+                        const y2 = null;
+                        use(outer$inner$x, outer$inner$y);
+                        """)));
+    assertThat(e).hasMessageThat().contains("Color information missing");
+  }
+
+  @Test
+  public void testInlineAliasNullificationWithOptimizationColorsAndTypeValidation() {
+    enableTypeCheck();
+    replaceTypesWithColors();
+    enableTypeInfoValidation();
+    IllegalStateException e =
+        assertThrows(
+            IllegalStateException.class,
+            () ->
+                test(
+                    externs(""),
+                    srcs(
+                        """
+                        function use(...args) {}
+                        /** @const */
+                        const outer = {x: 1, y: 2};
+                        var globalAlias;
+                        globalAlias = outer;
+                        function f() {
+                          const localAlias = outer;
+                          use(localAlias.y);
+                        }
+                        use(globalAlias.x);
+                        f();
+                        """),
+                    expected(
+                        """
+                        function use(...args) {}
+                        var outer$x = 1;
+                        var outer$y = 2;
+                        var globalAlias;
+                        globalAlias = null;
+                        function f() {
+                          const localAlias = null;
+                          use(outer$y);
+                        }
+                        use(outer$x);
+                        f();
+                        """)));
+    assertThat(e).hasMessageThat().contains("Color information missing");
+  }
+
+  @Test
+  public void testCollapsedDeclarationsWithOptimizationColorsAndTypeValidation() {
+    setLanguageOut(LanguageMode.ECMASCRIPT_2022);
+    enableTypeCheck();
+    replaceTypesWithColors();
+    enableTypeInfoValidation();
+    IllegalStateException e =
+        assertThrows(
+            IllegalStateException.class,
+            () ->
+                test(
+                    externs(""),
+                    srcs(
+                        """
+                        function use(...args) {}
+                        /** @const */
+                        var ns = {};
+                        ns.assigned = 10;
+                        var twinned = (ns.twinned = 20);
+                        /** @type {number} */
+                        ns.simpleStub;
+                        function init() {
+                          ns.lateStub = 'ok';
+                        }
+                        class Cls {
+                          static m() {
+                            return 30;
+                          }
+                          static f = 40;
+                          static u;
+                        }
+                        init();
+                        use(ns.assigned, twinned, ns.twinned, ns.lateStub, Cls.m(), Cls.f, Cls.u);
+                        """),
+                    expected(
+                        """
+                        function use(...args) {}
+                        /** @const */
+                        var ns = {};
+                        var ns$lateStub;
+                        var ns$assigned = 10;
+                        var ns$twinned;
+                        var twinned = ns$twinned = 20;
+                        var ns$simpleStub;
+                        function init() {
+                          ns$lateStub = 'ok';
+                        }
+                        var Cls$m = function() {
+                          return 30;
+                        };
+                        var Cls$f;
+                        var Cls$u;
+                        class Cls {}
+                        Cls$f = 40;
+                        init();
+                        use(ns$assigned, twinned, ns$twinned, ns$lateStub, Cls$m(), Cls$f, Cls$u);
+                        """)));
+    assertThat(e).hasMessageThat().contains("Color information missing");
+  }
+
+  @Test
+  public void testMoveDeclarationIntoHigherChunkWithOptimizationColorsAndTypeValidation() {
+    enableTypeCheck();
+    // enableNormalize() enables multistage compilation, which CompilerTestCase skips for
+    // ChunkSources before reaching replaceTypesWithColors(); disable it so ConvertTypesToColors
+    // runs and AstValidator validates optimization Colors instead of falling back to JSTypes.
+    disableMultistageCompilation();
+    replaceTypesWithColors();
+    enableTypeInfoValidation();
+    JSChunk[] chunks =
+        JSChunkGraphBuilder.forStar()
+            .addChunk(
+                """
+                function use(...args) {}
+                /** @const */
+                var ns = {};
+                """)
+            .addChunk(
+                """
+                ns.val = 10;
+                use(ns.val);
+                """)
+            .addChunk("use(ns.val);")
+            .build();
+    IllegalStateException e =
+        assertThrows(
+            IllegalStateException.class,
+            () ->
+                test(
+                    externs(""),
+                    srcs(chunks),
+                    expected(
+                        """
+                        var ns$val;
+                        function use(...args) {}
+                        """,
+                        """
+                        ns$val = 10;
+                        use(ns$val);
+                        """,
+                        "use(ns$val);")));
+    assertThat(e).hasMessageThat().contains("Color information missing");
+  }
+
+  @Test
   public void testStaticFieldOnClassInAliasedNamespace() {
     // TODO(b/571958823): Inlining alias crashes on static MEMBER_FIELD_DEF.
     setLanguageOut(LanguageMode.ECMASCRIPT_2022);

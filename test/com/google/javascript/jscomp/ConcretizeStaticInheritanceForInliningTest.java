@@ -15,6 +15,9 @@
  */
 package com.google.javascript.jscomp;
 
+import static com.google.common.truth.Truth.assertThat;
+import static org.junit.Assert.assertThrows;
+
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
@@ -675,5 +678,53 @@ public class ConcretizeStaticInheritanceForInliningTest extends CompilerTestCase
         function Subclass() {}
         $jscomp.inherits(Subclass, Example);
         """);
+  }
+
+  @Test
+  public void testStaticInheritanceWithOptimizationColorsAndTypeValidation() {
+    enableTypeCheck();
+    replaceTypesWithColors();
+    enableTypeInfoValidation();
+    IllegalStateException e =
+        assertThrows(
+            IllegalStateException.class,
+            () ->
+                test(
+                    externs(
+                        """
+                        var $jscomp = {};
+                        /**
+                         * @param {!Function} subClass
+                         * @param {!Function} superClass
+                         */
+                        $jscomp.inherits = function(subClass, superClass) {};
+                        """),
+                    srcs(
+                        """
+                        /** @constructor */
+                        function Example() {}
+                        /** @return {string} */
+                        Example.staticMethod = function() { return ''; };
+                        /** @type {number} */
+                        Example.staticField = 5;
+
+                        /** @constructor @extends {Example} */
+                        function Subclass() {}
+                        $jscomp.inherits(Subclass, Example);
+                        """),
+                    expected(
+                        """
+                        /** @constructor */
+                        function Example() {}
+                        Example.staticMethod = function() { return ''; };
+                        Example.staticField = 5;
+
+                        /** @constructor */
+                        function Subclass() {}
+                        $jscomp.inherits(Subclass, Example);
+                        Subclass.staticField = Example.staticField;
+                        Subclass.staticMethod = Example.staticMethod;
+                        """)));
+    assertThat(e).hasMessageThat().contains("Color information missing");
   }
 }
