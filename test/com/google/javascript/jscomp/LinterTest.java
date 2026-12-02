@@ -66,9 +66,9 @@ public final class LinterTest {
             .build();
     linter.lint(jsFile, compiler);
 
-    assertThat(compiler.getErrors().stream().map(JSError::getType).collect(toImmutableList()))
+    assertThat(compiler.getErrors().stream().map(JSError::type).collect(toImmutableList()))
         .containsExactly(CheckExtraRequires.EXTRA_REQUIRE_WARNING);
-    assertThat(compiler.getWarnings().stream().map(JSError::getType).collect(toImmutableList()))
+    assertThat(compiler.getWarnings().stream().map(JSError::type).collect(toImmutableList()))
         .containsAtLeast(CheckMissingSemicolon.MISSING_SEMICOLON, CheckVar.VAR);
   }
 
