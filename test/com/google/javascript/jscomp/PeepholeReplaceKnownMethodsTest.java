@@ -576,8 +576,16 @@ public final class PeepholeReplaceKnownMethodsTest extends CompilerTestCase {
     // an undefined length means "to the end of the string", the same as omitting it
     fold("x = 'abcde'.substr(1, undefined)", "x = 'bcde'");
     fold("x = 'abcde'.substr(0, void 0)", "x = 'abcde'");
+    fold("x = 'abcde'.substr(undefined, undefined)", "x = 'abcde'");
     foldSame("x = 'abcde'.substr(1, void f())");
     foldSame("x = 'abcde'.substr(1, undefined, 3)");
+
+    // null is not undefined: it still converts to a length of 0
+    fold("x = 'abcde'.substr(1, null)", "x = ''");
+
+    // an out-of-range start is still left alone when the length is undefined
+    foldSame("x = 'abcde'.substr(-1, undefined)");
+    foldSame("x = 'abcde'.substr(10, undefined)");
 
     // Template strings
     foldSame("x = `abcdef`.substr(0,2)");
@@ -649,7 +657,16 @@ public final class PeepholeReplaceKnownMethodsTest extends CompilerTestCase {
     // an undefined end means "to the end of the string", the same as omitting it
     fold("x = 'abcde'.substring(0, undefined)", "x = 'abcde'");
     fold("x = 'abcde'.substring(2, void 0)", "x = 'cde'");
+    fold("x = 'abcde'.substring(undefined, undefined)", "x = 'abcde'");
     foldSame("x = 'abcde'.substring(2, void f())");
+    foldSame("x = 'abcde'.substring(0, undefined, 3)");
+
+    // null is not undefined: it still converts to an end of 0
+    fold("x = 'abcde'.substring(0, null)", "x = ''");
+
+    // an out-of-range start is still left alone when the end is undefined
+    foldSame("x = 'abcde'.substring(-1, undefined)");
+    foldSame("x = 'abcde'.substring(10, undefined)");
 
     // Template strings
     foldSame("x = `abcdef`.substring(0,2)");
@@ -672,7 +689,16 @@ public final class PeepholeReplaceKnownMethodsTest extends CompilerTestCase {
     // an undefined end means "to the end of the string", the same as omitting it
     fold("x = 'abcde'.slice(0, undefined)", "x = 'abcde'");
     fold("x = 'abcde'.slice(2, void 0)", "x = 'cde'");
+    fold("x = 'abcde'.slice(undefined, undefined)", "x = 'abcde'");
     foldSame("x = 'abcde'.slice(2, void f())");
+    foldSame("x = 'abcde'.slice(0, undefined, 3)");
+
+    // null is not undefined: it still converts to an end of 0
+    fold("x = 'abcde'.slice(0, null)", "x = ''");
+
+    // an out-of-range start is still left alone when the end is undefined
+    foldSame("x = 'abcde'.slice(-1, undefined)");
+    foldSame("x = 'abcde'.slice(10, undefined)");
 
     // Template strings
     foldSame("x = `abcdef`.slice(0,2)");
