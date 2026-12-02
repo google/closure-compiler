@@ -69,9 +69,7 @@ final class PolyfillUsageFinder {
      */
     final String polyfillVersion;
 
-    /**
-     * Runtime library to inject for the polyfill, e.g. "es6/map".
-     */
+    /** Runtime library to inject for the polyfill, e.g. "es6/map". */
     final String library;
 
     final Kind kind;
@@ -122,15 +120,11 @@ final class PolyfillUsageFinder {
     }
 
     /**
-     * Builds a Polyfills instance from a polyfill table, which is a simple
-     * text file with lines containing space-separated tokens:
-     *   [NATIVE_SYMBOL] [NATIVE_VERSION] [POLYFILL_VERSION] [LIBRARY]
-     * For example,
-     *   Array.prototype.fill es6 es3 es6/array/fill
-     *   Map es6 es3 es6/map
-     *   WeakMap es6 es6
-     * The last line, WeakMap, does not have a polyfill available, so the
-     * library token is empty.
+     * Builds a Polyfills instance from a polyfill table, which is a simple text file with lines
+     * containing space-separated tokens: [NATIVE_SYMBOL] [NATIVE_VERSION] [POLYFILL_VERSION]
+     * [LIBRARY] For example, Array.prototype.fill es6 es3 es6/array/fill Map es6 es3 es6/map
+     * WeakMap es6 es6 The last line, WeakMap, does not have a polyfill available, so the library
+     * token is empty.
      */
     static Polyfills fromTable(String table) {
       ImmutableMultimap.Builder<String, Polyfill> methods = ImmutableMultimap.builder();
@@ -393,7 +387,9 @@ final class PolyfillUsageFinder {
     return null;
   }
 
-  /** @return Whether the Polyfill name is visible in the current scope. */
+  /**
+   * @return Whether the Polyfill name is visible in the current scope.
+   */
   private boolean isPolyfillVisibleInScope(NodeTraversal t, String globalName) {
     // This class is only supposed to traverse over actual sources, not externs,
     // so it shouldn't see the declarations of the things being polyfilled.
@@ -465,7 +461,8 @@ final class PolyfillUsageFinder {
     if (this.registry == null) {
       return false;
     }
-    Color receiverColor = getPropNode.getFirstChild().getColor();
+    Node receiverNode = getPropNode.getFirstChild();
+    Color receiverColor = receiverNode.hasColor() ? receiverNode.getColor() : null;
     if (receiverColor == null) {
       return false;
     }

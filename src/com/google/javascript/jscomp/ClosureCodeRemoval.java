@@ -181,7 +181,7 @@ final class ClosureCodeRemoval implements CompilerPass {
       Node callee = n.getFirstChild();
 
       if (assertionNames.lookupByCallee(callee) != null // type-based
-          || (callee.getColor() != null && callee.getColor().isClosureAssert())) { // color-based
+          || (callee.hasColor() && callee.getColor().isClosureAssert())) { // color-based
         assertionCalls.add(n);
       }
     }

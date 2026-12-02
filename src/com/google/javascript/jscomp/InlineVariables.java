@@ -852,7 +852,7 @@ class InlineVariables implements CompilerPass {
       compiler.reportChangeToEnclosingScope(toRemove);
 
       // Help type-based optimizations by propagating more specific types from type assertions
-      if (toRemove.getColor() != null && toRemove.isColorFromTypeCast()) {
+      if (toRemove.hasColor() && toRemove.isColorFromTypeCast()) {
         toInsert.setColor(toRemove.getColor());
         toInsert.setColorFromTypeCast();
       }

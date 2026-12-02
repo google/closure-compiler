@@ -1149,4 +1149,35 @@ public class NodeTest {
     evalNode.removeDirectEvalProp();
     assertThat(evalNode.getBooleanProp(Node.DIRECT_EVAL)).isFalse();
   }
+
+  @Test
+  public void testGetJSTypeAndGetColorRejectWrongPhaseAnnotations() {
+    JSTypeRegistry registry = new JSTypeRegistry(new TestErrorReporter());
+
+    Node untyped = IR.name("x");
+    assertThat(untyped.hasJSType()).isFalse();
+    assertThat(untyped.hasColor()).isFalse();
+    assertThat(untyped.getJSType()).isNull();
+    assertThat(untyped.getColor()).isNull();
+
+    Node typed = IR.name("typed").setJSType(registry.getNativeType(JSTypeNative.STRING_TYPE));
+    assertThat(typed.hasJSType()).isTrue();
+    assertThat(typed.hasColor()).isFalse();
+    assertThat(typed.getJSType()).isEqualTo(registry.getNativeType(JSTypeNative.STRING_TYPE));
+    IllegalStateException getColorError =
+        assertThrows(IllegalStateException.class, typed::getColor);
+    assertThat(getColorError)
+        .hasMessageThat()
+        .contains("Cannot call getColor() on a node with JSType");
+
+    Node colored = IR.name("colored").setColor(StandardColors.STRING);
+    assertThat(colored.hasColor()).isTrue();
+    assertThat(colored.hasJSType()).isFalse();
+    assertThat(colored.getColor()).isEqualTo(StandardColors.STRING);
+    IllegalStateException getJSTypeError =
+        assertThrows(IllegalStateException.class, colored::getJSType);
+    assertThat(getJSTypeError)
+        .hasMessageThat()
+        .contains("Cannot call getJSType() on a node with optimization Color");
+  }
 }

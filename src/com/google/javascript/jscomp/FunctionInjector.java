@@ -395,7 +395,7 @@ class FunctionInjector {
     // If the new expression has no color or the UNKNOWN color, attach the color the call node. It
     // may be more accurate if the call node was in a cast (we don't track information about casts,
     // though)
-    if (callNode.getColor() != null && callNode.isColorFromTypeCast()) {
+    if (callNode.hasColor() && callNode.isColorFromTypeCast()) {
       newExpression.setColor(callNode.getColor());
       newExpression.setColorFromTypeCast();
     }

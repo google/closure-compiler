@@ -908,7 +908,7 @@ class PeepholeFoldConstants extends AbstractPeepholeOptimization {
       return true;
     }
     if (shouldUseTypes) {
-      return n.getColor() != null && n.getColor().equals(StandardColors.NUMBER);
+      return n.hasColor() && n.getColor().equals(StandardColors.NUMBER);
     }
     return false;
   }
@@ -918,7 +918,7 @@ class PeepholeFoldConstants extends AbstractPeepholeOptimization {
       return true;
     }
     if (shouldUseTypes) {
-      return n.getColor() != null && n.getColor().equals(StandardColors.BIGINT);
+      return n.hasColor() && n.getColor().equals(StandardColors.BIGINT);
     }
     return false;
   }
@@ -1242,7 +1242,7 @@ class PeepholeFoldConstants extends AbstractPeepholeOptimization {
       return true;
     }
     if (shouldUseTypes) {
-      return n.getColor() != null && n.getColor().equals(StandardColors.STRING);
+      return n.hasColor() && n.getColor().equals(StandardColors.STRING);
     }
     return false;
   }
@@ -1812,10 +1812,10 @@ class PeepholeFoldConstants extends AbstractPeepholeOptimization {
   }
 
   /**
-   * Returns true if {@code right} represents a valid key for folding element reads.
-   * For string keys, only canonical decimal array index spellings (e.g. "0", "1")
-   * match. For number keys, any number-typed expression is accepted so callers can
-   * emit warnings for non-integers or fold out-of-bounds index reads to undefined.
+   * Returns true if {@code right} represents a valid key for folding element reads. For string
+   * keys, only canonical decimal array index spellings (e.g. "0", "1") match. For number keys, any
+   * number-typed expression is accepted so callers can emit warnings for non-integers or fold
+   * out-of-bounds index reads to undefined.
    */
   private static boolean isFoldableElementIndexKey(Node right, int intIndex) {
     if (right.isStringLit()) {

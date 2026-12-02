@@ -426,7 +426,8 @@ class PeepholeReplaceKnownMethods extends AbstractPeepholeOptimization {
     }
     if (useTypes
         && firstArg != null
-        && (isStringLiteral || StandardColors.STRING.equals(stringNode.getColor()))) {
+        && (isStringLiteral
+            || (stringNode.hasColor() && StandardColors.STRING.equals(stringNode.getColor())))) {
       if (subtree.hasXChildren(3)) {
         Double maybeStart = getSideEffectFreeNumberValue(firstArg);
         if (maybeStart != null) {

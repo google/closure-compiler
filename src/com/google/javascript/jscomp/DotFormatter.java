@@ -25,7 +25,6 @@ import com.google.javascript.jscomp.graph.GraphvizGraph;
 import com.google.javascript.jscomp.graph.GraphvizGraph.GraphvizEdge;
 import com.google.javascript.jscomp.graph.GraphvizGraph.GraphvizNode;
 import com.google.javascript.rhino.Node;
-import com.google.javascript.rhino.jstype.JSType;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -248,10 +247,12 @@ public final class DotFormatter {
       if (n.isName() || n.isStringLit() || n.isGetProp() || n.isImportStar() || n.isStringKey()) {
         builder.append(getNodeLabel(n));
       }
-      JSType type = n.getJSType();
-      if (type != null) {
+      if (n.hasJSType()) {
         builder.append(" : ");
-        builder.append(type.toString());
+        builder.append(n.getJSType().toString());
+      } else if (n.hasColor()) {
+        builder.append(" : ");
+        builder.append(n.getColor().toString());
       }
       if (printAnnotations && cfg != null && cfg.hasNode(n)) {
         Object annotation = cfg.getNode(n).getAnnotation();

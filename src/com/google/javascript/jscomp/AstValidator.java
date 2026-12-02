@@ -511,7 +511,7 @@ public final class AstValidator implements CompilerPass {
   private void expectSomeTypeInformation(Node n) {
     switch (this.typeValidationMode) {
       case JSTYPE -> {
-        if (n.getJSType() == null) {
+        if (!n.hasJSType()) {
           violation(
               "Type information missing"
                   + "\n"
@@ -520,7 +520,7 @@ public final class AstValidator implements CompilerPass {
         }
       }
       case COLOR -> {
-        if (n.getColor() == null) {
+        if (!n.hasColor()) {
           violation(
               "Color information missing"
                   + "\n"

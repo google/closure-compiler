@@ -136,6 +136,7 @@ public abstract class AbstractCompiler implements SourceExcerptProvider, Compile
 
   /** Sets the naming map for anonymous functions */
   public abstract void setAnonymousFunctionNameMap(VariableMap functionMap);
+
   //
   // End of intermediate state needed by passes.
   //
@@ -455,6 +456,16 @@ public abstract class AbstractCompiler implements SourceExcerptProvider, Compile
       return this == NORMALIZED_OBFUSCATED;
     }
 
+    /**
+     * Returns whether the AST is in {@link #COLORS_AND_SIMPLIFIED_JSDOC}, {@link #NORMALIZED}, or
+     * {@link #NORMALIZED_OBFUSCATED} (i.e. anything other than {@link #RAW}).
+     *
+     * <p>Note that this returns {@code true} in untyped Stage 2 builds and after {@code Normalize}
+     * in transpile-only builds (or {@code CompilerTestCase.enableNormalize()}) where {@code
+     * ConvertTypesToColors} never ran and {@link AbstractCompiler#hasOptimizationColors()} is
+     * {@code false}. Passes checking whether {@link Node#getColor()} annotations are populated must
+     * call {@link AbstractCompiler#hasOptimizationColors()} instead.
+     */
     public boolean hasColorAndSimplifiedJSDoc() {
       return this != RAW;
     }
@@ -572,12 +583,14 @@ public abstract class AbstractCompiler implements SourceExcerptProvider, Compile
   abstract boolean runJ2clPasses();
 
   /**
-   * Returns a new AstFactory that will add type information to the nodes it creates if and only if
-   * type checking has already happened and types have not been converted into colors.
+   * Returns a new {@link AstFactory} configured for the current compilation phase:
    *
-   * <p>Note that the AstFactory will /not/ add colors to the AST if types have been converted into
-   * colors. The AstFactory does not understand colors, although color support could certainly be
-   * added if it proves useful.
+   * <ul>
+   *   <li>optimization {@code Color}s when {@link #hasOptimizationColors()} is true,
+   *   <li>{@code JSType}s when {@link #hasTypeCheckingRun()} is true and types have not yet been
+   *       converted to colors, or
+   *   <li>untyped nodes otherwise.
+   * </ul>
    */
   public abstract AstFactory createAstFactory();
 

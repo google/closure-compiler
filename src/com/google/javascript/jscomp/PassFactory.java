@@ -41,10 +41,17 @@ public abstract class PassFactory {
   }
 
   /**
-   * Runs before this pass runs to validate preconditions. Throws an exception if any are violated
-   * (unlike {@link #getCondition()}.)
+   * Runs before this pass runs to validate option preconditions. Throws an exception if any are
+   * violated (unlike {@link #getCondition()}.)
    */
   abstract Function<CompilerOptions, PreconditionResult> getPreconditionCheck();
+
+  /**
+   * Runs immediately before this pass executes to validate dynamic {@link AbstractCompiler} phase
+   * invariants (such as {@link AbstractCompiler#hasOptimizationColors()} or {@link
+   * AbstractCompiler#getLifeCycleStage()}).
+   */
+  abstract Function<AbstractCompiler, PreconditionResult> getStatePreconditionCheck();
 
   /** Whether this factory must or must not appear in a {@link PhaseOptimizer} loop. */
   public abstract boolean isRunInFixedPointLoop();
@@ -74,6 +81,9 @@ public abstract class PassFactory {
     public abstract Builder setPreconditionCheck(
         Function<CompilerOptions, PreconditionResult> assertion);
 
+    public abstract Builder setStatePreconditionCheck(
+        Function<AbstractCompiler, PreconditionResult> assertion);
+
     public abstract Builder setInternalFactory(
         Function<AbstractCompiler, ? extends CompilerPass> x);
 
@@ -91,7 +101,8 @@ public abstract class PassFactory {
     return new AutoValue_PassFactory.Builder()
         .setRunInFixedPointLoop(false)
         .setCondition((o) -> true)
-        .setPreconditionCheck((o) -> PreconditionResult.SUCCESS);
+        .setPreconditionCheck(o -> PreconditionResult.SUCCESS)
+        .setStatePreconditionCheck(c -> PreconditionResult.SUCCESS);
   }
 
   void validatePreconditions(CompilerOptions options) {
@@ -99,6 +110,15 @@ public abstract class PassFactory {
     if (!canRun.success) {
       throw new IllegalArgumentException(
           String.format("Precondition for pass %s failed: %s", this.getName(), canRun.message()));
+    }
+  }
+
+  void validateStatePreconditions(AbstractCompiler compiler) {
+    PreconditionResult canRun = getStatePreconditionCheck().apply(compiler);
+    if (!canRun.success) {
+      throw new IllegalStateException(
+          String.format(
+              "State precondition for pass %s failed: %s", this.getName(), canRun.message()));
     }
   }
 

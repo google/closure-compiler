@@ -337,7 +337,7 @@ public final class RewriteAsyncIteration implements NodeTraversal.Callback, Comp
     checkState(originalFunction.isAsyncGeneratorFunction());
 
     Node asyncGeneratorWrapperRef = astFactory.createQName(this.namespace, asyncGeneratorWrapper);
-    Node innerFunction = astFactory.createEmptyAsyncGeneratorWrapperArgument(null);
+    Node innerFunction = astFactory.createEmptyAsyncGeneratorWrapperArgument();
 
     Node innerBlock = originalFunction.getLastChild();
     innerBlock.detach();

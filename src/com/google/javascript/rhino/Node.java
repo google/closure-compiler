@@ -1102,7 +1102,7 @@ public class Node {
           }
         }
         case COLOR_FROM_CAST -> {
-          if (getColor() == null) {
+          if (!hasColor()) {
             violationMessageConsumer.accept("COLOR_FROM_CAST with no Color");
           }
         }
@@ -1465,7 +1465,7 @@ public class Node {
    * when JSTypes are on the AST we instead preserve the actual JSType before the type assertion.
    */
   public final void setColorFromTypeCast() {
-    checkState(getColor() != null, "Only use on nodes with colors present");
+    checkState(hasColor(), "Only use on nodes with colors present");
     putBooleanProp(Prop.COLOR_FROM_CAST, true);
   }
 
@@ -2928,12 +2928,26 @@ public class Node {
   // ==========================================================================
   // Custom annotations
 
+  /** Returns whether this node currently holds a Stage 1 {@link JSType} annotation. */
+  public final boolean hasJSType() {
+    return this.jstypeOrColor instanceof JSType;
+  }
+
+  /** Returns whether this node currently holds a Stage 2 optimization {@link Color} annotation. */
+  public final boolean hasColor() {
+    return this.jstypeOrColor instanceof Color;
+  }
+
   /**
    * Returns the compiler inferred type on this node. Not to be confused with {@link
    * #getDeclaredTypeExpression()} which returns the syntactically specified type.
    */
   public final @Nullable JSType getJSType() {
-    return (this.jstypeOrColor instanceof JSType jSType) ? jSType : null;
+    checkState(
+        !(this.jstypeOrColor instanceof Color),
+        "Cannot call getJSType() on a node with optimization Color: %s",
+        this);
+    return (JSType) this.jstypeOrColor;
   }
 
   /** Returns the compiled inferred type on this node, or throws an NPE if there isn't one. */
@@ -2953,7 +2967,11 @@ public class Node {
    * #getDeclaredTypeExpression()} which returns the syntactically specified type.
    */
   public final @Nullable Color getColor() {
-    return (this.jstypeOrColor instanceof Color color) ? color : null;
+    checkState(
+        !(this.jstypeOrColor instanceof JSType),
+        "Cannot call getColor() on a node with JSType: %s",
+        this);
+    return (Color) this.jstypeOrColor;
   }
 
   @CanIgnoreReturnValue

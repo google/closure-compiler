@@ -1202,8 +1202,22 @@ public final class PeepholeReplaceKnownMethodsTest extends CompilerTestCase {
   }
 
   @Test
+  public void testReplaceWithCharAt_withJSTypes() {
+    enableTypeCheck();
+    // enableNormalize() in setUp() implicitly enables multistage compilation, which converts
+    // JSTypes to Colors; disable it here so stringNode.hasColor() is tested on Stage 1 JSTypes.
+    disableMultistageCompilation();
+
+    foldSameStringTyped("a.substring(0, 1)");
+    foldSameStringTyped("a.slice(0, 1)");
+    foldSameStringTyped("a.substr(0, 1)");
+    fold("'abc'.substring(+0, 1)", "'abc'.charAt(+0)");
+  }
+
+  @Test
   public void testFoldConcatChaining() {
     enableTypeCheck();
+    replaceTypesWithColors();
 
     fold("[1,2].concat(1).concat(2,['abc']).concat('abc')", "[1,2].concat(1,2,['abc'],'abc')");
     fold("[].concat(['abc']).concat(1).concat([2,3])", "['abc'].concat(1,[2,3])");
@@ -1224,6 +1238,9 @@ public final class PeepholeReplaceKnownMethodsTest extends CompilerTestCase {
   @Test
   public void testRemoveArrayLiteralFromFrontOfConcat() {
     enableTypeCheck();
+    // Keep Stage 1 JSTypes on the AST (without multistage Color conversion from enableNormalize())
+    // so tryFoldKnownStringMethods exercises the stringNode.hasColor() guard on JSType nodes.
+    disableMultistageCompilation();
 
     fold("[].concat([1,2,3],1)", "[1,2,3].concat(1)");
 

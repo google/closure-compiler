@@ -1738,8 +1738,8 @@ public final class NodeUtil {
    */
   static boolean mayBeString(Node n, boolean useType) {
     if (useType) {
-      Color color = n.getColor();
-      if (color != null) {
+      if (n.hasColor()) {
+        Color color = n.getColor();
         if (color.equals(StandardColors.STRING)) {
           return true;
         } else if (color.equals(StandardColors.NUMBER)
@@ -1748,9 +1748,8 @@ public final class NodeUtil {
             || color.equals(StandardColors.NULL_OR_VOID)) {
           return false;
         }
-      }
-      JSType type = n.getJSType();
-      if (type != null) {
+      } else if (n.hasJSType()) {
+        JSType type = n.getJSType();
         if (type.isStringValueType()) {
           return true;
         } else if (type.isNumberValueType()
@@ -5650,9 +5649,9 @@ public final class NodeUtil {
       return false;
     }
 
-    JSType type = fnNode.getJSType();
+    JSType type = fnNode.hasJSType() ? fnNode.getJSType() : null;
     JSDocInfo jsDocInfo = getBestJSDocInfo(fnNode);
-    Color color = fnNode.getColor();
+    Color color = fnNode.hasColor() ? fnNode.getColor() : null;
 
     return (type != null && type.isConstructor())
         || (jsDocInfo != null && jsDocInfo.isConstructor())

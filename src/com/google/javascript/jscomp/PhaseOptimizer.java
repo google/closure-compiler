@@ -226,6 +226,7 @@ class PhaseOptimizer implements CompilerPass {
     public void process(Node externs, Node root) {
       logger.fine("Running pass " + name);
       factory.validatePreconditions(compiler.getOptions());
+      factory.validateStatePreconditions(compiler);
       if (validityCheck != null) {
         // Before running the pass, clone the AST so you can check the
         // changed AST against the clone after the pass finishes.

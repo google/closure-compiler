@@ -21,7 +21,6 @@ import static com.google.common.base.Preconditions.checkState;
 
 import com.google.common.base.Splitter;
 import com.google.common.base.Suppliers;
-import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Iterables;
 import com.google.javascript.jscomp.AbstractCompiler.LifeCycleStage;
@@ -42,8 +41,6 @@ import com.google.javascript.rhino.jstype.JSType;
 import com.google.javascript.rhino.jstype.JSTypeNative;
 import com.google.javascript.rhino.jstype.JSTypeRegistry;
 import com.google.javascript.rhino.jstype.ObjectType;
-import com.google.javascript.rhino.jstype.TemplateTypeMap;
-import com.google.javascript.rhino.jstype.TemplateTypeReplacer;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Supplier;
@@ -84,11 +81,10 @@ final class AstFactory {
   // We need the unknown type so frequently, it's worth caching it.
   private final @Nullable JSType unknownType;
   private static final Supplier<Color> bigintNumberStringColor =
-      Suppliers.memoize(
-          () ->
-              Color.createUnion(
-                  ImmutableSet.of(
-                      StandardColors.BIGINT, StandardColors.STRING, StandardColors.NUMBER)));
+      Suppliers.memoize(() ->
+          Color.createUnion(
+              ImmutableSet.of(
+                  StandardColors.BIGINT, StandardColors.STRING, StandardColors.NUMBER)));
 
   enum TypeMode {
     JSTYPE,
@@ -540,7 +536,7 @@ final class AstFactory {
    * <p>e.g. `const variableName = value;`
    */
   Node createSingleConstNameDeclaration(String variableName, Node value) {
-    Node nameNode = createConstantName(variableName, type(value.getJSType(), value.getColor()));
+    Node nameNode = createConstantName(variableName, type(value));
     return IR.constNode(nameNode, value);
   }
 
@@ -982,13 +978,13 @@ final class AstFactory {
 
   Node createStringKey(String key, Node value) {
     Node result = IR.stringKey(key, value);
-    setJSTypeOrColor(type(value.getJSType(), value.getColor()), result);
+    setJSTypeOrColor(type(value), result);
     return result;
   }
 
   Node createComputedProperty(Node key, Node value) {
     Node result = IR.computedProp(key, value);
-    setJSTypeOrColor(type(value.getJSType(), value.getColor()), result);
+    setJSTypeOrColor(type(value), result);
     return result;
   }
 
@@ -998,7 +994,7 @@ final class AstFactory {
    * <p>{@code get name() { return value; }}
    */
   Node createGetterDef(String name, Node value) {
-    JSType returnType = value.getJSType();
+    JSType returnType = isAddingTypes() ? value.getJSType() : null;
     // Name is stored on the GETTER_DEF node. The function has no name.
     Node functionNode =
         createZeroArgFunction(/* name= */ "", IR.block(createReturn(value)), returnType);
@@ -1015,7 +1011,7 @@ final class AstFactory {
 
   Node createComma(Node left, Node right) {
     Node result = IR.comma(left, right);
-    setJSTypeOrColor(type(right.getJSType(), right.getColor()), result);
+    setJSTypeOrColor(type(right), result);
     return result;
   }
 
@@ -1389,33 +1385,16 @@ final class AstFactory {
   }
 
   Node createJSCompMakeIteratorCall(Node iterable, StaticScope scope) {
+    checkState(
+        this.typeMode != TypeMode.JSTYPE,
+        "Stage-2 runtime helper createJSCompMakeIteratorCall requires Color or untyped AstFactory"
+            + " mode");
     var makeIterator = runtimeJsLibManager.getJsLibField("$jscomp.makeIterator");
     Node makeIteratorName = createQName(scope, makeIterator);
-    final Type type;
-    switch (this.typeMode) {
-      case JSTYPE -> {
-        // Since createCall (currently) doesn't handle templated functions, fill in the template
-        // types
-        // of makeIteratorName manually.
-        // e.g get `number` from `Iterable<number>`
-        JSType iterableType =
-            iterable
-                .getJSType()
-                .getTemplateTypeMap()
-                .getResolvedTemplateType(registry.getIterableValueTemplate());
-        JSType makeIteratorType = makeIteratorName.getJSType();
-        // e.g. replace
-        //   function(Iterable<T>): Iterator<T>
-        // with
-        //   function(Iterable<number>): Iterator<number>
-        makeIteratorName.setJSType(
-            replaceTemplate(makeIteratorType, ImmutableList.of(iterableType)));
-        type = type(makeIteratorName.getJSType().assertFunctionType().getReturnType());
-      }
-      case COLOR -> type = type(colorRegistry.get(StandardColors.ITERATOR_ID));
-      case NONE -> type = noTypeInformation();
-      default -> throw new AssertionError();
-    }
+    Type type =
+        (this.typeMode == TypeMode.COLOR)
+            ? type(colorRegistry.get(StandardColors.ITERATOR_ID))
+            : noTypeInformation();
     Node call = createCall(makeIteratorName, type, iterable);
     call.putBooleanProp(Node.FREE_CALL, true);
     return call;
@@ -1432,64 +1411,34 @@ final class AstFactory {
   }
 
   Node createJscompArrayFromIteratorCall(Node iterator, StaticScope scope) {
+    checkState(
+        this.typeMode != TypeMode.JSTYPE,
+        "Stage-2 runtime helper createJscompArrayFromIteratorCall requires Color or untyped"
+            + " AstFactory mode");
     var arrayFromIterator = runtimeJsLibManager.getJsLibField("$jscomp.arrayFromIterator");
     Node makeIteratorName = createQName(scope, arrayFromIterator);
-
+    // colors don't include generics, so just set the return type to Array.
     Type resultType =
-        switch (this.typeMode) {
-          case JSTYPE -> {
-            // Since createCall (currently) doesn't handle templated functions, fill in the template
-            // types of makeIteratorName manually.
-            JSType iterableType =
-                iterator
-                    .getJSType()
-                    .getTemplateTypeMap()
-                    .getResolvedTemplateType(registry.getIteratorValueTemplate());
-            JSType makeIteratorType = makeIteratorName.getJSType();
-            // e.g. replace
-            //   function(Iterator<T>): Array<T>
-            // with
-            //   function(Iterator<number>): Array<number>
-            makeIteratorName.setJSType(
-                replaceTemplate(makeIteratorType, ImmutableList.of(iterableType)));
-            yield type(makeIteratorName.getJSType().assertFunctionType().getReturnType());
-          }
-          // colors don't include generics, so just set the return type to Array.
-          case COLOR -> type(colorRegistry.get(StandardColors.ARRAY_ID));
-          case NONE -> noTypeInformation();
-        };
+        (this.typeMode == TypeMode.COLOR)
+            ? type(colorRegistry.get(StandardColors.ARRAY_ID))
+            : noTypeInformation();
     Node call = createCall(makeIteratorName, resultType, iterator);
     call.putBooleanProp(Node.FREE_CALL, true);
     return call;
   }
 
   Node createJscompArrayFromIterableCall(Node iterable, StaticScope scope) {
+    checkState(
+        this.typeMode != TypeMode.JSTYPE,
+        "Stage-2 runtime helper createJscompArrayFromIterableCall requires Color or untyped"
+            + " AstFactory mode");
     var arrayFromIterable = runtimeJsLibManager.getJsLibField("$jscomp.arrayFromIterable");
     Node makeIterableName = createQName(scope, arrayFromIterable);
-
+    // colors don't include generics, so just set the return type to Array.
     Type resultType =
-        switch (this.typeMode) {
-          case JSTYPE -> {
-            // Since createCall (currently) doesn't handle templated functions, fill in the template
-            // types of makeIteratorName manually.
-            JSType iterableType =
-                iterable
-                    .getJSType()
-                    .getTemplateTypeMap()
-                    .getResolvedTemplateType(registry.getIterableValueTemplate());
-            JSType makeIterableType = makeIterableName.getJSType();
-            // e.g. replace
-            //   function(Iterable<T>): Array<T>
-            // with
-            //   function(Iterable<number>): Array<number>
-            makeIterableName.setJSType(
-                replaceTemplate(makeIterableType, ImmutableList.of(iterableType)));
-            yield type(makeIterableName.getJSType().assertFunctionType().getReturnType());
-          }
-          // colors don't include generics, so just set the return type to Array.
-          case COLOR -> resultType = type(colorRegistry.get(StandardColors.ARRAY_ID));
-          case NONE -> noTypeInformation();
-        };
+        (this.typeMode == TypeMode.COLOR)
+            ? type(colorRegistry.get(StandardColors.ARRAY_ID))
+            : noTypeInformation();
     Node call = createCall(makeIterableName, resultType, iterable);
     call.putBooleanProp(Node.FREE_CALL, true);
     return call;
@@ -1509,100 +1458,47 @@ final class AstFactory {
    * }</pre>
    */
   Node createJSCompMakeAsyncIteratorCall(Node iterable, StaticScope scope) {
+    checkState(
+        this.typeMode != TypeMode.JSTYPE,
+        "Stage-2 runtime helper createJSCompMakeAsyncIteratorCall requires Color or untyped"
+            + " AstFactory mode");
     var makeAsyncIterator = runtimeJsLibManager.getJsLibField("$jscomp.makeAsyncIterator");
     Node makeIteratorAsyncName = createQName(scope, makeAsyncIterator);
-    final Type resultType;
-    switch (this.typeMode) {
-      case JSTYPE -> {
-        // Since createCall (currently) doesn't handle templated functions, fill in the template
-        // types of makeIteratorName manually.
-        // e.g get `number` from `AsyncIterable<number>`
-        JSType asyncIterableType =
-            JsIterables.maybeBoxIterableOrAsyncIterable(iterable.getJSType(), registry)
-                .orElse(unknownType);
-        JSType makeAsyncIteratorType = makeIteratorAsyncName.getJSType();
-        // e.g. replace
-        //   function(AsyncIterable<T>): AsyncIterator<T>
-        // with
-        //   function(AsyncIterable<number>): AsyncIterator<number>
-        makeIteratorAsyncName.setJSType(
-            replaceTemplate(makeAsyncIteratorType, ImmutableList.of(asyncIterableType)));
-        resultType = type(makeIteratorAsyncName.getJSType().assertFunctionType().getReturnType());
-      }
-      case COLOR -> resultType = type(colorRegistry.get(StandardColors.ASYNC_ITERATOR_ITERABLE_ID));
-      case NONE -> resultType = noTypeInformation();
-      default -> throw new AssertionError();
-    }
+    Type resultType =
+        (this.typeMode == TypeMode.COLOR)
+            ? type(colorRegistry.get(StandardColors.ASYNC_ITERATOR_ITERABLE_ID))
+            : noTypeInformation();
     Node call = createCall(makeIteratorAsyncName, resultType, iterable);
     call.putBooleanProp(Node.FREE_CALL, true);
     return call;
   }
 
-  private JSType replaceTemplate(JSType templatedType, ImmutableList<JSType> templateTypes) {
-    TemplateTypeMap typeMap =
-        registry
-            .getEmptyTemplateTypeMap()
-            .copyWithExtension(templatedType.getTemplateTypeMap().getTemplateKeys(), templateTypes);
-    TemplateTypeReplacer replacer = TemplateTypeReplacer.forPartialReplacement(registry, typeMap);
-    return templatedType.visit(replacer);
-  }
-
   /**
    * Creates an empty generator function with the correct return type to be an argument to
    * $jscomp.AsyncGeneratorWrapper.
-   *
-   * @param asyncGeneratorWrapperType the specific type of the $jscomp.AsyncGeneratorWrapper with
-   *     its template filled in. Should be the type on the node returned from
-   *     createAsyncGeneratorWrapperReference.
    */
-  Node createEmptyAsyncGeneratorWrapperArgument(JSType asyncGeneratorWrapperType) {
-    Type generatorType = noTypeInformation();
-
-    if (isAddingTypes()) {
-      if (asyncGeneratorWrapperType.isUnknownType()) {
-        // Not injecting libraries?
-        generatorType =
-            type(
-                registry.createFunctionType(
-                    replaceTemplate(
-                        getNativeType(JSTypeNative.GENERATOR_TYPE),
-                        ImmutableList.of(unknownType))));
-      } else {
-        // Generator<$jscomp.AsyncGeneratorWrapper$ActionRecord<number>>
-        JSType innerFunctionReturnType =
-            Iterables.getOnlyElement(
-                    asyncGeneratorWrapperType.toMaybeFunctionType().getParameters())
-                .getJSType();
-        generatorType = type(registry.createFunctionType(innerFunctionReturnType));
-      }
-    } else if (isAddingColors()) {
-      // colors don't model function types, so it's fine to fallback to the top object.
-      generatorType = type(StandardColors.TOP_OBJECT);
-    }
-
+  Node createEmptyAsyncGeneratorWrapperArgument() {
+    checkState(
+        this.typeMode != TypeMode.JSTYPE,
+        "Stage-2 runtime helper createEmptyAsyncGeneratorWrapperArgument requires Color or untyped"
+            + " AstFactory mode");
+    // colors don't model function types, so fallback to the top object when adding colors.
+    Type generatorType = isAddingColors() ? type(StandardColors.TOP_OBJECT) : noTypeInformation();
     return createEmptyGeneratorFunction(generatorType);
   }
 
   Node createJscompAsyncExecutePromiseGeneratorFunctionCall(
       StaticScope scope, Node generatorFunction) {
+    checkState(
+        this.typeMode != TypeMode.JSTYPE,
+        "Stage-2 runtime helper createJscompAsyncExecutePromiseGeneratorFunctionCall requires Color"
+            + " or untyped AstFactory mode");
     var method = runtimeJsLibManager.getJsLibField("$jscomp.asyncExecutePromiseGeneratorFunction");
     Node jscompDotAsyncExecutePromiseGeneratorFunction = createQName(scope, method);
     Type resultType =
-        switch (typeMode) {
-          case JSTYPE ->
-              // TODO(bradfordcsmith): Maybe update the type to be more specific
-              // Currently this method expects `function(): !Generator<?>` and returns `Promise<?>`.
-              // Since we propagate type information only if type checking has already run,
-              // these unknowns probably don't matter, but we should be able to be more specific
-              // with the return type at least.
-              type(
-                  jscompDotAsyncExecutePromiseGeneratorFunction
-                      .getJSType()
-                      .assertFunctionType()
-                      .getReturnType());
-          case COLOR -> type(colorRegistry.get(StandardColors.PROMISE_ID));
-          case NONE -> type(unknownType);
-        };
+        (this.typeMode == TypeMode.COLOR)
+            ? type(colorRegistry.get(StandardColors.PROMISE_ID))
+            : noTypeInformation();
     Node call =
         createCall(jscompDotAsyncExecutePromiseGeneratorFunction, resultType, generatorFunction);
     call.putBooleanProp(Node.FREE_CALL, true);

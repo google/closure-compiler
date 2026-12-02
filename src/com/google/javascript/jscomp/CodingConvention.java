@@ -488,11 +488,13 @@ public interface CodingConvention extends Serializable {
      */
     @Nullable
     AssertionFunctionSpec lookupByCallee(Node callee) {
-      FunctionType fnType = JSType.toMaybeFunctionType(callee.getJSType());
-      if (fnType != null && fnType.getClosurePrimitive() != null) {
-        AssertionFunctionSpec spec = internal.get(fnType.getClosurePrimitive());
-        if (spec != null) {
-          return spec;
+      if (callee.hasJSType()) {
+        FunctionType fnType = JSType.toMaybeFunctionType(callee.getJSType());
+        if (fnType != null && fnType.getClosurePrimitive() != null) {
+          AssertionFunctionSpec spec = internal.get(fnType.getClosurePrimitive());
+          if (spec != null) {
+            return spec;
+          }
         }
       }
 

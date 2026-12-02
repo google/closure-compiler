@@ -22,7 +22,6 @@ import static com.google.common.base.Preconditions.checkState;
 import com.google.auto.value.AutoBuilder;
 import com.google.common.collect.ImmutableSet;
 import com.google.javascript.jscomp.AccessorSummary.PropertyAccessKind;
-import com.google.javascript.jscomp.colors.Color;
 import com.google.javascript.jscomp.colors.StandardColors;
 import com.google.javascript.rhino.Node;
 import com.google.javascript.rhino.jstype.JSType;
@@ -261,12 +260,11 @@ public class AstAnalyzer {
     }
 
     if (useTypesForLocalOptimization) {
-      Color color = n.getColor();
-      if (color != null) {
-        return color.equals(StandardColors.STRING);
+      if (n.hasColor()) {
+        return n.getColor().equals(StandardColors.STRING);
       }
-      JSType type = n.getJSType();
-      if (type != null) {
+      if (n.hasJSType()) {
+        JSType type = n.getJSType();
         JSType nativeStringType = typeRegistry.getNativeType(JSTypeNative.STRING_TYPE);
         if (type.equals(nativeStringType)) {
           return true;

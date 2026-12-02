@@ -847,6 +847,42 @@ public class AstFactoryTest {
   }
 
   @Test
+  public void testCreateGetterDef_colors() {
+    AstFactory astFactory = createTestAstFactoryWithColors();
+
+    Node valueNode = astFactory.createString("value");
+    Node getterNode = astFactory.createGetterDef("name", valueNode);
+
+    assertNode(getterNode) //
+        .hasToken(Token.GETTER_DEF)
+        .hasStringThat()
+        .isEqualTo("name");
+    assertNode(getterNode) //
+        .hasOneChildThat()
+        .isFunction()
+        .hasXChildren(3);
+    Node getterFunctionNode = getterNode.getOnlyChild();
+    assertNode(getterFunctionNode).hasColorThat().isEqualTo(StandardColors.TOP_OBJECT);
+    // The first child is an empty string representing that the function has no name
+    assertNode(getterFunctionNode)
+        .hasFirstChildThat()
+        .isName("")
+        .hasColorThat()
+        .isEqualTo(StandardColors.TOP_OBJECT);
+    // the second child is the parameter list, which should be empty.
+    assertNode(getterFunctionNode) //
+        .hasSecondChildThat()
+        .isParamList()
+        .hasNoChildren();
+    Node getterFunctionBody = getterFunctionNode.getLastChild();
+    assertNode(getterFunctionBody) //
+        .hasOneChildThat()
+        .hasToken(Token.RETURN)
+        .hasOneChildThat()
+        .isEqualTo(valueNode);
+  }
+
+  @Test
   public void testCreateGetElem_jstypes() {
     AstFactory astFactory = createTestAstFactory();
 
@@ -2200,6 +2236,96 @@ public class AstFactoryTest {
     assertNode(result).hasFirstChildThat().matchesQualifiedName("$jscomp.iteratorClose");
     assertNode(result).hasSecondChildThat().isEqualTo(iter);
     assertNode(result).hasLastChildThat().isEqualTo(iterResult);
+  }
+
+  @Test
+  public void testStage2RuntimeHelpersRejectJSTypeMode() {
+    AstFactory jstypeFactory = createTestAstFactory();
+    Node expr = IR.name("arr");
+    StaticScope emptyScope = MapBasedScope.emptyScope();
+
+    assertThrows(
+        IllegalStateException.class,
+        () -> jstypeFactory.createJSCompMakeIteratorCall(expr, emptyScope));
+    assertThrows(
+        IllegalStateException.class,
+        () -> jstypeFactory.createJscompArrayFromIteratorCall(expr, emptyScope));
+    assertThrows(
+        IllegalStateException.class,
+        () -> jstypeFactory.createJscompArrayFromIterableCall(expr, emptyScope));
+    assertThrows(
+        IllegalStateException.class,
+        () -> jstypeFactory.createJSCompMakeAsyncIteratorCall(expr, emptyScope));
+    assertThrows(
+        IllegalStateException.class, jstypeFactory::createEmptyAsyncGeneratorWrapperArgument);
+    assertThrows(
+        IllegalStateException.class,
+        () -> jstypeFactory.createJscompAsyncExecutePromiseGeneratorFunctionCall(emptyScope, expr));
+  }
+
+  @Test
+  public void testStage2RuntimeHelpersSupportColorMode() {
+    Node root =
+        parseAndAddColors(
+            """
+            var $jscomp = {};
+            $jscomp.makeIterator = function(x) { return x; };
+            $jscomp.arrayFromIterator = function(x) { return []; };
+            $jscomp.arrayFromIterable = function(x) { return []; };
+            $jscomp.makeAsyncIterator = function(x) { return x; };
+            $jscomp.asyncExecutePromiseGeneratorFunction = function(x) { return Promise.resolve(x); };
+            """);
+    assertThat(root).isNotNull();
+    AstFactory colorFactory = createTestAstFactoryWithColors();
+    StaticScope scope = compiler.getTranspilationNamespace();
+    runtimeJsLibManager.injectLibForField("$jscomp.makeIterator");
+    runtimeJsLibManager.injectLibForField("$jscomp.arrayFromIterator");
+    runtimeJsLibManager.injectLibForField("$jscomp.arrayFromIterable");
+    runtimeJsLibManager.injectLibForField("$jscomp.makeAsyncIterator");
+    runtimeJsLibManager.injectLibForField("$jscomp.asyncExecutePromiseGeneratorFunction");
+
+    Node makeIter = colorFactory.createJSCompMakeIteratorCall(colorFactory.createNumber(1), scope);
+    assertNode(makeIter)
+        .hasColorThat()
+        .isEqualTo(compiler.getColorRegistry().get(StandardColors.ITERATOR_ID));
+
+    Node fromIter =
+        colorFactory.createJscompArrayFromIteratorCall(colorFactory.createNumber(2), scope);
+    assertNode(fromIter)
+        .hasColorThat()
+        .isEqualTo(compiler.getColorRegistry().get(StandardColors.ARRAY_ID));
+
+    Node fromIterable =
+        colorFactory.createJscompArrayFromIterableCall(colorFactory.createNumber(3), scope);
+    assertNode(fromIterable)
+        .hasColorThat()
+        .isEqualTo(compiler.getColorRegistry().get(StandardColors.ARRAY_ID));
+
+    Node asyncIter =
+        colorFactory.createJSCompMakeAsyncIteratorCall(colorFactory.createNumber(4), scope);
+    assertNode(asyncIter)
+        .hasColorThat()
+        .isEqualTo(compiler.getColorRegistry().get(StandardColors.ASYNC_ITERATOR_ITERABLE_ID));
+
+    Node emptyGen = colorFactory.createEmptyAsyncGeneratorWrapperArgument();
+    assertNode(emptyGen).hasColorThat().isEqualTo(StandardColors.TOP_OBJECT);
+
+    Node asyncExec =
+        colorFactory.createJscompAsyncExecutePromiseGeneratorFunctionCall(scope, emptyGen);
+    assertNode(asyncExec)
+        .hasColorThat()
+        .isEqualTo(compiler.getColorRegistry().get(StandardColors.PROMISE_ID));
+  }
+
+  @Test
+  public void testCompilerCreateAstFactoryChecksOptimizationColorsBeforeTypeChecking() {
+    assertThat(parseAndAddColors("var x = 1;").isRoot()).isTrue();
+    compiler.setTypeCheckingHasRun(false);
+    assertThat(compiler.hasTypeCheckingRun()).isFalse();
+    assertThat(compiler.hasOptimizationColors()).isTrue();
+
+    Node num = compiler.createAstFactory().createNumber(42);
+    assertNode(num).hasColorThat().isEqualTo(StandardColors.NUMBER);
   }
 
   private static ImmutableList<Node> childList(Node parent) {

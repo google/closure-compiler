@@ -1451,11 +1451,12 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
 
   @Override
   public AstFactory createAstFactory() {
-    return hasTypeCheckingRun()
-        ? (hasOptimizationColors()
-            ? AstFactory.createFactoryWithColors(stage, getColorRegistry(), runtimeJsLibManager)
-            : AstFactory.createFactoryWithTypes(stage, getTypeRegistry(), runtimeJsLibManager))
-        : AstFactory.createFactoryWithoutTypes(stage, runtimeJsLibManager);
+    if (hasOptimizationColors()) {
+      return AstFactory.createFactoryWithColors(stage, getColorRegistry(), runtimeJsLibManager);
+    } else if (hasTypeCheckingRun()) {
+      return AstFactory.createFactoryWithTypes(stage, getTypeRegistry(), runtimeJsLibManager);
+    }
+    return AstFactory.createFactoryWithoutTypes(stage, runtimeJsLibManager);
   }
 
   @Override

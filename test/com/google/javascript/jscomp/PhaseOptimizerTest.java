@@ -207,6 +207,42 @@ public final class PhaseOptimizerTest {
   }
 
   @Test
+  public void testStatePreconditionCheckEvaluatedAfterPrecedingPasses() {
+    PassFactory setNormalizedPass =
+        PassFactory.builder()
+            .setName("setNormalized")
+            .setInternalFactory(c ->
+                (externs, root) -> {
+                  passesRun.add("setNormalized");
+                  c.setLifeCycleStage(AbstractCompiler.LifeCycleStage.NORMALIZED);
+                })
+            .build();
+    PassFactory requireNormalizedPass =
+        PassFactory.builder()
+            .setName("requireNormalized")
+            .setInternalFactory(c -> createPass("requireNormalized", 0))
+            .setStatePreconditionCheck(c ->
+                new PassFactory.PreconditionResult(
+                    c.getLifeCycleStage().isNormalized(), "requires normalized AST"))
+            .build();
+
+    // Fails fast when run before normalization.
+    optimizer.addOneTimePass(requireNormalizedPass);
+    IllegalStateException ex =
+        assertThrows(IllegalStateException.class, () -> optimizer.process(null, dummyRoot));
+    assertThat(ex)
+        .hasMessageThat()
+        .isEqualTo("State precondition for pass requireNormalized failed: requires normalized AST");
+    assertThat(passesRun).isEmpty();
+
+    // Succeeds when preceded by a pass that establishes the required compiler state.
+    optimizer = new PhaseOptimizer(compiler, tracker);
+    optimizer.addOneTimePass(setNormalizedPass);
+    optimizer.addOneTimePass(requireNormalizedPass);
+    assertPasses("setNormalized", "requireNormalized");
+  }
+
+  @Test
   public void sizeHeuristicDisabled_runsCodeRemovalLoopToFixpoint() {
     compiler.getOptions().setUseSizeHeuristicToStopOptimizationLoop(false);
     optimizer = new PhaseOptimizer(compiler, tracker);

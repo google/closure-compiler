@@ -289,6 +289,7 @@ public final class ReplaceMessages {
       return result;
     }
   }
+
   /**
    * When the returned pass is executed, the protected messages created by `getMsgProtectionPass()`
    * will be replaced by the final message form read from the appropriate message bundle.
@@ -621,7 +622,7 @@ public final class ReplaceMessages {
 
     Node function =
         astFactory.createFunction("", paramList, IR.block(IR.returnNode(hookExpression)), type);
-    function.setColor(nodeToReplace.getColor());
+    function.copyTypeFrom(nodeToReplace);
     compiler.reportChangeToChangeScope(function);
 
     Node callNode = astFactory.createCall(function, type);
@@ -693,12 +694,12 @@ public final class ReplaceMessages {
       throws MalformedException {
 
     Node hookHead = IR.hook(IR.name(""), IR.string(""), IR.string(""));
-    hookHead.setColor(nodeToReplace.getColor());
+    hookHead.copyTypeFrom(nodeToReplace);
     // The previous hook condition needing to be replaced
     Node placeholderHook = hookHead;
 
     PlaceholderNodeProvider placeholderNodeProvider =
-        (placeholderName) -> {
+        placeholderName -> {
           String placeholderId = placeholderMapIds.get(placeholderName);
           return placeholderId != null
               ? astFactory.createName(placeholderId, type(nodeToReplace))
@@ -725,7 +726,7 @@ public final class ReplaceMessages {
                   placeholderNodeProvider,
                   /* isGenderedMsg= */ true),
               astFactory.createString(""));
-      currentHook.setColor(nodeToReplace.getColor());
+      currentHook.copyTypeFrom(nodeToReplace);
 
       if (placeholderHook.getParent() != null) {
         // Replace the previous hook condition with the current hook condition

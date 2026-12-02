@@ -30,9 +30,7 @@ import java.util.Collection;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Helper classes for dealing with coding conventions.
- */
+/** Helper classes for dealing with coding conventions. */
 public final class CodingConventions {
 
   private CodingConventions() {}
@@ -43,11 +41,10 @@ public final class CodingConventions {
   }
 
   /**
-   * @param n The last statement of a block to check for an always throws
-   *     function call. Used by CheckMissingReturn.
+   * @param n The last statement of a block to check for an always throws function call. Used by
+   *     CheckMissingReturn.
    * @param alwaysThrowsFunctionName The name of a function that always throws.
-   * @return {@code true} if n is call to alwaysThrowsFunctionName, otherwise
-   *     {@code false}.
+   * @return {@code true} if n is call to alwaysThrowsFunctionName, otherwise {@code false}.
    */
   public static boolean defaultIsFunctionCallThatAlwaysThrows(
       Node n, String alwaysThrowsFunctionName) {
@@ -68,12 +65,12 @@ public final class CodingConventions {
   /**
    * A convention that wraps another.
    *
-   * When you want to support a new library, you should subclass this
-   * delegate, and override the methods that you want to customize.
+   * <p>When you want to support a new library, you should subclass this delegate, and override the
+   * methods that you want to customize.
    *
-   * This way, a person using jQuery and Closure Library can create a new
-   * coding convention by creating a jQueryCodingConvention that delegates
-   * to a ClosureCodingConvention that delegates to a DefaultCodingConvention.
+   * <p>This way, a person using jQuery and Closure Library can create a new coding convention by
+   * creating a jQueryCodingConvention that delegates to a ClosureCodingConvention that delegates to
+   * a DefaultCodingConvention.
    */
   @Immutable
   public static class Proxy implements CodingConvention {
@@ -89,7 +86,8 @@ public final class CodingConventions {
       return nextConvention.isConstant(variableName);
     }
 
-    @Override public boolean isConstantKey(String keyName) {
+    @Override
+    public boolean isConstantKey(String keyName) {
       return nextConvention.isConstantKey(keyName);
     }
 
@@ -190,8 +188,7 @@ public final class CodingConventions {
     }
 
     @Override
-    public void applySingletonGetter(
-        NominalTypeBuilder classType, FunctionType getterType) {
+    public void applySingletonGetter(NominalTypeBuilder classType, FunctionType getterType) {
       nextConvention.applySingletonGetter(classType, getterType);
     }
 
@@ -231,11 +228,7 @@ public final class CodingConventions {
     }
   }
 
-
-  /**
-   * The default coding convention.
-   * Should be at the bottom of all proxy chains.
-   */
+  /** The default coding convention. Should be at the bottom of all proxy chains. */
   @Immutable
   private static class DefaultCodingConvention implements CodingConvention {
 
@@ -270,7 +263,9 @@ public final class CodingConventions {
     @Override
     public boolean isFunctionCallThatAlwaysThrows(Node n) {
       if (NodeUtil.isExprCall(n)) {
-        FunctionType fnType = FunctionType.toMaybeFunctionType(n.getFirstFirstChild().getJSType());
+        Node callee = n.getFirstFirstChild();
+        FunctionType fnType =
+            callee.hasJSType() ? FunctionType.toMaybeFunctionType(callee.getJSType()) : null;
         return fnType != null && ClosurePrimitive.ASSERTS_FAIL == fnType.getClosurePrimitive();
       }
       return false;
@@ -371,8 +366,7 @@ public final class CodingConventions {
     }
 
     @Override
-    public void applySingletonGetter(
-        NominalTypeBuilder classType, FunctionType getterType) {
+    public void applySingletonGetter(NominalTypeBuilder classType, FunctionType getterType) {
       // do nothing.
     }
 
@@ -442,11 +436,10 @@ public final class CodingConventions {
 
       if (callTarget.isGetProp() && callTarget.getString().equals("bind")) {
         Node maybeFn = callTarget.getFirstChild();
-        JSType maybeFnType = maybeFn.getJSType();
+        JSType maybeFnType = (checkTypes && maybeFn.hasJSType()) ? maybeFn.getJSType() : null;
         FunctionType fnType = null;
-        if (checkTypes && maybeFnType != null) {
-          fnType = maybeFnType.restrictByNotNullOrUndefined()
-              .toMaybeFunctionType();
+        if (maybeFnType != null) {
+          fnType = maybeFnType.restrictByNotNullOrUndefined().toMaybeFunctionType();
         }
 
         if (fnType != null || maybeFn.isFunction()) {

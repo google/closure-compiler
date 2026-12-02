@@ -266,14 +266,14 @@ class ExtractPrototypeMemberDeclarations implements CompilerPass {
     name.getFirstChild().setOriginalName(className + ".prototype");
 
     name.copyTypeFrom(lhs);
-    if (name.getColor() != null && lhs.isColorFromTypeCast()) {
+    if (name.hasColor() && lhs.isColorFromTypeCast()) {
       name.setColorFromTypeCast();
     }
 
     Node receiver = lhs.getFirstChild();
     Node aliasNode = name.getFirstChild();
     aliasNode.copyTypeFrom(receiver);
-    if (aliasNode.getColor() != null && receiver.isColorFromTypeCast()) {
+    if (aliasNode.hasColor() && receiver.isColorFromTypeCast()) {
       aliasNode.setColorFromTypeCast();
     }
 

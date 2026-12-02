@@ -2254,10 +2254,10 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory disambiguateProperties =
       PassFactory.builder()
           .setName(PassNames.DISAMBIGUATE_PROPERTIES)
-          .setInternalFactory(
-              (compiler) ->
-                  new DisambiguateProperties(compiler, options.getPropertiesThatMustDisambiguate()))
+          .setInternalFactory(compiler ->
+              new DisambiguateProperties(compiler, options.getPropertiesThatMustDisambiguate()))
           .setPreconditionCheck(DefaultPassConfig::requirePropertiesAreStaticallyAnalyzable)
+          .setStatePreconditionCheck(DefaultPassConfig::requireOptimizationColors)
           .build();
 
   /** Rewrite instance methods as static methods, to make them easier to inline. */
@@ -2393,6 +2393,7 @@ public final class DefaultPassConfig extends PassConfig {
           .setName(PassNames.INLINE_PROPERTIES)
           .setRunInFixedPointLoop(true)
           .setInternalFactory(InlineProperties::new)
+          .setStatePreconditionCheck(DefaultPassConfig::requireOptimizationColors)
           .build();
 
   /** Isolates injected polyfills & references from the global scope */
@@ -2565,14 +2566,14 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory ambiguateProperties =
       PassFactory.builder()
           .setName(PassNames.AMBIGUATE_PROPERTIES)
-          .setInternalFactory(
-              (compiler) ->
-                  new AmbiguateProperties(
-                      compiler,
-                      options.getPropertyReservedNamingFirstChars(),
-                      options.getPropertyReservedNamingNonFirstChars(),
-                      compiler.getExternProperties()))
+          .setInternalFactory(compiler ->
+              new AmbiguateProperties(
+                  compiler,
+                  options.getPropertyReservedNamingFirstChars(),
+                  options.getPropertyReservedNamingNonFirstChars(),
+                  compiler.getExternProperties()))
           .setPreconditionCheck(DefaultPassConfig::requirePropertiesAreStaticallyAnalyzable)
+          .setStatePreconditionCheck(DefaultPassConfig::requireOptimizationColors)
           .build();
 
   /** Mark the point at which the normalized AST assumptions no longer hold. */
@@ -3047,5 +3048,11 @@ public final class DefaultPassConfig extends PassConfig {
     return new PreconditionResult(
         options.getAssumePropertiesAreStaticallyAnalyzable(),
         "requires assumePropertiesAreStaticallyAnalyzable to be enabled");
+  }
+
+  private static PreconditionResult requireOptimizationColors(AbstractCompiler compiler) {
+    return new PreconditionResult(
+        compiler.hasOptimizationColors(),
+        "requires optimization colors (ConvertTypesToColors or deserialized TypedAST)");
   }
 }

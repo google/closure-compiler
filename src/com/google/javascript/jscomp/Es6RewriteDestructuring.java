@@ -337,7 +337,7 @@ public final class Es6RewriteDestructuring implements NodeTraversal.Callback, Co
     // e.g. generate `var a; var b;` from `var [a, b] = ...;`
     NodeUtil.visitLhsNodesInNode(
         destructuringLhs,
-        (name) -> {
+        name -> {
           // Add a declaration outside the destructuring pattern for the given name.
           checkState(
               name.isName(),
@@ -849,8 +849,7 @@ public final class Es6RewriteDestructuring implements NodeTraversal.Callback, Co
 
   private void validateNoAwaitOrYieldInNestedAssignmentPattern(Node pattern) {
     boolean hasAwaitOrYieldInLhs =
-        NodeUtil.findPreorder(
-                pattern, (n) -> n.isAwait() || n.isYield(), NodeUtil.MATCH_NOT_FUNCTION)
+        NodeUtil.findPreorder(pattern, n -> n.isAwait() || n.isYield(), NodeUtil.MATCH_NOT_FUNCTION)
             != null;
     checkState(
         !hasAwaitOrYieldInLhs,
@@ -907,7 +906,7 @@ public final class Es6RewriteDestructuring implements NodeTraversal.Callback, Co
         // for (let a, b, c, unusedTmp = (() => [a, b, c] = arr); a < b; a++)
         {
           ParsingUtil.getParamOrPatternNames(
-              pattern, (name) -> name.cloneNode().insertBefore(destructuringLhs));
+              pattern, name -> name.cloneNode().insertBefore(destructuringLhs));
 
           Node unusedVar =
               this.astFactory
@@ -1002,7 +1001,7 @@ public final class Es6RewriteDestructuring implements NodeTraversal.Callback, Co
   private Node defaultValueHook(Node getprop, Node defaultValue) {
     Node undefined = astFactory.createUndefinedValue();
     undefined.makeNonIndexable();
-    Node getpropClone = getprop.cloneTree().setColor(getprop.getColor());
+    Node getpropClone = getprop.cloneTree();
     return astFactory.createHook(
         astFactory.createSheq(getprop, undefined), defaultValue, getpropClone);
   }
