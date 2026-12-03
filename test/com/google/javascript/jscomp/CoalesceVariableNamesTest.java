@@ -16,9 +16,6 @@
 
 package com.google.javascript.jscomp;
 
-import static com.google.common.truth.Truth.assertThat;
-import static org.junit.Assert.assertThrows;
-
 import com.google.javascript.jscomp.CompilerOptions.LanguageMode;
 import com.google.javascript.rhino.Node;
 import org.junit.Before;
@@ -1787,69 +1784,64 @@ public final class CoalesceVariableNamesTest extends CompilerTestCase {
     enableTypeCheck();
     replaceTypesWithColors();
     enableTypeInfoValidation();
-    IllegalStateException e =
-        assertThrows(
-            IllegalStateException.class,
-            () ->
-                test(
-                    externs("/** @type {boolean} */ var cond; function use(...args) {}"),
-                    srcs(
-                        """
-                        function f(/** !{foo: number} */ obj) {
-                          {
-                            const {foo: foo} = obj;
-                            use(foo);
-                          }
-                        }
-                        function g() {
-                          if (cond) {
-                            const a = 1;
-                            use(a);
-                          } else {
-                            let b = 2;
-                            use(b);
-                          }
-                        }
-                        function h() {
-                          var y;
-                          do {
-                            let x;
-                            use(x);
-                            x = 1;
-                          } while (cond);
-                          y = 2;
-                          use(y);
-                        }
-                        """),
-                    expected(
-                        """
-                        function f(obj) {
-                          {
-                            ({foo: obj} = obj);
-                            use(obj);
-                          }
-                        }
-                        function g() {
-                          if (cond) {
-                            var a = 1;
-                            use(a);
-                          } else {
-                            a = 2;
-                            use(a);
-                          }
-                        }
-                        function h() {
-                          var y;
-                          do {
-                            y = void 0;
-                            use(y);
-                            y = 1;
-                          } while (cond);
-                          y = 2;
-                          use(y);
-                        }
-                        """)));
-    assertThat(e).hasMessageThat().contains("Color information missing");
+    test(
+        externs("/** @type {boolean} */ var cond; function use(...args) {}"),
+        srcs(
+            """
+            function f(/** !{foo: number} */ obj) {
+              {
+                const {foo: foo} = obj;
+                use(foo);
+              }
+            }
+            function g() {
+              if (cond) {
+                const a = 1;
+                use(a);
+              } else {
+                let b = 2;
+                use(b);
+              }
+            }
+            function h() {
+              var y;
+              do {
+                let x;
+                use(x);
+                x = 1;
+              } while (cond);
+              y = 2;
+              use(y);
+            }
+            """),
+        expected(
+            """
+            function f(obj) {
+              {
+                ({foo: obj} = obj);
+                use(obj);
+              }
+            }
+            function g() {
+              if (cond) {
+                var a = 1;
+                use(a);
+              } else {
+                a = 2;
+                use(a);
+              }
+            }
+            function h() {
+              var y;
+              do {
+                y = void 0;
+                use(y);
+                y = 1;
+              } while (cond);
+              y = 2;
+              use(y);
+            }
+            """));
   }
 
   private void inFunction(String src) {

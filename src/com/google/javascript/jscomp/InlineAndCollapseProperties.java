@@ -19,6 +19,7 @@ package com.google.javascript.jscomp;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkNotNull;
 import static com.google.common.base.Preconditions.checkState;
+import static com.google.javascript.jscomp.AstFactory.type;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Preconditions;
@@ -120,6 +121,8 @@ class InlineAndCollapseProperties implements CompilerPass {
   /** A `GlobalNamespace` that is shared by alias inlining and property collapsing code. */
   private GlobalNamespace namespace;
 
+  private AstFactory astFactory;
+
   private InlineAndCollapseProperties(Builder builder) {
     this.compiler = builder.compiler;
     this.propertyCollapseLevel = builder.propertyCollapseLevel;
@@ -195,6 +198,7 @@ class InlineAndCollapseProperties implements CompilerPass {
       // NOTE: decisionsLog will be a do-nothing proxy object unless the compiler
       // was given an option telling it to generate log files and where to put them.
       decisionsLog = logFile;
+      astFactory = compiler.createAstFactory();
       switch (propertyCollapseLevel) {
         case NONE -> performMinimalInliningAndNoCollapsing(externs, root);
         case MODULE_EXPORT -> performMinimalInliningAndModuleExportCollapsing(externs, root);
@@ -268,7 +272,7 @@ class InlineAndCollapseProperties implements CompilerPass {
 
     @Override
     public void process(Node externs, Node root) {
-      NodeTraversal.traverse(compiler, root, new RewriteSimpleDestructuringAliases());
+      NodeTraversal.traverse(compiler, root, new RewriteSimpleDestructuringAliases(astFactory));
 
       // Building the `GlobalNamespace` dominates the cost of this pass, so it is built once and
       // updated as changes are made so it can be reused for the next iteration.
@@ -728,7 +732,7 @@ class InlineAndCollapseProperties implements CompilerPass {
         compiler.reportChangeToEnclosingScope(assignmentParent);
       } else {
         Node aliasParent = alias.getNode().getParent();
-        alias.getNode().replaceWith(IR.nullNode());
+        alias.getNode().replaceWith(astFactory.createNull().srcref(alias.getNode()));
         compiler.reportChangeToEnclosingScope(aliasParent);
       }
       aliasName.removeRef(alias);
@@ -836,7 +840,7 @@ class InlineAndCollapseProperties implements CompilerPass {
             //  aliasing.name = aliased.name
             // with
             //  aliasing.name = null;
-            alias.getNode().replaceWith(IR.nullNode());
+            alias.getNode().replaceWith(astFactory.createNull().srcref(alias.getNode()));
             compiler.reportChangeToEnclosingScope(aliasParent);
           }
           codeChanged = true;
@@ -1069,6 +1073,11 @@ class InlineAndCollapseProperties implements CompilerPass {
    * qualified.name.x;
    */
   private static class RewriteSimpleDestructuringAliases extends AbstractPostOrderCallback {
+    private final AstFactory astFactory;
+
+    RewriteSimpleDestructuringAliases(AstFactory astFactory) {
+      this.astFactory = astFactory;
+    }
 
     static boolean isSimpleDestructuringAlias(Node n) {
       if (!NodeUtil.isStatement(n) || !n.isConst()) {
@@ -1121,9 +1130,13 @@ class InlineAndCollapseProperties implements CompilerPass {
       Node rhs = destructuringLhs.getLastChild();
       if (!rhs.isName() && objectPattern.hasMoreThanOneChild()) {
         String uniqueId = t.getCompiler().getUniqueIdSupplier().getUniqueId(t.getInput());
-        Node tempName = IR.name("destructuring$" + uniqueId).srcref(rhs);
+        Node detachedRhs = rhs.detach();
+        Node tempName =
+            astFactory
+                .createConstantName("destructuring$" + uniqueId, type(detachedRhs))
+                .srcref(detachedRhs);
         tempName.putBooleanProp(Node.IS_CONSTANT_NAME, true);
-        Node tempConstNode = IR.constNode(tempName, rhs.detach()).srcref(objectPattern);
+        Node tempConstNode = IR.constNode(tempName, detachedRhs).srcref(objectPattern);
         tempConstNode.insertAfter(insertionPoint);
         insertionPoint = tempConstNode;
         rhs = tempName.cloneNode();
@@ -1137,16 +1150,27 @@ class InlineAndCollapseProperties implements CompilerPass {
         NodeTraversal t, Node insertionPoint, Node objectPattern, Node rhs) {
       for (Node key = objectPattern.getFirstChild(); key != null; key = key.getNext()) {
         Node keyChild = key.getFirstChild();
+        final Node newRhs;
         final Node nameNode;
         if (keyChild.isName()) {
           nameNode = keyChild.detach();
+          newRhs =
+              astFactory
+                  .createGetProp(rhs.cloneTree(), key.getString(), type(nameNode))
+                  .srcref(nameNode);
         } else {
           checkState(keyChild.isObjectPattern());
           String uniqueId = t.getCompiler().getUniqueIdSupplier().getUniqueId(t.getInput());
-          nameNode = IR.name("destructuring$" + uniqueId).srcref(keyChild);
+          newRhs =
+              astFactory
+                  .createGetProp(rhs.cloneTree(), key.getString(), type(keyChild))
+                  .srcref(keyChild);
+          nameNode =
+              astFactory
+                  .createConstantName("destructuring$" + uniqueId, type(keyChild))
+                  .srcref(keyChild);
           nameNode.putBooleanProp(Node.IS_CONSTANT_NAME, true);
         }
-        Node newRhs = IR.getprop(rhs.cloneTree(), key.getString()).srcref(keyChild);
         Node newConstNode = IR.constNode(nameNode, newRhs).srcref(objectPattern);
         newConstNode.insertAfter(insertionPoint);
         insertionPoint = newConstNode;
@@ -1628,7 +1652,9 @@ class InlineAndCollapseProperties implements CompilerPass {
     /** Flattens a stub declaration. This is mostly a hack to support legacy users. */
     private void flattenSimpleStubDeclaration(Name name, String alias) {
       Ref ref = Iterables.getOnlyElement(name.getRefs());
-      Node nameNode = NodeUtil.newName(compiler, alias, ref.getNode(), name.getFullName());
+      Node nameNode =
+          NodeUtil.newName(compiler, alias, ref.getNode(), name.getFullName())
+              .copyTypeFrom(ref.getNode());
       Node varNode = IR.var(nameNode).srcrefIfMissing(nameNode);
 
       checkState(ref.getNode().getParent().isExprResult());
@@ -1676,7 +1702,12 @@ class InlineAndCollapseProperties implements CompilerPass {
         if (!NodeUtil.mayBeObjectLitKey(r.getNode())) {
           flattenNameRef(alias, r.getNode(), rParent, originalName, isConstantName);
         } else if (r.getNode().isStringKey() && r.getNode().getParent().isObjectPattern()) {
-          Node newNode = IR.name(alias).srcref(r.getNode());
+          Node keyChild = r.getNode().getOnlyChild();
+          Node typeSource = keyChild.isDefaultValue() ? keyChild.getFirstChild() : keyChild;
+          Node newNode = astFactory.createName(alias, type(typeSource)).srcref(r.getNode());
+          // AstFactory.createName marks "$jscomp*" names constant when normalized (b/322009741);
+          // clear it before copying annotations from the destructuring key.
+          newNode.putBooleanProp(Node.IS_CONSTANT_NAME, false);
           NodeUtil.copyNameAnnotations(r.getNode(), newNode);
           DestructuringGlobalNameExtractor.reassignDestructringLvalue(
               r.getNode(), newNode, null, r, compiler);
@@ -1862,7 +1893,8 @@ class InlineAndCollapseProperties implements CompilerPass {
 
       // Create the new alias node.
       Node nameNode =
-          NodeUtil.newName(compiler, alias, grandparent.getFirstChild(), refName.getFullName());
+          NodeUtil.newName(compiler, alias, grandparent.getFirstChild(), refName.getFullName())
+              .copyTypeFrom(ref.getNode());
       NodeUtil.copyNameAnnotations(ref.getNode(), nameNode);
 
       // BEFORE:
@@ -1971,9 +2003,9 @@ class InlineAndCollapseProperties implements CompilerPass {
         newRoot.addChildToFront(newVarNode);
         // Replace `var a$b = () => {};` with `a$b = () = {};`. Having multiple `var` declarations
         // of the same name is valid JavaScript but violates Normalize constraints.
-        Node newAssign =
-            IR.exprResult(IR.assign(newNode.detach(), initializer.detach()))
-                .srcrefTreeIfMissing(newNode);
+        Node lhs = newNode.detach();
+        Node rhs = initializer.detach();
+        Node newAssign = IR.exprResult(astFactory.createAssign(lhs, rhs)).srcrefTreeIfMissing(lhs);
         varNode.replaceWith(newAssign);
       }
       compiler.reportChangeToChangeScope(newRoot);
@@ -2023,7 +2055,8 @@ class InlineAndCollapseProperties implements CompilerPass {
         rvalue.detach();
 
         Node nameNode =
-            NodeUtil.newName(compiler, alias, ref.getNode().getAncestor(2), n.getFullName());
+            NodeUtil.newName(compiler, alias, ref.getNode().getAncestor(2), n.getFullName())
+                .copyTypeFrom(ref.getNode());
 
         nameNode.putBooleanProp(Node.IS_CONSTANT_NAME, shouldAddConstantName(ref.getNode(), alias));
 
@@ -2191,10 +2224,13 @@ class InlineAndCollapseProperties implements CompilerPass {
         memberVal = memberVal.detach();
 
         // add a var declaration, creating `var Foo$m = function() {}; class Foo {}`
-        varDecl = IR.var(NodeUtil.newName(compiler, alias, member), memberVal).srcref(member);
+        varDecl =
+            IR.var(NodeUtil.newName(compiler, alias, member).copyTypeFrom(memberVal), memberVal)
+                .srcref(member);
       } else {
         // Member field defs may not have initializers.
-        varDecl = IR.var(NodeUtil.newName(compiler, alias, member)).srcref(member);
+        varDecl =
+            IR.var(NodeUtil.newName(compiler, alias, member).copyTypeFrom(member)).srcref(member);
       }
       varDecl.insertBefore(enclosingStatement);
       // We would lose optimization-relevant jsdoc tags here because they are stored on the class
@@ -2262,21 +2298,19 @@ class InlineAndCollapseProperties implements CompilerPass {
           // Don't report a change here because the objlit has already been removed from the tree.
         } else {
           // Substitute a reference for the value.
-          refNode = IR.name(propAlias);
-          if (isConstantName) {
-            refNode.putBooleanProp(Node.IS_CONSTANT_NAME, true);
-          }
+          refNode = astFactory.createName(propAlias, type(value)).srcref(value);
+          // Explicitly set IS_CONSTANT_NAME (including false) to override AstFactory.createName's
+          // "$jscomp*" constant heuristic (b/322009741) for mutable collapsed $jscomp properties.
+          refNode.putBooleanProp(Node.IS_CONSTANT_NAME, isConstantName);
 
           value.replaceWith(refNode);
           compiler.reportChangeToEnclosingScope(refNode);
         }
 
         // Declare the collapsed name as a variable with the original value.
-        Node nameNode = IR.name(propAlias);
+        Node nameNode = astFactory.createName(propAlias, type(value));
         nameNode.addChildToFront(value);
-        if (isConstantName) {
-          nameNode.putBooleanProp(Node.IS_CONSTANT_NAME, true);
-        }
+        nameNode.putBooleanProp(Node.IS_CONSTANT_NAME, isConstantName);
         Node newVar = IR.var(nameNode).srcrefTreeIfMissing(key);
         if (nameToAddAfter != null) {
           newVar.insertAfter(nameToAddAfter);
@@ -2325,22 +2359,22 @@ class InlineAndCollapseProperties implements CompilerPass {
           continue;
         }
 
-        String propAlias = appendPropForAlias(alias, p.getBaseName());
-        Node nameNode = IR.name(propAlias);
-        Node newVar = IR.var(nameNode).srcrefTreeIfMissing(addAfter);
-        newVar.insertAfter(addAfter);
-
         // Determine if this is a constant var by checking the first
         // reference to it. Don't check the declaration, as it might be null.
         Node constPropNode = p.getFirstRef().getNode();
+        String propAlias = appendPropForAlias(alias, p.getBaseName());
+        Node nameNode = astFactory.createName(propAlias, type(constPropNode));
+        Node newVar = IR.var(nameNode).srcrefTreeIfMissing(addAfter);
+        newVar.insertAfter(addAfter);
+
         boolean isConstantName =
             // Don't call shouldAddConstantName because it expects to see a declaration node for
             // a name, and this name is, by definition, undeclared.
             constPropNode.getBooleanProp(Node.IS_CONSTANT_NAME)
                 || compiler.getCodingConvention().isConstant(propAlias);
-        if (isConstantName) {
-          nameNode.putBooleanProp(Node.IS_CONSTANT_NAME, true);
-        }
+        // Explicitly set IS_CONSTANT_NAME (including false) to override AstFactory.createName's
+        // "$jscomp*" constant heuristic (b/322009741) for mutable collapsed $jscomp properties.
+        nameNode.putBooleanProp(Node.IS_CONSTANT_NAME, isConstantName);
 
         compiler.reportChangeToEnclosingScope(newVar);
         addAfter = newVar;

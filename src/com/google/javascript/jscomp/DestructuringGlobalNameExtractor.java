@@ -70,6 +70,7 @@ final class DestructuringGlobalNameExtractor {
     checkState(assignmentType.isAssign() || assignmentType.isDestructuringLhs(), assignmentType);
     Node originalRvalue = pattern.getNext(); // e.g. `original`
     checkState(originalRvalue.isQualifiedName()); // don't handle rvalues with side effects
+    AstFactory astFactory = compiler.createAstFactory();
 
     // Create a new assignment using the provided qualified name, e.g. `const y = new.name;`
     Node lvalueToReassign =
@@ -79,15 +80,15 @@ final class DestructuringGlobalNameExtractor {
     if (newNodes != null) {
       newNodes.add(new RefBasedAstChange(ref, newName));
     }
-    Node rvalue = makeNewRvalueForDestructuringKey(stringKey, newName, newNodes, ref);
+    Node rvalue = makeNewRvalueForDestructuringKey(astFactory, stringKey, newName, newNodes, ref);
 
     // Add that new assignment to the AST after the original destructuring pattern
     if (stringKey.getPrevious() == null && stringKey.getNext() != null) {
       // Remove the original item completely if the given string key doesn't have any preceding
       // string keys, /and/ it has succeeding string keys.
-      replaceDestructuringAssignment(pattern, lvalueToReassign.detach(), rvalue);
+      replaceDestructuringAssignment(astFactory, pattern, lvalueToReassign.detach(), rvalue);
     } else {
-      addAfter(pattern, lvalueToReassign.detach(), rvalue);
+      addAfter(astFactory, pattern, lvalueToReassign.detach(), rvalue);
     }
 
     // Remove any lvalues in the pattern that are after the given stringKey, and put them in
@@ -106,7 +107,7 @@ final class DestructuringGlobalNameExtractor {
           newNodes.add(new RefBasedAstChange(ref, newRvalue));
         }
       }
-      addAfter(lvalueToReassign, newPattern, newRvalue);
+      addAfter(astFactory, lvalueToReassign, newPattern, newRvalue);
     }
 
     stringKey.detach();
@@ -114,14 +115,16 @@ final class DestructuringGlobalNameExtractor {
   }
 
   /** Adds the new assign or name declaration after the original assign or name declaration */
-  private static void addAfter(Node originalLvalue, Node newLvalue, Node newRvalue) {
+  private static void addAfter(
+      AstFactory astFactory, Node originalLvalue, Node newLvalue, Node newRvalue) {
     Node parent = originalLvalue.getParent();
     if (parent.isAssign()) {
       // create `(<originalLvalue = ...>, <newLvalue = newRvalue>)`
-      Node newAssign = IR.assign(newLvalue, newRvalue).srcref(parent);
-      Node newComma = new Node(Token.COMMA, newAssign);
-      parent.replaceWith(newComma);
-      newComma.addChildToFront(parent);
+      Node newAssign = astFactory.createAssign(newLvalue, newRvalue).srcref(parent);
+      Node placeholder = IR.empty();
+      parent.replaceWith(placeholder);
+      Node newComma = astFactory.createComma(parent, newAssign).srcref(parent);
+      placeholder.replaceWith(newComma);
       return;
     }
     // This must have been in a var/let/const.
@@ -152,10 +155,11 @@ final class DestructuringGlobalNameExtractor {
    *
    * @param pattern a destructuring pattern in an ASSIGN or VAR/LET/CONST
    */
-  private static void replaceDestructuringAssignment(Node pattern, Node newLvalue, Node newRvalue) {
+  private static void replaceDestructuringAssignment(
+      AstFactory astFactory, Node pattern, Node newLvalue, Node newRvalue) {
     Node parent = pattern.getParent();
     if (parent.isAssign()) {
-      Node newAssign = IR.assign(newLvalue, newRvalue).srcref(parent);
+      Node newAssign = astFactory.createAssign(newLvalue, newRvalue).srcref(parent);
       parent.replaceWith(newAssign);
     } else if (newLvalue.isName()) {
       checkState(parent.isDestructuringLhs());
@@ -176,7 +180,11 @@ final class DestructuringGlobalNameExtractor {
    * rvalue ? defaultValue : rvalue`
    */
   private static Node makeNewRvalueForDestructuringKey(
-      Node stringKey, Node rvalue, Set<AstChange> newNodes, Ref ref) {
+      AstFactory astFactory,
+      Node stringKey,
+      Node rvalue,
+      @Nullable Set<AstChange> newNodes,
+      Ref ref) {
     if (stringKey.getOnlyChild().isDefaultValue()) {
       Node defaultValue = stringKey.getFirstChild().getSecondChild().detach();
       // Assume `rvalue` has no side effects since it's a qname, and we can create multiple
@@ -187,7 +195,11 @@ final class DestructuringGlobalNameExtractor {
       }
       // `void 0 === rvalue ? defaultValue : rvalue`
       rvalue =
-          IR.hook(IR.sheq(NodeUtil.newUndefinedNode(rvalue), rvalueForSheq), defaultValue, rvalue)
+          astFactory
+              .createHook(
+                  astFactory.createSheq(astFactory.createUndefinedValue(), rvalueForSheq),
+                  defaultValue,
+                  rvalue)
               .srcrefTree(defaultValue);
     }
     return rvalue;

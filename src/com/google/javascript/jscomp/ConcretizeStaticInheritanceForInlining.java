@@ -129,11 +129,13 @@ public final class ConcretizeStaticInheritanceForInlining implements CompilerPas
   }
 
   private final AbstractCompiler compiler;
+  private final AstFactory astFactory;
 
   private final LinkedHashMap<String, JavascriptClass> classByAlias = new LinkedHashMap<>();
 
   public ConcretizeStaticInheritanceForInlining(AbstractCompiler compiler) {
     this.compiler = compiler;
+    this.astFactory = compiler.createAstFactory();
     this.inherits = compiler.getRuntimeJsLibManager().getJsLibField("$jscomp.inherits");
   }
 
@@ -194,10 +196,11 @@ public final class ConcretizeStaticInheritanceForInlining implements CompilerPas
 
       Node subclassNameNode = inheritsCall.getSecondChild();
       Node superclassNameNode = subclassNameNode.getNext();
+      AstFactory.Type memberType = AstFactory.type(staticMember.getFirstChild());
       Node assign =
-          IR.assign(
-              IR.getprop(subclassNameNode.cloneTree(), memberName),
-              IR.getprop(superclassNameNode.cloneTree(), memberName));
+          astFactory.createAssign(
+              astFactory.createGetProp(subclassNameNode.cloneTree(), memberName, memberType),
+              astFactory.createGetProp(superclassNameNode.cloneTree(), memberName, memberType));
       assign.setJSDocInfo(info.build());
       Node exprResult = IR.exprResult(assign);
       exprResult.srcrefTreeIfMissing(sourceInfoNode);

@@ -33,7 +33,6 @@ import com.google.javascript.jscomp.graph.GraphNode;
 import com.google.javascript.jscomp.graph.LinkedUndirectedGraph;
 import com.google.javascript.jscomp.graph.UndiGraph;
 import com.google.javascript.jscomp.parsing.parser.FeatureSet;
-import com.google.javascript.rhino.IR;
 import com.google.javascript.rhino.Node;
 import com.google.javascript.rhino.Token;
 import java.util.ArrayDeque;
@@ -483,7 +482,7 @@ class CoalesceVariableNames extends NodeTraversal.AbstractCfgCallback implements
         var.replaceWith(pattern);
       } else {
         Node rvalue = var.getFirstFirstChild().detach();
-        var.replaceWith(NodeUtil.newExpr(IR.assign(pattern, rvalue).srcref(var)));
+        var.replaceWith(NodeUtil.newExpr(astFactory.createAssign(pattern, rvalue).srcref(var)));
       }
     } else if (NodeUtil.isEnhancedFor(parent)) {
       // convert `for (let x of ...` to `for (x of ...`
@@ -495,7 +494,7 @@ class CoalesceVariableNames extends NodeTraversal.AbstractCfgCallback implements
         // convert `let x = 0;` to `x = 0;`
         Node value = name.removeFirstChild();
         name.detach();
-        Node assign = IR.assign(name, value).srcref(name);
+        Node assign = astFactory.createAssign(name, value).srcref(name);
 
         // We don't need to wrapped it with EXPR node if it is within a FOR.
         if (!parent.isVanillaFor()) {
@@ -506,7 +505,7 @@ class CoalesceVariableNames extends NodeTraversal.AbstractCfgCallback implements
       } else if (isUninitializedLetNameInLoopBodyAndLive(name, originalVar)) {
         name.detach();
         Node undefinedValue = astFactory.createUndefinedValue().srcrefTree(name);
-        Node assign = IR.assign(name, undefinedValue).srcref(name);
+        Node assign = astFactory.createAssign(name, undefinedValue).srcref(name);
         if (!parent.isVanillaFor()) {
           assign = NodeUtil.newExpr(assign);
         }
