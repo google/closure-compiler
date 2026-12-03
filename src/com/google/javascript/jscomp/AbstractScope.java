@@ -17,18 +17,21 @@
 package com.google.javascript.jscomp;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.base.Preconditions.checkElementIndex;
 import static com.google.common.base.Preconditions.checkNotNull;
 import static com.google.common.base.Preconditions.checkState;
 
-import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Maps;
 import com.google.javascript.rhino.Node;
 import com.google.javascript.rhino.StaticScope;
 import java.io.Serializable;
+import java.util.AbstractList;
+import java.util.Arrays;
 import java.util.Collections;
-import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.RandomAccess;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -63,8 +66,38 @@ import org.jspecify.annotations.Nullable;
  */
 public abstract class AbstractScope<S extends AbstractScope<S, V>, V extends AbstractVar<S, V>>
     implements StaticScope, Serializable {
-  private Map<String, V> vars = ImmutableMap.of();
-  private Map<ImplicitVar, V> implicitVars = ImmutableMap.of();
+  /**
+   * Maximum number of declared variables stored in a compact array before promoting to a {@link
+   * LinkedHashMap}.
+   *
+   * <p>On a large production build, of the scopes that declare any variables, 68.5% declare one,
+   * 96.1% at most 4, 98.7% at most 8, and 99.6% at most 16. A limit of 8 got nearly all of the heap
+   * savings of 16 (within 3.5 MiB) while keeping the linear scans in lookups short; 16 was slower
+   * in scope-heavy passes.
+   */
+  private static final int MAX_ARRAY_VARS = 8;
+
+  private static final int IMPLICIT_VAR_COUNT = ImplicitVar.values().length;
+
+  /**
+   * Compact representation of declared variables in insertion order:
+   *
+   * <ul>
+   *   <li>{@code null}: 0 variables
+   *   <li>{@code AbstractVar} ({@code V}): 1 variable
+   *   <li>{@code Object[]}: 2..{@link #MAX_ARRAY_VARS} variables, packed contiguously in {@code [0,
+   *       size)} with trailing {@code null}s
+   *   <li>{@code LinkedHashMap<String, V>}: more than {@link #MAX_ARRAY_VARS} variables
+   * </ul>
+   */
+  private @Nullable Object vars;
+
+  /**
+   * Lazily created implicit variables, indexed by {@link ImplicitVar#ordinal()}. Null until the
+   * first implicit variable is created.
+   */
+  private @Nullable Object @Nullable [] implicitVars;
+
   private final Node rootNode;
 
   AbstractScope(Node rootNode) {
@@ -135,30 +168,74 @@ public abstract class AbstractScope<S extends AbstractScope<S, V>, V extends Abs
    */
   final void undeclare(V var) {
     checkState(var.getScope() == this);
-    checkState(vars.get(var.getName()).equals(var));
-    undeclareInteral(var);
-  }
-
-  /** Without any safety checks */
-  final void undeclareInteral(V var) {
-    // Assume that vars must contain var, and thus not be empty
-    vars.remove(var.getName());
+    String name = var.getName();
+    if (vars instanceof AbstractVar<?, ?> existing) {
+      checkState(existing.getName().equals(name) && existing.equals(var));
+      vars = null;
+    } else if (vars instanceof Object[] array) {
+      int size = arraySize(array);
+      int i = 0;
+      while (i < size && !castVar(array[i]).getName().equals(name)) {
+        i++;
+      }
+      checkState(i < size && array[i].equals(var));
+      if (size == 2) {
+        // Back to storing a single variable directly.
+        vars = array[1 - i];
+      } else {
+        System.arraycopy(array, i + 1, array, i, size - i - 1);
+        array[size - 1] = null;
+      }
+    } else {
+      checkState(vars != null);
+      Map<String, V> map = castVarMap(vars);
+      checkState(var.equals(map.get(name)));
+      map.remove(name);
+      if (map.isEmpty()) {
+        vars = null;
+      }
+    }
   }
 
   final void declareInternal(String name, V var) {
+    checkArgument(name.equals(var.getName()), "Var name mismatch: %s vs %s", name, var.getName());
     checkState(hasOwnSlot(name) || canDeclare(name), "Illegal shadow: %s", var.getNode());
 
-    // For memory savings, only initialize the map once it needs to add its first element
-    ImmutableMap<String, V> emptySentinel = ImmutableMap.of();
-    if (vars == emptySentinel) {
-      vars = Maps.newLinkedHashMapWithExpectedSize(1);
-    }
-    vars.put(name, var);
-  }
-
-  final void clearVarsInternal() {
-    if (!vars.isEmpty()) {
-      vars.clear();
+    if (vars == null) {
+      vars = var;
+    } else if (vars instanceof AbstractVar<?, ?> existing) {
+      if (existing.getName().equals(name)) {
+        vars = var;
+      } else {
+        vars = new Object[] {existing, var};
+      }
+    } else if (vars instanceof Object[] array) {
+      for (int i = 0; i < array.length; i++) {
+        Object elem = array[i];
+        if (elem == null) {
+          array[i] = var;
+          return;
+        }
+        if (castVar(elem).getName().equals(name)) {
+          array[i] = var;
+          return;
+        }
+      }
+      if (array.length < MAX_ARRAY_VARS) {
+        Object[] grown = Arrays.copyOf(array, Math.min(array.length * 2, MAX_ARRAY_VARS));
+        grown[array.length] = var;
+        vars = grown;
+      } else {
+        Map<String, V> map = Maps.newLinkedHashMapWithExpectedSize(array.length + 1);
+        for (Object elem : array) {
+          V existing = castVar(elem);
+          map.put(existing.getName(), existing);
+        }
+        map.put(name, var);
+        vars = map;
+      }
+    } else {
+      castVarMap(vars).put(name, var);
     }
   }
 
@@ -169,7 +246,7 @@ public abstract class AbstractScope<S extends AbstractScope<S, V>, V extends Abs
 
   /** Returns true if a variable is declared in this scope, with no recursion. */
   public final boolean hasOwnSlot(String name) {
-    return vars.containsKey(name) || hasOwnImplicitSlot(ImplicitVar.of(name));
+    return getDeclaredVar(name) != null || hasOwnImplicitSlot(ImplicitVar.of(name));
   }
 
   /** Returns true if a variable is declared in this or any parent scope. */
@@ -182,23 +259,31 @@ public abstract class AbstractScope<S extends AbstractScope<S, V>, V extends Abs
     return false;
   }
 
-  private final @Nullable V getOwnImplicitSlot(@Nullable ImplicitVar name) {
+  private @Nullable V getOwnImplicitSlot(@Nullable ImplicitVar name) {
     if (!hasOwnImplicitSlot(name)) {
       return null;
     }
+    checkNotNull(name);
 
-    // For memory savings, only initialize the map once it needs to add its first element
-    ImmutableMap<ImplicitVar, V> emptySentinel = ImmutableMap.of();
-    if (implicitVars == emptySentinel) {
-      implicitVars = new EnumMap<>(ImplicitVar.class);
+    int index = name.ordinal();
+    if (implicitVars != null && implicitVars[index] != null) {
+      return castVar(implicitVars[index]);
     }
-
-    return implicitVars.computeIfAbsent(name, this::makeImplicitVar);
+    // Like Map.computeIfAbsent, a null result (e.g. for 'this' in the TypedScope global scope) is
+    // not cached.
+    V created = makeImplicitVar(name);
+    if (created != null) {
+      if (implicitVars == null) {
+        implicitVars = new Object[IMPLICIT_VAR_COUNT];
+      }
+      implicitVars[index] = created;
+    }
+    return created;
   }
 
   @Override
   public final V getOwnSlot(String name) {
-    V var = vars.get(name);
+    V var = getDeclaredVar(name);
     if (var != null) {
       return var;
     }
@@ -267,11 +352,23 @@ public abstract class AbstractScope<S extends AbstractScope<S, V>, V extends Abs
   }
 
   /**
-   * Return an iterable over all of the variables declared in this scope (except the special
-   * 'arguments' variable).
+   * Return an unmodifiable iterable over all of the variables declared in this scope (except the
+   * special 'arguments' variable), in declaration order.
+   *
+   * <p>The result is valid only until this scope is next modified. Do not retain it, or keep
+   * iterating over it, across a declaration or undeclaration in this scope; unlike the {@link
+   * LinkedHashMap} views this class previously returned, this is not detected.
    */
   public final Iterable<V> getVarIterable() {
-    return vars.values();
+    if (vars == null) {
+      return ImmutableList.of();
+    } else if (vars instanceof AbstractVar<?, ?> v) {
+      return ImmutableList.of(castVar(v));
+    } else if (vars instanceof Object[] array) {
+      return new ArrayVarList<>(array, arraySize(array));
+    } else {
+      return Collections.unmodifiableCollection(castVarMap(vars).values());
+    }
   }
 
   /**
@@ -299,13 +396,22 @@ public abstract class AbstractScope<S extends AbstractScope<S, V>, V extends Abs
     return accessibleVars.values();
   }
 
+  /** Returns the variables declared in this scope. Same as {@link #getVarIterable()}. */
   public final Iterable<V> getAllSymbols() {
-    return Collections.unmodifiableCollection(vars.values());
+    return getVarIterable();
   }
 
   /** Returns number of variables in this scope (excluding the special 'arguments' variable) */
   public final int getVarCount() {
-    return vars.size();
+    if (vars == null) {
+      return 0;
+    } else if (vars instanceof AbstractVar<?, ?>) {
+      return 1;
+    } else if (vars instanceof Object[] array) {
+      return arraySize(array);
+    } else {
+      return castVarMap(vars).size();
+    }
   }
 
   /** Returns whether this is the global scope. */
@@ -411,12 +517,77 @@ public abstract class AbstractScope<S extends AbstractScope<S, V>, V extends Abs
     return scope;
   }
 
+  private @Nullable V getDeclaredVar(String name) {
+    if (vars == null) {
+      return null;
+    } else if (vars instanceof AbstractVar<?, ?> v) {
+      return v.getName().equals(name) ? castVar(v) : null;
+    } else if (vars instanceof Object[] array) {
+      for (int i = 0; i < array.length; i++) {
+        Object elem = array[i];
+        if (elem == null) {
+          return null;
+        }
+        V v = castVar(elem);
+        if (v.getName().equals(name)) {
+          return v;
+        }
+      }
+      return null;
+    } else {
+      return castVarMap(vars).get(name);
+    }
+  }
+
+  private static int arraySize(Object[] array) {
+    for (int i = array.length; i > 0; i--) {
+      if (array[i - 1] != null) {
+        return i;
+      }
+    }
+    return 0;
+  }
+
+  // Safe because vars and implicitVars only store V instances (directly, in Object[], or in
+  // LinkedHashMap<String, V>).
+  @SuppressWarnings("unchecked")
+  private V castVar(Object obj) {
+    return (V) obj;
+  }
+
+  @SuppressWarnings("unchecked")
+  private Map<String, V> castVarMap(Object obj) {
+    return (Map<String, V>) obj;
+  }
+
   // This is safe because any concrete subclass of AbstractScope<S> should be assignable to S.
   // While it's theoretically possible to do otherwise, such a class would be very awkward to
   // implement, and is therefore not worth worrying about.
   @SuppressWarnings("unchecked")
   private S thisScope() {
     return (S) this;
+  }
+
+  /** Unmodifiable list view over the non-null prefix of a compact var array. */
+  private static final class ArrayVarList<V> extends AbstractList<V> implements RandomAccess {
+    private final Object[] array;
+    private final int size;
+
+    ArrayVarList(Object[] array, int size) {
+      this.array = array;
+      this.size = size;
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public V get(int index) {
+      return (V) array[checkElementIndex(index, size)];
+    }
+
+    @Override
+    public int size() {
+      return size;
+    }
   }
 
   /** Performs simple validity checks on when constructing a child scope. */
