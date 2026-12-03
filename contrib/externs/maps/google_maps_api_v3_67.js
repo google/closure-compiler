@@ -6867,13 +6867,13 @@ google.maps.Maps3DLibrary = function() {};
 google.maps.Maps3DLibrary.prototype.AltitudeMode;
 
 /**
- * Available only in the v=alpha channel: https://goo.gle/js-alpha-channel.
+ * Available only in the v=beta channel: https://goo.gle/3oAthT3.
  * @type {typeof google.maps.maps3d.AutofitsCameraAnimation}
  */
 google.maps.Maps3DLibrary.prototype.AutofitsCameraAnimation;
 
 /**
- * Available only in the v=alpha channel: https://goo.gle/js-alpha-channel.
+ * Available only in the v=beta channel: https://goo.gle/3oAthT3.
  * @type {typeof google.maps.maps3d.CirclePathElement}
  */
 google.maps.Maps3DLibrary.prototype.CirclePathElement;
@@ -9762,7 +9762,7 @@ google.maps.RoutesLibrary.prototype.RoadFeatureState;
 google.maps.RoutesLibrary.prototype.Route;
 
 /**
- * Available only in the v=alpha channel: https://goo.gle/js-alpha-channel.
+ * Available only in the v=beta channel: https://goo.gle/3oAthT3.
  * @type {typeof google.maps.routes.Route3DElement}
  */
 google.maps.RoutesLibrary.prototype.Route3DElement;
@@ -13292,7 +13292,7 @@ google.maps.geometry.spherical.computeSignedArea = function(loop, radius) {};
 google.maps.geometry.spherical.interpolate = function(from, to, fraction) {};
 
 /**
- * Available only in the v=alpha channel: https://goo.gle/js-alpha-channel.
+ * Available only in the v=beta channel: https://goo.gle/3oAthT3.
  * Returns the position which lies the given fraction of the way along the given
  * path. If passing LatLngAltitude objects, altitude is currently ignored, but
  * future versions may take altitude into account.
@@ -16820,7 +16820,7 @@ google.maps.maps3d.AltitudeMode = {
 };
 
 /**
- * Available only in the v=alpha channel: https://goo.gle/js-alpha-channel.
+ * Available only in the v=beta channel: https://goo.gle/3oAthT3.
  *
  * Specifies how the camera should behave when it moves to a new position to
  * center itself according to its opted-in child elements.
@@ -16901,7 +16901,7 @@ google.maps.maps3d.CameraOptions.prototype.roll;
 google.maps.maps3d.CameraOptions.prototype.tilt;
 
 /**
- * Available only in the v=alpha channel: https://goo.gle/js-alpha-channel.
+ * Available only in the v=beta channel: https://goo.gle/3oAthT3.
  *
  * A 3D circle overlay on a 3D map.
  *
@@ -16928,7 +16928,7 @@ google.maps.maps3d.CirclePathElement.prototype.center;
 google.maps.maps3d.CirclePathElement.prototype.radius;
 
 /**
- * Available only in the v=alpha channel: https://goo.gle/js-alpha-channel.
+ * Available only in the v=beta channel: https://goo.gle/3oAthT3.
  *
  * CirclePathElementOptions object used to define the properties that can be set
  * on a CirclePathElement.
@@ -17188,7 +17188,7 @@ google.maps.maps3d.LocationPointerEvent.prototype.position;
 google.maps.maps3d.Map3DElement = function(options) {};
 
 /**
- * Available only in the v=alpha channel: https://goo.gle/js-alpha-channel.
+ * Available only in the v=beta channel: https://goo.gle/3oAthT3.
  * The animation to use for automatic camera fitting.
  * @default <code>none</code>
  * @type {!google.maps.maps3d.AutofitsCameraAnimation|null|undefined}
@@ -17477,7 +17477,7 @@ google.maps.maps3d.Map3DElement.prototype.stopCameraAnimation = function() {};
 google.maps.maps3d.Map3DElementOptions = function() {};
 
 /**
- * Available only in the v=alpha channel: https://goo.gle/js-alpha-channel.
+ * Available only in the v=beta channel: https://goo.gle/3oAthT3.
  * See {@link google.maps.maps3d.Map3DElement.autofitsCameraAnimation}.
  * @type {!google.maps.maps3d.AutofitsCameraAnimation|null|undefined}
  */
@@ -17689,7 +17689,7 @@ google.maps.maps3d.Marker3DElement = function(options) {};
 google.maps.maps3d.Marker3DElement.prototype.altitudeMode;
 
 /**
- * Available only in the v=alpha channel: https://goo.gle/js-alpha-channel.
+ * Available only in the v=beta channel: https://goo.gle/3oAthT3.
  * If provided, the specified marker will be made visible within the map
  * viewport, alongside any other elements that have opted in.
  * @default <code>false</code>
@@ -17770,7 +17770,7 @@ google.maps.maps3d.Marker3DElementOptions = function() {};
 google.maps.maps3d.Marker3DElementOptions.prototype.altitudeMode;
 
 /**
- * Available only in the v=alpha channel: https://goo.gle/js-alpha-channel.
+ * Available only in the v=beta channel: https://goo.gle/3oAthT3.
  * See {@link google.maps.maps3d.Marker3DElement.autofitsCamera}.
  * @type {boolean|null|undefined}
  */
@@ -17926,7 +17926,7 @@ google.maps.maps3d.MarkerElement.prototype.anchorLeft;
 google.maps.maps3d.MarkerElement.prototype.anchorTop;
 
 /**
- * Available only in the v=alpha channel: https://goo.gle/js-alpha-channel.
+ * Available only in the v=beta channel: https://goo.gle/3oAthT3.
  * If provided, the specified marker will be made visible within the map
  * viewport, alongside any other elements that have opted in.
  * @default <code>false</code>
@@ -17993,7 +17993,7 @@ google.maps.maps3d.MarkerElementOptions.prototype.anchorLeft;
 google.maps.maps3d.MarkerElementOptions.prototype.anchorTop;
 
 /**
- * Available only in the v=alpha channel: https://goo.gle/js-alpha-channel.
+ * Available only in the v=beta channel: https://goo.gle/3oAthT3.
  * See {@link google.maps.maps3d.MarkerElement.autofitsCamera}.
  * @type {boolean|null|undefined}
  */
@@ -18237,7 +18237,7 @@ google.maps.maps3d.Polygon3DElement = function(options) {};
 google.maps.maps3d.Polygon3DElement.prototype.altitudeMode;
 
 /**
- * Available only in the v=alpha channel: https://goo.gle/js-alpha-channel.
+ * Available only in the v=beta channel: https://goo.gle/3oAthT3.
  * If provided, the specified polygon will be made visible within the map
  * viewport, alongside any other elements that have opted in.
  * @default <code>false</code>
@@ -18343,7 +18343,7 @@ google.maps.maps3d.Polygon3DElementOptions = function() {};
 google.maps.maps3d.Polygon3DElementOptions.prototype.altitudeMode;
 
 /**
- * Available only in the v=alpha channel: https://goo.gle/js-alpha-channel.
+ * Available only in the v=beta channel: https://goo.gle/3oAthT3.
  * See {@link google.maps.maps3d.Polygon3DElement.autofitsCamera}.
  * @type {boolean|null|undefined}
  */
@@ -18461,7 +18461,7 @@ google.maps.maps3d.Polyline3DElement = function(options) {};
 google.maps.maps3d.Polyline3DElement.prototype.altitudeMode;
 
 /**
- * Available only in the v=alpha channel: https://goo.gle/js-alpha-channel.
+ * Available only in the v=beta channel: https://goo.gle/3oAthT3.
  * If provided, the specified polyline will be made visible within the map
  * viewport, alongside any other elements that have opted in.
  * @default <code>false</code>
@@ -18556,7 +18556,7 @@ google.maps.maps3d.Polyline3DElementOptions = function() {};
 google.maps.maps3d.Polyline3DElementOptions.prototype.altitudeMode;
 
 /**
- * Available only in the v=alpha channel: https://goo.gle/js-alpha-channel.
+ * Available only in the v=beta channel: https://goo.gle/3oAthT3.
  * See {@link google.maps.maps3d.Polyline3DElement.autofitsCamera}.
  * @type {boolean|null|undefined}
  */
@@ -27719,7 +27719,7 @@ google.maps.routes.ComputeRoutesRequest.prototype.travelMode;
 google.maps.routes.ComputeRoutesRequest.prototype.units;
 
 /**
- * Available only in the v=alpha channel: https://goo.gle/js-alpha-channel.
+ * Available only in the v=beta channel: https://goo.gle/3oAthT3.
  *
  * Options for creating waypoint markers.
  * @template T
@@ -28307,7 +28307,7 @@ google.maps.routes.Route.prototype.warnings;
 google.maps.routes.Route.computeRoutes = function(request) {};
 
 /**
- * Available only in the v=alpha channel: https://goo.gle/js-alpha-channel.
+ * Available only in the v=beta channel: https://goo.gle/3oAthT3.
  * Creates 3D polylines for the route based on the data available for the route.
  * @param {!google.maps.routes.RoutePolyline3DOptions=} options
  * @return {!Promise<!Array<!google.maps.maps3d.Polyline3DElement>>}
@@ -28349,7 +28349,7 @@ google.maps.routes.Route.prototype.create3DPolylines = function(options) {};
 google.maps.routes.Route.prototype.createPolylines = function(options) {};
 
 /**
- * Available only in the v=alpha channel: https://goo.gle/js-alpha-channel.
+ * Available only in the v=beta channel: https://goo.gle/3oAthT3.
  * Creates a popover for the route based on the data available for the route,
  * configured in a way suitable for annotating a route on a map. Currently
  * uses {@link google.maps.routes.Route.localizedValues}, {@link
@@ -28377,7 +28377,7 @@ google.maps.routes.Route.prototype.createWaypointAdvancedMarkers = function(
     options) {};
 
 /**
- * Available only in the v=alpha channel: https://goo.gle/js-alpha-channel.
+ * Available only in the v=beta channel: https://goo.gle/3oAthT3.
  * Creates markers for the route&#39;s origin and destination. Markers have
  * default styling applied unless a customOverride function is specified.
  * Intermediate waypoints are not currently supported. <br><br> Created markers
@@ -28396,7 +28396,7 @@ google.maps.routes.Route.prototype.createWaypointAdvancedMarkers = function(
 google.maps.routes.Route.prototype.createWaypointMarkers = function(options) {};
 
 /**
- * Available only in the v=alpha channel: https://goo.gle/js-alpha-channel.
+ * Available only in the v=beta channel: https://goo.gle/3oAthT3.
  *
  * A web component for 3D route rendering. Currently support origin and
  * destination parameters to render a polyline in 3D space in a 3D map.
@@ -29291,7 +29291,7 @@ google.maps.routes.RouteModifiers.prototype.tollPasses;
 google.maps.routes.RouteModifiers.prototype.vehicleInfo;
 
 /**
- * Available only in the v=alpha channel: https://goo.gle/js-alpha-channel.
+ * Available only in the v=beta channel: https://goo.gle/3oAthT3.
  *
  * Options for creating route 3D polylines.
  * @record
