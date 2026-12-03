@@ -1841,6 +1841,300 @@ public class DeadPropertyAssignmentEliminationTest extends CompilerTestCase {
   }
 
   @Test
+  public void testDestructuringDefaultValue_isConditional_knownBug() {
+    // The default value is only evaluated if `q.x` is undefined, so `o.p = 2` may not execute.
+    // TODO(b/586571469): This is wrong: `o.p = 1` is not dead.
+    test(
+        """
+        function f(o, q) {
+          let x;
+          o.p = 1;
+          ({'x': x = (o.p = 2)} = q);
+          return o.p;
+        }
+        """,
+        """
+        function f(o, q) {
+          let x;
+          1;
+          ({'x': x = (o.p = 2)} = q);
+          return o.p;
+        }
+        """);
+
+    // TODO(b/586571469): This is wrong: `o.p = 1` is not dead.
+    test(
+        """
+        function f(o, q) {
+          o.p = 1;
+          const {'x': x = (o.p = 2)} = q;
+          return o.p;
+        }
+        """,
+        """
+        function f(o, q) {
+          1;
+          const {'x': x = (o.p = 2)} = q;
+          return o.p;
+        }
+        """);
+  }
+
+  @Test
+  public void testDestructuring_rhsEvaluatedBeforePattern_knownBug() {
+    // The RHS `o.p = 3` is evaluated before the computed key `o.p = 2`, so `o.p = 3` is not dead.
+    // TODO(b/586571469): This is wrong: `o.p = 2` is the last write, not `o.p = 3`.
+    test(
+        """
+        function f(o, q) {
+          let y;
+          ({[(o.p = 2, 'k')]: y} = (o.p = 3, q));
+          return o.p;
+        }
+        """,
+        """
+        function f(o, q) {
+          let y;
+          ({[(2, 'k')]: y} = (o.p = 3, q));
+          return o.p;
+        }
+        """);
+
+    // TODO(b/586571469): This is wrong: `o.p = 2` is the last write, not `o.p = 3`.
+    test(
+        """
+        function f(o, q) {
+          const {[(o.p = 2, 'k')]: y} = (o.p = 3, q);
+          return o.p;
+        }
+        """,
+        """
+        function f(o, q) {
+          const {[(2, 'k')]: y} = (o.p = 3, q);
+          return o.p;
+        }
+        """);
+
+    // TODO(b/586571469): This is wrong: `o.p = 2` is conditional and comes after `o.p = 3`.
+    test(
+        """
+        function f(o, q) {
+          let y;
+          ({'x': y = (o.p = 2)} = (o.p = 3, q));
+          return o.p;
+        }
+        """,
+        """
+        function f(o, q) {
+          let y;
+          ({'x': y = 2} = (o.p = 3, q));
+          return o.p;
+        }
+        """);
+
+    // Control: a write before the destructuring assignment is read by the computed key.
+    testSame(
+        """
+        function f(o, q) {
+          let y;
+          o.p = 3;
+          ({[(o.p = 2, 'k')]: y} = q);
+          return o.p;
+        }
+        """);
+
+    // Nested patterns and defaults: every default is conditional, and the outer RHS comes first.
+    // TODO(b/586571469): This is wrong: none of these writes are dead.
+    test(
+        """
+        function f(o, q) {
+          let x;
+          ({a: {b: x = (o.p = 1)} = (o.p = 2)} = (o.p = 3, q));
+          return o.p;
+        }
+        """,
+        """
+        function f(o, q) {
+          let x;
+          ({a: {b: x = 1} = 2} = (o.p = 3, q));
+          return o.p;
+        }
+        """);
+  }
+
+  @Test
+  public void testDestructuring_patternReadsAfterRhsWrite_knownBug() {
+    // The 'p' key reads `q.p`, which may alias `o.p`, after the RHS has written `o.p`.
+    // TODO(b/586571469): This is wrong: `o.p = 3` may be read by the pattern.
+    test(
+        """
+        function f(o, q) {
+          let y;
+          ({p: y} = (o.p = 3, q));
+          o.p = 4;
+          return y;
+        }
+        """,
+        """
+        function f(o, q) {
+          let y;
+          ({p: y} = (3, q));
+          o.p = 4;
+          return y;
+        }
+        """);
+
+    // TODO(b/586571469): This is wrong: `o.p = 3` may be read by the pattern.
+    test(
+        """
+        function f(o, q) {
+          const {p: y} = (o.p = 3, q);
+          o.p = 4;
+          return y;
+        }
+        """,
+        """
+        function f(o, q) {
+          const {p: y} = (3, q);
+          o.p = 4;
+          return y;
+        }
+        """);
+
+    // Array destructuring runs the iterator after the RHS is evaluated, and the iterator may read
+    // `o.p`.
+    // TODO(b/586571469): This is wrong: `o.p = 3` may be read by the iterator.
+    test(
+        """
+        function f(o, q) {
+          let y;
+          [y] = (o.p = 3, q);
+          o.p = 4;
+          return y;
+        }
+        """,
+        """
+        function f(o, q) {
+          let y;
+          [y] = (3, q);
+          o.p = 4;
+          return y;
+        }
+        """);
+
+    // TODO(b/586571469): This is wrong: `o.p = 3` may be read by the iterator.
+    test(
+        """
+        function f(o, q) {
+          const [y] = (o.p = 3, q);
+          o.p = 4;
+          return y;
+        }
+        """,
+        """
+        function f(o, q) {
+          const [y] = (3, q);
+          o.p = 4;
+          return y;
+        }
+        """);
+  }
+
+  @Test
+  public void testLogicalAssignment_rhsIsConditional() {
+    testSame(
+        """
+        function f(o, q) {
+          o.p = 1;
+          q ||= (o.p = 2);
+          return o.p;
+        }
+        """);
+
+    testSame(
+        """
+        function f(o, q) {
+          o.p = 1;
+          q &&= (o.p = 2);
+          return o.p;
+        }
+        """);
+
+    testSame(
+        """
+        function f(o, q) {
+          o.p = 1;
+          q ??= (o.p = 2);
+          return o.p;
+        }
+        """);
+  }
+
+  @Test
+  public void testConditionalChild_writeNestedUnderGetProp() {
+    // The whole RHS of `&&` is conditional, including writes nested in non-qualified-name GETPROPs.
+    testSame(
+        """
+        function f(o, c) {
+          o.p = 1;
+          c && (o.p = 2).q;
+          return o.p;
+        }
+        """);
+  }
+
+  @Test
+  public void testConditionalExpression_firstOperandIsUnconditional_knownBug() {
+    // TODO(b/586571469): `o.p = 1` could be removed, because `o.p = 2` is always evaluated.
+    testSame(
+        """
+        function f(o, c) {
+          o.p = 1;
+          (o.p = 2) && c;
+          return o.p;
+        }
+        """);
+  }
+
+  @Test
+  public void testCompoundAssignment_readsLhsBeforeRhs_knownBug() {
+    // `o.p += rhs` reads `o.p` before evaluating `rhs`, so `o.p = 1` is read.
+    // TODO(b/586571469): This is wrong: `o.p = 1` is read by `o.p +=`.
+    test(
+        """
+        function f(o) {
+          o.p = 1;
+          o.p += (o.p = 2);
+          return o.p;
+        }
+        """,
+        """
+        function f(o) {
+          1;
+          o.p += (o.p = 2);
+          return o.p;
+        }
+        """);
+
+    // TODO(b/586571469): This is wrong: `o.a.p = 1` is read by `o.a.p -=`.
+    test(
+        """
+        function f(o) {
+          o.a.p = 1;
+          o.a.p -= (o.a.p = 2);
+          return o.a.p;
+        }
+        """,
+        """
+        function f(o) {
+          1;
+          o.a.p -= (o.a.p = 2);
+          return o.a.p;
+        }
+        """);
+  }
+
+  @Test
   public void testForAwaitOf_preservesPriorWrite() {
     testSame(
         """
