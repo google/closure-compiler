@@ -260,13 +260,13 @@ class MinimizeExitPoints extends AbstractPeepholeOptimization {
       return;
     }
 
-    // Ensure no block-scoped declarations are moved into an inner block.
-    if (!tryConvertAllBlockScopedFollowing(ifNode)) {
-      return;
-    }
-
-    // Take case of the if nodes siblings, if any.
+    // Take care of the if node's siblings, if any.
     if (ifNode.getNext() != null) {
+      // Ensure no block-scoped declarations are moved into an inner block.
+      if (!tryConvertAllBlockScopedFollowing(ifNode)) {
+        return;
+      }
+
       // Move siblings of the if block into the opposite
       // logic block of the exit.
       Node newDestBlock = IR.block().srcref(ifNode);
@@ -342,7 +342,7 @@ class MinimizeExitPoints extends AbstractPeepholeOptimization {
    * Convert all let/const declarations following the start node to var declarations if possible.
    *
    * <p>See the unit tests for examples of why this is necessary before moving code into an inner
-   * block, and why this is unsafe to do to declarations inside a loop.
+   * block, and why this is unsafe for declarations inside a loop or for destructuring declarations.
    *
    * @param start The start point
    * @return Whether all block-scoped declarations have been converted.
@@ -351,6 +351,12 @@ class MinimizeExitPoints extends AbstractPeepholeOptimization {
     if (NodeUtil.isWithinLoop(start)) {
       // If in a loop, don't convert anything to a var. Return true only if there are no let/consts.
       return !hasBlockScopedVarsFollowing(start);
+    }
+    if (hasDestructuringBlockScopedVarsFollowing(start)) {
+      // Converting a destructuring let/const to var in place violates Normalize's invariant that
+      // var destructuring declarations are split into stub var declarations and an assignment.
+      // Check before mutating any earlier sibling declarations.
+      return false;
     }
     for (Node n = start.getNext(); n != null; n = n.getNext()) {
       if (n.isLet() || n.isConst()) {
@@ -368,6 +374,19 @@ class MinimizeExitPoints extends AbstractPeepholeOptimization {
   private static boolean hasBlockScopedVarsFollowing(Node start) {
     for (Node n = start.getNext(); n != null; n = n.getNext()) {
       if (n.isLet() || n.isConst()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Detect any destructuring let/const declarations that are younger siblings of the given starting
+   * point.
+   */
+  private static boolean hasDestructuringBlockScopedVarsFollowing(Node start) {
+    for (Node n = start.getNext(); n != null; n = n.getNext()) {
+      if ((n.isLet() || n.isConst()) && NodeUtil.isDestructuringDeclaration(n)) {
         return true;
       }
     }
