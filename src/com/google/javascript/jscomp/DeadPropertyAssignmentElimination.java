@@ -46,7 +46,8 @@ import org.jspecify.annotations.Nullable;
  *   <li>Functions with inner functions or non-static class field initializers are not processed.
  *   <li>All properties are read whenever entering a block node. Dead assignments within a block are
  *       processed.
- *   <li>Hook nodes are not processed (it's assumed they read everything)
+ *   <li>Conditionally executed expressions (see {@link EvaluationOrder#isConditionalChild}) and
+ *       optional chains are not processed (it's assumed they read everything)
  *   <li>Switch blocks are not processed (it's assumed they read everything)
  *   <li>Any reference to a property getter/setter is treated like a call that escapes all props.
  *   <li>If there's an Object.definePropert{y,ies} call where the object or property name is aliased
@@ -104,7 +105,13 @@ public class DeadPropertyAssignmentElimination implements CompilerPass {
 
       FindCandidateAssignmentTraversal traversal =
           new FindCandidateAssignmentTraversal(skiplistedPropNames);
-      NodeTraversal.traverse(compiler, body, traversal);
+      // Writes must be recorded in evaluation order, e.g. the RHS of a destructuring assignment is
+      // evaluated before the pattern.
+      NodeTraversal.builder()
+          .setCompiler(compiler)
+          .setCallback(traversal)
+          .setObeyDestructuringAndDefaultValueExecutionOrder(true)
+          .traverse(body);
 
       // Any candidate property assignment can have a write removed if that write is never read
       // and it's written to at least one more time.
@@ -304,13 +311,6 @@ public class DeadPropertyAssignmentElimination implements CompilerPass {
       }
     }
 
-    private static boolean isConditionalExpression(Node n) {
-      return switch (n.getToken()) {
-        case AND, OR, HOOK, COALESCE, OPTCHAIN_CALL, OPTCHAIN_GETELEM, OPTCHAIN_GETPROP -> true;
-        default -> false;
-      };
-    }
-
     private void visitAssignmentLhs(Node lhs) {
       Property property = getOrCreateProperty(lhs);
 
@@ -322,13 +322,6 @@ public class DeadPropertyAssignmentElimination implements CompilerPass {
         property.markLastWriteRead();
         property.markChildrenRead();
         return;
-      }
-
-      Node assignNode = lhs.getParent();
-
-      // If it's mutating assignment (+=, *=, etc.) then mark the last assignment read first.
-      if (!assignNode.isAssign()) {
-        property.markLastWriteRead();
       }
 
       // Reassignment of a qualified name prefix might change what child properties are referenced
@@ -350,6 +343,12 @@ public class DeadPropertyAssignmentElimination implements CompilerPass {
     }
 
     private boolean visitNode(Node n, Node parent) {
+      if (EvaluationOrder.isConditionalChild(n)) {
+        // We don't know whether this subtree executes, so conservatively assume that it reads all
+        // properties and skip it so that none of its writes are recorded.
+        markAllPropsRead();
+        return false;
+      }
       return switch (n.getToken()) {
         case GETPROP -> {
           // Handle potential getters/setters.
@@ -364,6 +363,13 @@ public class DeadPropertyAssignmentElimination implements CompilerPass {
             // We'll handle this write in the visit() method
             // We need to continue traversing, because there could be a function call
             // child.
+            if (!parent.isAssign()) {
+              // A compound assignment like `a.b += rhs` reads `a.b` before evaluating `rhs`.
+              Property property = getOrCreateProperty(n);
+              if (property != null) {
+                property.markLastWriteRead();
+              }
+            }
             yield true;
           }
           Property property = getOrCreateProperty(n);
@@ -395,7 +401,16 @@ public class DeadPropertyAssignmentElimination implements CompilerPass {
           markAllPropsRead();
           yield false;
         }
+        case OPTCHAIN_GETPROP, OPTCHAIN_GETELEM, OPTCHAIN_CALL -> {
+          // The property reads in an optional chain aren't tracked, so assume that it reads all
+          // properties. Its non-receiver children are also conditionally executed.
+          markAllPropsRead();
+          yield false;
+        }
         case OBJECT_PATTERN -> {
+          // TODO(b/586571469): Marking reads only in pre-order misses writes inside earlier
+          // computed keys/targets that are read by later keys in the same pattern, e.g.
+          // `({[(o.p = 2, 'p')]: y} = q); o.p = 4; return y;`.
           for (Node child = n.getFirstChild(); child != null; child = child.getNext()) {
             if (child.isStringKey()) {
               String propName = child.getString();
@@ -415,13 +430,7 @@ public class DeadPropertyAssignmentElimination implements CompilerPass {
           visitBlock(n);
           yield true;
         }
-        default -> {
-          if (isConditionalExpression(n)) {
-            markAllPropsRead();
-            yield false;
-          }
-          yield true;
-        }
+        default -> true;
       };
     }
 

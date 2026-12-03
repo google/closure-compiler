@@ -1841,39 +1841,22 @@ public class DeadPropertyAssignmentEliminationTest extends CompilerTestCase {
   }
 
   @Test
-  public void testDestructuringDefaultValue_isConditional_knownBug() {
+  public void testDestructuringDefaultValue_isConditional() {
     // The default value is only evaluated if `q.x` is undefined, so `o.p = 2` may not execute.
-    // TODO(b/586571469): This is wrong: `o.p = 1` is not dead.
-    test(
+    testSame(
         """
         function f(o, q) {
           let x;
           o.p = 1;
-          ({'x': x = (o.p = 2)} = q);
-          return o.p;
-        }
-        """,
-        """
-        function f(o, q) {
-          let x;
-          1;
           ({'x': x = (o.p = 2)} = q);
           return o.p;
         }
         """);
 
-    // TODO(b/586571469): This is wrong: `o.p = 1` is not dead.
-    test(
+    testSame(
         """
         function f(o, q) {
           o.p = 1;
-          const {'x': x = (o.p = 2)} = q;
-          return o.p;
-        }
-        """,
-        """
-        function f(o, q) {
-          1;
           const {'x': x = (o.p = 2)} = q;
           return o.p;
         }
@@ -1881,53 +1864,30 @@ public class DeadPropertyAssignmentEliminationTest extends CompilerTestCase {
   }
 
   @Test
-  public void testDestructuring_rhsEvaluatedBeforePattern_knownBug() {
+  public void testDestructuring_rhsEvaluatedBeforePattern() {
     // The RHS `o.p = 3` is evaluated before the computed key `o.p = 2`, so `o.p = 3` is not dead.
-    // TODO(b/586571469): This is wrong: `o.p = 2` is the last write, not `o.p = 3`.
-    test(
+    testSame(
         """
         function f(o, q) {
           let y;
           ({[(o.p = 2, 'k')]: y} = (o.p = 3, q));
           return o.p;
         }
-        """,
-        """
-        function f(o, q) {
-          let y;
-          ({[(2, 'k')]: y} = (o.p = 3, q));
-          return o.p;
-        }
         """);
 
-    // TODO(b/586571469): This is wrong: `o.p = 2` is the last write, not `o.p = 3`.
-    test(
+    testSame(
         """
         function f(o, q) {
           const {[(o.p = 2, 'k')]: y} = (o.p = 3, q);
           return o.p;
         }
-        """,
-        """
-        function f(o, q) {
-          const {[(2, 'k')]: y} = (o.p = 3, q);
-          return o.p;
-        }
         """);
 
-    // TODO(b/586571469): This is wrong: `o.p = 2` is conditional and comes after `o.p = 3`.
-    test(
+    testSame(
         """
         function f(o, q) {
           let y;
           ({'x': y = (o.p = 2)} = (o.p = 3, q));
-          return o.p;
-        }
-        """,
-        """
-        function f(o, q) {
-          let y;
-          ({'x': y = 2} = (o.p = 3, q));
           return o.p;
         }
         """);
@@ -1944,29 +1904,20 @@ public class DeadPropertyAssignmentEliminationTest extends CompilerTestCase {
         """);
 
     // Nested patterns and defaults: every default is conditional, and the outer RHS comes first.
-    // TODO(b/586571469): This is wrong: none of these writes are dead.
-    test(
+    testSame(
         """
         function f(o, q) {
           let x;
           ({a: {b: x = (o.p = 1)} = (o.p = 2)} = (o.p = 3, q));
           return o.p;
         }
-        """,
-        """
-        function f(o, q) {
-          let x;
-          ({a: {b: x = 1} = 2} = (o.p = 3, q));
-          return o.p;
-        }
         """);
   }
 
   @Test
-  public void testDestructuring_patternReadsAfterRhsWrite_knownBug() {
+  public void testDestructuring_patternReadsAfterRhsWrite() {
     // The 'p' key reads `q.p`, which may alias `o.p`, after the RHS has written `o.p`.
-    // TODO(b/586571469): This is wrong: `o.p = 3` may be read by the pattern.
-    test(
+    testSame(
         """
         function f(o, q) {
           let y;
@@ -1974,28 +1925,12 @@ public class DeadPropertyAssignmentEliminationTest extends CompilerTestCase {
           o.p = 4;
           return y;
         }
-        """,
-        """
-        function f(o, q) {
-          let y;
-          ({p: y} = (3, q));
-          o.p = 4;
-          return y;
-        }
         """);
 
-    // TODO(b/586571469): This is wrong: `o.p = 3` may be read by the pattern.
-    test(
+    testSame(
         """
         function f(o, q) {
           const {p: y} = (o.p = 3, q);
-          o.p = 4;
-          return y;
-        }
-        """,
-        """
-        function f(o, q) {
-          const {p: y} = (3, q);
           o.p = 4;
           return y;
         }
@@ -2003,8 +1938,7 @@ public class DeadPropertyAssignmentEliminationTest extends CompilerTestCase {
 
     // Array destructuring runs the iterator after the RHS is evaluated, and the iterator may read
     // `o.p`.
-    // TODO(b/586571469): This is wrong: `o.p = 3` may be read by the iterator.
-    test(
+    testSame(
         """
         function f(o, q) {
           let y;
@@ -2012,28 +1946,12 @@ public class DeadPropertyAssignmentEliminationTest extends CompilerTestCase {
           o.p = 4;
           return y;
         }
-        """,
-        """
-        function f(o, q) {
-          let y;
-          [y] = (3, q);
-          o.p = 4;
-          return y;
-        }
         """);
 
-    // TODO(b/586571469): This is wrong: `o.p = 3` may be read by the iterator.
-    test(
+    testSame(
         """
         function f(o, q) {
           const [y] = (o.p = 3, q);
-          o.p = 4;
-          return y;
-        }
-        """,
-        """
-        function f(o, q) {
-          const [y] = (3, q);
           o.p = 4;
           return y;
         }
@@ -2084,12 +2002,18 @@ public class DeadPropertyAssignmentEliminationTest extends CompilerTestCase {
   }
 
   @Test
-  public void testConditionalExpression_firstOperandIsUnconditional_knownBug() {
-    // TODO(b/586571469): `o.p = 1` could be removed, because `o.p = 2` is always evaluated.
-    testSame(
+  public void testConditionalExpression_firstOperandIsUnconditional() {
+    test(
         """
         function f(o, c) {
           o.p = 1;
+          (o.p = 2) && c;
+          return o.p;
+        }
+        """,
+        """
+        function f(o, c) {
+          1;
           (o.p = 2) && c;
           return o.p;
         }
@@ -2097,9 +2021,9 @@ public class DeadPropertyAssignmentEliminationTest extends CompilerTestCase {
   }
 
   @Test
-  public void testCompoundAssignment_readsLhsBeforeRhs_knownBug() {
-    // `o.p += rhs` reads `o.p` before evaluating `rhs`, so `o.p = 1` is read.
-    // TODO(b/586571469): This is wrong: `o.p = 1` is read by `o.p +=`.
+  public void testCompoundAssignment_readsLhsBeforeRhs() {
+    // `o.p += rhs` reads `o.p` before evaluating `rhs`, so `o.p = 1` is read, while the write
+    // `o.p = 2` inside `rhs` is immediately overwritten by `o.p +=` and is dead.
     test(
         """
         function f(o) {
@@ -2110,13 +2034,12 @@ public class DeadPropertyAssignmentEliminationTest extends CompilerTestCase {
         """,
         """
         function f(o) {
-          1;
-          o.p += (o.p = 2);
+          o.p = 1;
+          o.p += 2;
           return o.p;
         }
         """);
 
-    // TODO(b/586571469): This is wrong: `o.a.p = 1` is read by `o.a.p -=`.
     test(
         """
         function f(o) {
@@ -2127,8 +2050,8 @@ public class DeadPropertyAssignmentEliminationTest extends CompilerTestCase {
         """,
         """
         function f(o) {
-          1;
-          o.a.p -= (o.a.p = 2);
+          o.a.p = 1;
+          o.a.p -= 2;
           return o.a.p;
         }
         """);
