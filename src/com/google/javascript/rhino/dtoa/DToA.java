@@ -58,17 +58,11 @@
  ***************************************************************/
 package com.google.javascript.rhino.dtoa;
 
+import static com.google.common.base.Preconditions.checkArgument;
+
 import java.math.BigInteger;
 
 public final class DToA {
-
-  private static final int
-      DTOSTR_STANDARD = 0, /* Either fixed or exponential format; round-trip */
-      DTOSTR_STANDARD_EXPONENTIAL = 1, /* Always exponential format; round-trip */
-      DTOSTR_FIXED =
-          2, /* Round to <precision> digits after the decimal point; exponential if number is large */
-      DTOSTR_EXPONENTIAL = 3, /* Always exponential format; <precision> significant digits */
-      DTOSTR_PRECISION = 4; /* Either fixed or exponential format; <precision> significant digits */
 
   private static final int Frac_mask = 0xfffff;
   private static final int Exp_shift = 20;
@@ -82,21 +76,15 @@ public final class DToA {
   private static final int Bndry_mask = 0xfffff;
   private static final int Log2P = 1;
 
-  private static final int Sign_bit = 0x80000000;
   private static final int Exp_11 = 0x3ff00000;
   private static final int Ten_pmax = 22;
-  private static final int Quick_max = 14;
-  private static final int Bletch = 0x10;
   private static final int Frac_mask1 = 0xfffff;
   private static final int Int_max = 14;
-  private static final int n_bigtens = 5;
 
   private static final double tens[] = {
     1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16,
     1e17, 1e18, 1e19, 1e20, 1e21, 1e22
   };
-
-  private static final double bigtens[] = {1e16, 1e32, 1e64, 1e128, 1e256};
 
   private static int lo0bits(int y) {
     int k;
@@ -288,78 +276,26 @@ public final class DToA {
     return true;
   }
 
-  /* Always emits at least one digit. */
-  /* If biasUp is set, then rounding in modes 2 and 3 will round away from zero
-   * when the number is exactly halfway between two representable values.  For example,
-   * rounding 2.5 to zero digits after the decimal point will return 3 and not 2.
-   * 2.49 will still round to 2, and 2.51 will still round to 3. */
-  /* bufsize should be at least 20 for modes 0 and 1.  For the other modes,
-   * bufsize should be two greater than the maximum number of output characters expected. */
-  @SuppressWarnings("BoxedPrimitiveEquality")
-  private static int JS_dtoa(
-      double d, int mode, boolean biasUp, int ndigits, boolean[] sign, StringBuilder buf) {
-    /*  Arguments ndigits, decpt, sign are similar to those
-        of ecvt and fcvt; trailing zeros are suppressed from
-        the returned string.  If not null, *rve is set to point
-        to the end of the return value.  If d is +-Infinity or NaN,
-        then *decpt is set to 9999.
+  /*
+   * Shortest decimal significand that yields positive finite d when read in and rounded to
+   * nearest, with trailing zeros suppressed. Always emits at least one digit and returns the
+   * decimal point position relative to the first digit.
+   */
+  private static int jsDtoa(double d, StringBuilder buf) {
+    // NOMUTANTS(SBR): Internal fail-fast precondition; sole caller numberToString already filters NaN, zero, negative, and infinite values.
+    checkArgument(d > 0.0 && Double.isFinite(d));
 
-        mode:
-        0 ==> shortest string that yields d when read in
-        and rounded to nearest.
-        1 ==> like 0, but with Steele & White stopping rule;
-        e.g. with IEEE P754 arithmetic , mode 0 gives
-        1e23 whereas mode 1 gives 9.999999999999999e22.
-        2 ==> max(1,ndigits) significant digits.  This gives a
-        return value similar to that of ecvt, except
-        that trailing zeros are suppressed.
-        3 ==> through ndigits past the decimal point.  This
-        gives a return value similar to that from fcvt,
-        except that trailing zeros are suppressed, and
-        ndigits can be negative.
-        4-9 should give the same return values as 2-3, i.e.,
-        4 <= mode <= 9 ==> same return as mode
-        2 + (mode & 1).  These modes are mainly for
-        debugging; often they run slower but sometimes
-        faster than modes 2-3.
-        4,5,8,9 ==> left-to-right digit generation.
-        6-9 ==> don't try fast floating-point estimate
-        (if applicable).
-
-        Values of mode other than 0-9 are treated as mode 0.
-
-        Sufficient space is allocated to the return value
-        to hold the suppressed trailing zeros.
-    */
-
-    int b2, b5, i, ieps, ilim, ilim0, ilim1, j, j1, k, k0, m2, m5, s2, s5;
+    int b2, b5, i, j, j1, k, m2, s2, s5;
     char dig;
     long L;
     long x;
     BigInteger b, b1, delta, mlo, mhi, S;
     int[] be = new int[1];
     int[] bbits = new int[1];
-    double d2, ds, eps;
-    boolean spec_case, denorm, k_check, try_quick, leftright;
-
-    if ((word0(d) & Sign_bit) != 0) {
-      /* set sign for everything, including 0's and NaNs */
-      sign[0] = true;
-      // word0(d) &= ~Sign_bit;  /* clear sign bit */
-      d = setWord0(d, word0(d) & ~Sign_bit);
-    } else sign[0] = false;
-
-    if ((word0(d) & Exp_mask) == Exp_mask) {
-      /* Infinity or NaN */
-      buf.append(((word1(d) == 0) && ((word0(d) & Frac_mask) == 0)) ? "Infinity" : "NaN");
-      return 9999;
-    }
-    if (d == 0) {
-      //          no_digits:
-      buf.setLength(0);
-      buf.append('0'); /* copy "0" to buffer */
-      return 1;
-    }
+    double d2, ds;
+    boolean specCase;
+    boolean denorm;
+    boolean kCheck;
 
     b = d2b(d, be, bbits);
     if ((i = (word0(d) >>> Exp_shift1 & (Exp_mask >> Exp_shift1))) != 0) {
@@ -404,13 +340,14 @@ public final class DToA {
     ds = (d2 - 1.5) * 0.289529654602168 + 0.1760912590558 + i * 0.301029995663981;
     k = (int) ds;
     if (ds < 0.0 && ds != k) k--; /* want k = floor(ds) */
-    k_check = true;
+    kCheck = true;
     if (k >= 0 && k <= Ten_pmax) {
       if (d < tens[k]) k--;
-      k_check = false;
+      // NOMUTANTS(SBR): Fast-path flag only; leaving kCheck true runs b.compareTo(S) < 0, which is false once tens[k] adjusts k.
+      kCheck = false;
     }
     /* At this point floor(log10(d)) <= k <= floor(log10(d))+1.
-    If k_check is zero, we're guaranteed that k = floor(log10(d)). */
+    If kCheck is zero, we're guaranteed that k = floor(log10(d)). */
     j = bbits[0] - i - 1;
     /* At this point d = b/2^j, where b is an odd integer. */
     if (j >= 0) {
@@ -431,227 +368,16 @@ public final class DToA {
     }
     /* At this point d/10^k = (b * 2^b2 * 5^b5) / (2^s2 * 5^s5), where b is an odd integer,
     b2 >= 0, b5 >= 0, s2 >= 0, and s5 >= 0. */
-    if (mode < 0 || mode > 9) mode = 0;
-    try_quick = true;
-    if (mode > 5) {
-      mode -= 4;
-      try_quick = false;
-    }
-    leftright = true;
-    ilim = ilim1 = 0;
-    switch (mode) {
-      case 0:
-      case 1:
-        ilim = ilim1 = -1;
-        i = 18;
-        ndigits = 0;
-        break;
-      case 2:
-        leftright = false;
-        // fall through
-      case 4:
-        if (ndigits <= 0) ndigits = 1;
-        ilim = ilim1 = i = ndigits;
-        break;
-      case 3:
-        leftright = false;
-        // fall through
-      case 5:
-        i = ndigits + k + 1;
-        ilim = i;
-        ilim1 = i - 1;
-        if (i <= 0) i = 1;
-    }
-    /* ilim is the maximum number of significant digits we want, based on k and ndigits. */
-    /* ilim1 is the maximum number of significant digits we want, based on k and ndigits,
-    when it turns out that k was computed too high by one. */
-
-    boolean fast_failed = false;
-    if (ilim >= 0 && ilim <= Quick_max && try_quick) {
-
-      /* Try to get by with floating-point arithmetic. */
-
-      i = 0;
-      d2 = d;
-      k0 = k;
-      ilim0 = ilim;
-      ieps = 2; /* conservative */
-      /* Divide d by 10^k, keeping track of the roundoff error and avoiding overflows. */
-      if (k > 0) {
-        ds = tens[k & 0xf];
-        j = k >> 4;
-        if ((j & Bletch) != 0) {
-          /* prevent overflows */
-          j &= Bletch - 1;
-          d /= bigtens[n_bigtens - 1];
-          ieps++;
-        }
-        for (; (j != 0); j >>= 1, i++)
-          if ((j & 1) != 0) {
-            ieps++;
-            ds *= bigtens[i];
-          }
-        d /= ds;
-      } else if ((j1 = -k) != 0) {
-        d *= tens[j1 & 0xf];
-        for (j = j1 >> 4; (j != 0); j >>= 1, i++)
-          if ((j & 1) != 0) {
-            ieps++;
-            d *= bigtens[i];
-          }
-      }
-      /* Check that k was computed correctly. */
-      if (k_check && d < 1.0 && ilim > 0) {
-        if (ilim1 <= 0) fast_failed = true;
-        else {
-          ilim = ilim1;
-          k--;
-          d *= 10.;
-          ieps++;
-        }
-      }
-      /* eps bounds the cumulative error. */
-      //            eps = ieps*d + 7.0;
-      //            word0(eps) -= (P-1)*Exp_msk1;
-      eps = ieps * d + 7.0;
-      eps = setWord0(eps, word0(eps) - (P - 1) * Exp_msk1);
-      if (ilim == 0) {
-        S = mhi = null;
-        d -= 5.0;
-        if (d > eps) {
-          buf.append('1');
-          k++;
-          return k + 1;
-        }
-        if (d < -eps) {
-          buf.setLength(0);
-          buf.append('0'); /* copy "0" to buffer */
-          return 1;
-        }
-        fast_failed = true;
-      }
-      if (!fast_failed) {
-        fast_failed = true;
-        if (leftright) {
-          /* Use Steele & White method of only
-           * generating digits needed.
-           */
-          eps = 0.5 / tens[ilim - 1] - eps;
-          for (i = 0; ; ) {
-            L = (long) d;
-            d -= L;
-            buf.append((char) ('0' + L));
-            if (d < eps) {
-              return k + 1;
-            }
-            if (1.0 - d < eps) {
-              //                            goto bump_up;
-              char lastCh;
-              while (true) {
-                lastCh = buf.charAt(buf.length() - 1);
-                buf.setLength(buf.length() - 1);
-                if (lastCh != '9') break;
-                if (buf.length() == 0) {
-                  k++;
-                  lastCh = '0';
-                  break;
-                }
-              }
-              buf.append((char) (lastCh + 1));
-              return k + 1;
-            }
-            if (++i >= ilim) break;
-            eps *= 10.0;
-            d *= 10.0;
-          }
-        } else {
-          /* Generate ilim digits, then fix them up. */
-          eps *= tens[ilim - 1];
-          for (i = 1; ; i++, d *= 10.0) {
-            L = (long) d;
-            d -= L;
-            buf.append((char) ('0' + L));
-            if (i == ilim) {
-              if (d > 0.5 + eps) {
-                //                                goto bump_up;
-                char lastCh;
-                while (true) {
-                  lastCh = buf.charAt(buf.length() - 1);
-                  buf.setLength(buf.length() - 1);
-                  if (lastCh != '9') break;
-                  if (buf.length() == 0) {
-                    k++;
-                    lastCh = '0';
-                    break;
-                  }
-                }
-                buf.append((char) (lastCh + 1));
-                return k + 1;
-              } else if (d < 0.5 - eps) {
-                stripTrailingZeroes(buf);
-                //                                    while(*--s == '0') ;
-                //                                    s++;
-                return k + 1;
-              }
-              break;
-            }
-          }
-        }
-      }
-      if (fast_failed) {
-        buf.setLength(0);
-        d = d2;
-        k = k0;
-        ilim = ilim0;
-      }
-    }
 
     /* Do we have a "small" integer? */
 
     if (be[0] >= 0 && k <= Int_max) {
       /* Yes. */
       ds = tens[k];
-      if (ndigits < 0 && ilim <= 0) {
-        S = mhi = null;
-        if (ilim < 0 || d < 5 * ds || (!biasUp && d == 5 * ds)) {
-          buf.setLength(0);
-          buf.append('0'); /* copy "0" to buffer */
-          return 1;
-        }
-        buf.append('1');
-        k++;
-        return k + 1;
-      }
-      for (i = 1; ; i++) {
+      for (; ; ) {
         L = (long) (d / ds);
         d -= L * ds;
         buf.append((char) ('0' + L));
-        if (i == ilim) {
-          d += d;
-          if ((d > ds) || (d == ds && (((L & 1) != 0) || biasUp))) {
-            //                    bump_up:
-            //                        while(*--s == '9')
-            //                            if (s == buf) {
-            //                                k++;
-            //                                *s = '0';
-            //                                break;
-            //                            }
-            //                        ++*s++;
-            char lastCh;
-            while (true) {
-              lastCh = buf.charAt(buf.length() - 1);
-              buf.setLength(buf.length() - 1);
-              if (lastCh != '9') break;
-              if (buf.length() == 0) {
-                k++;
-                lastCh = '0';
-                break;
-              }
-            }
-            buf.append((char) (lastCh + 1));
-          }
-          break;
-        }
         d *= 10.0;
         if (d == 0) break;
       }
@@ -659,33 +385,15 @@ public final class DToA {
     }
 
     m2 = b2;
-    m5 = b5;
-    mhi = mlo = null;
-    if (leftright) {
-      if (mode < 2) {
-        i = (denorm) ? be[0] + (Bias + (P - 1) - 1 + 1) : 1 + P - bbits[0];
-        /* i is 1 plus the number of trailing zero bits in d's significand. Thus,
-        (2^m2 * 5^m5) / (2^(s2+i) * 5^s5) = (1/2 lsb of d)/10^k. */
-      } else {
-        j = ilim - 1;
-        if (m5 >= j) m5 -= j;
-        else {
-          s5 += j -= m5;
-          b5 += j;
-          m5 = 0;
-        }
-        if ((i = ilim) < 0) {
-          m2 -= i;
-          i = 0;
-        }
-        /* (2^m2 * 5^m5) / (2^(s2+i) * 5^s5) = (1/2 * 10^(1-ilim))/10^k. */
-      }
-      b2 += i;
-      s2 += i;
-      mhi = BigInteger.valueOf(1);
-      /* (mhi * 2^m2 * 5^m5) / (2^s2 * 5^s5) = one-half of last printed (when mode >= 2) or
-      input (when mode < 2) significant digit, divided by 10^k. */
-    }
+    i = (denorm) ? be[0] + Bias + (P - 1) : 1 + P - bbits[0];
+    /* i is 1 plus the number of trailing zero bits in d's significand. Thus,
+    (2^m2 * 5^b5) / (2^(s2+i) * 5^s5) = (1/2 lsb of d)/10^k. */
+    b2 += i;
+    s2 += i;
+    mhi = BigInteger.valueOf(1);
+    /* (mhi * 2^m2 * 5^b5) / (2^s2 * 5^s5) = one-half of last input significant digit,
+    divided by 10^k. */
+
     /* We still have d/10^k = (b * 2^b2 * 5^b5) / (2^s2 * 5^s5).  Reduce common factors in
     b2, m2, and s2 without changing the equalities. */
     if (m2 > 0 && s2 > 0) {
@@ -695,37 +403,30 @@ public final class DToA {
       s2 -= i;
     }
 
-    /* Fold b5 into b and m5 into mhi. */
+    /* Fold b5 into b and mhi. */
     if (b5 > 0) {
-      if (leftright) {
-        if (m5 > 0) {
-          mhi = pow5mult(mhi, m5);
-          b1 = mhi.multiply(b);
-          b = b1;
-        }
-        if ((j = b5 - m5) != 0) b = pow5mult(b, j);
-      } else b = pow5mult(b, b5);
+      mhi = pow5mult(mhi, b5);
+      b1 = mhi.multiply(b);
+      b = b1;
     }
     /* Now we have d/10^k = (b * 2^b2) / (2^s2 * 5^s5) and
-    (mhi * 2^m2) / (2^s2 * 5^s5) = one-half of last printed or input significant digit, divided by 10^k. */
+    (mhi * 2^m2) / (2^s2 * 5^s5) = one-half of last input significant digit, divided by 10^k. */
 
     S = BigInteger.valueOf(1);
     if (s5 > 0) S = pow5mult(S, s5);
     /* Now we have d/10^k = (b * 2^b2) / (S * 2^s2) and
-    (mhi * 2^m2) / (S * 2^s2) = one-half of last printed or input significant digit, divided by 10^k. */
+    (mhi * 2^m2) / (S * 2^s2) = one-half of last input significant digit, divided by 10^k. */
 
-    /* Check for special case that d is a normalized power of 2. */
-    spec_case = false;
-    if (mode < 2) {
-      if ((word1(d) == 0)
-          && ((word0(d) & Bndry_mask) == 0)
-          && ((word0(d) & (Exp_mask & Exp_mask << 1)) != 0)) {
-        /* The special case.  Here we want to be within a quarter of the last input
-        significant digit instead of one half of it when the decimal output string's value is less than d.  */
-        b2 += Log2P;
-        s2 += Log2P;
-        spec_case = true;
-      }
+    /* Check for special case that d is a normalized power of 2 above Double.MIN_NORMAL. */
+    // NOMUTANTS(ROR): Only Double.MIN_NORMAL has word1 == 0, frac == 0, and biased exponent 1, and its 16/17-digit distances do not fall in (0.25 ULP, 0.5 ULP).
+    boolean hasAsymmetricLowerUlp = (word0(d) & (Exp_mask & Exp_mask << 1)) != 0;
+    specCase = false;
+    if ((word1(d) == 0) && ((word0(d) & Bndry_mask) == 0) && hasAsymmetricLowerUlp) {
+      /* The special case.  Here we want to be within a quarter of the last input
+      significant digit instead of one half of it when the decimal output string's value is less than d.  */
+      b2 += Log2P;
+      s2 += Log2P;
+      specCase = true;
     }
 
     /* Arrange for convenient computation of quotients:
@@ -759,270 +460,126 @@ public final class DToA {
     if (s2 > 0) S = S.shiftLeft(s2);
     /* Now we have d/10^k = b/S and
     (mhi * 2^m2) / S = maximum acceptable error, divided by 10^k. */
-    if (k_check) {
+    if (kCheck) {
       if (b.compareTo(S) < 0) {
         k--;
         b = b.multiply(BigInteger.valueOf(10)); /* we botched the k estimate */
-        if (leftright) mhi = mhi.multiply(BigInteger.valueOf(10));
-        ilim = ilim1;
+        mhi = mhi.multiply(BigInteger.valueOf(10));
       }
     }
     /* At this point 1 <= d/10^k = b/S < 10. */
 
-    if (ilim <= 0 && mode > 2) {
-      /* We're doing fixed-mode output and d is less than the minimum nonzero output in this mode.
-      Output either zero or the minimum nonzero output depending on which is closer to d. */
-      if ((ilim < 0)
-          || ((i = b.compareTo(S = S.multiply(BigInteger.valueOf(5)))) < 0)
-          || ((i == 0 && !biasUp))) {
-        /* Always emit at least one digit.  If the number appears to be zero
-        using the current mode, then emit one '0' digit and set decpt to 1. */
-        /*no_digits:
-        k = -1 - ndigits;
-        goto ret; */
-        buf.setLength(0);
-        buf.append('0'); /* copy "0" to buffer */
-        return 1;
-        //                goto no_digits;
-      }
-      //        one_digit:
-      buf.append('1');
-      k++;
-      return k + 1;
+    mhi = mhi.shiftLeft(m2);
+
+    /* Compute mlo -- check for special case
+     * that d is a normalized power of 2.
+     */
+
+    mlo = mhi;
+    if (specCase) {
+      mhi = mhi.shiftLeft(Log2P);
     }
-    if (leftright) {
-      if (m2 > 0) mhi = mhi.shiftLeft(m2);
+    /* mlo/S = maximum acceptable error, divided by 10^k, if the output is less than d. */
+    /* mhi/S = maximum acceptable error, divided by 10^k, if the output is greater than d. */
 
-      /* Compute mlo -- check for special case
-       * that d is a normalized power of 2.
+    for (; ; ) {
+      BigInteger[] divResult = b.divideAndRemainder(S);
+      b = divResult[1];
+      dig = (char) (divResult[0].intValue() + '0');
+      /* Do we yet have the shortest decimal string
+       * that will round to d?
        */
-
-      mlo = mhi;
-      if (spec_case) {
-        mhi = mlo;
-        mhi = mhi.shiftLeft(Log2P);
-      }
-      /* mlo/S = maximum acceptable error, divided by 10^k, if the output is less than d. */
-      /* mhi/S = maximum acceptable error, divided by 10^k, if the output is greater than d. */
-
-      for (i = 1; ; i++) {
-        BigInteger[] divResult = b.divideAndRemainder(S);
-        b = divResult[1];
-        dig = (char) (divResult[0].intValue() + '0');
-        /* Do we yet have the shortest decimal string
-         * that will round to d?
-         */
-        j = b.compareTo(mlo);
-        /* j is b/S compared with mlo/S. */
-        delta = S.subtract(mhi);
-        j1 = (delta.signum() <= 0) ? 1 : b.compareTo(delta);
-        /* j1 is b/S compared with 1 - mhi/S. */
-        if ((j1 == 0) && (mode == 0) && ((word1(d) & 1) == 0)) {
-          if (dig == '9') {
-            buf.append('9');
-            if (roundOff(buf)) {
-              k++;
-              buf.append('1');
-            }
-            return k + 1;
-            //                        goto round_9_up;
+      j = b.compareTo(mlo);
+      /* j is b/S compared with mlo/S. */
+      delta = S.subtract(mhi);
+      j1 = (delta.signum() <= 0) ? 1 : b.compareTo(delta);
+      /* j1 is b/S compared with 1 - mhi/S. */
+      if ((j1 == 0) && ((word1(d) & 1) == 0)) {
+        if (dig == '9') {
+          buf.append('9');
+          if (roundOff(buf)) {
+            k++;
+            buf.append('1');
           }
-          if (j > 0) dig++;
-          buf.append(dig);
           return k + 1;
         }
-        if ((j < 0) || ((j == 0) && (mode == 0) && ((word1(d) & 1) == 0))) {
-          if (j1 > 0) {
-            /* Either dig or dig+1 would work here as the least significant decimal digit.
-            Use whichever would produce a decimal value closer to d. */
-            b = b.shiftLeft(1);
-            j1 = b.compareTo(S);
-            if (((j1 > 0) || (j1 == 0 && (((dig & 1) == 1) || biasUp))) && (dig++ == '9')) {
-              buf.append('9');
-              if (roundOff(buf)) {
-                k++;
-                buf.append('1');
-              }
-              return k + 1;
-              //                                goto round_9_up;
-            }
-          }
-          buf.append(dig);
-          return k + 1;
-        }
-        if (j1 > 0) {
-          if (dig == '9') {
-            /* possible if i == 1 */
-            //                    round_9_up:
-            //                        *s++ = '9';
-            //                        goto roundoff;
-            buf.append('9');
-            if (roundOff(buf)) {
-              k++;
-              buf.append('1');
-            }
-            return k + 1;
-          }
-          buf.append((char) (dig + 1));
-          return k + 1;
-        }
+        if (j > 0) dig++;
         buf.append(dig);
-        if (i == ilim) break;
-        b = b.multiply(BigInteger.valueOf(10));
-        if (mlo == mhi) mlo = mhi = mhi.multiply(BigInteger.valueOf(10));
-        else {
-          mlo = mlo.multiply(BigInteger.valueOf(10));
-          mhi = mhi.multiply(BigInteger.valueOf(10));
-        }
-      }
-    } else
-      for (i = 1; ; i++) {
-        //                (char)(dig = quorem(b,S) + '0');
-        BigInteger[] divResult = b.divideAndRemainder(S);
-        b = divResult[1];
-        dig = (char) (divResult[0].intValue() + '0');
-        buf.append(dig);
-        if (i >= ilim) break;
-        b = b.multiply(BigInteger.valueOf(10));
-      }
-
-    /* Round off last digit */
-
-    b = b.shiftLeft(1);
-    j = b.compareTo(S);
-    if ((j > 0) || (j == 0 && (((dig & 1) == 1) || biasUp))) {
-      //        roundoff:
-      //            while(*--s == '9')
-      //                if (s == buf) {
-      //                    k++;
-      //                    *s++ = '1';
-      //                    goto ret;
-      //                }
-      //            ++*s++;
-      if (roundOff(buf)) {
-        k++;
-        buf.append('1');
         return k + 1;
       }
-    } else {
-      stripTrailingZeroes(buf);
-      //            while(*--s == '0') ;
-      //            s++;
+      if ((j < 0) || ((j == 0) && ((word1(d) & 1) == 0))) {
+        if (j1 > 0) {
+          /* Either dig or dig+1 would work here as the least significant decimal digit.
+          Use whichever would produce a decimal value closer to d. */
+          b = b.shiftLeft(1);
+          j1 = b.compareTo(S);
+          if (((j1 > 0) || (j1 == 0 && ((dig & 1) == 1))) && (dig++ == '9')) {
+            buf.append('9');
+            if (roundOff(buf)) {
+              k++;
+              buf.append('1');
+            }
+            return k + 1;
+          }
+        }
+        buf.append(dig);
+        return k + 1;
+      }
+      if (j1 > 0) {
+        if (dig == '9') {
+          buf.append('9');
+          if (roundOff(buf)) {
+            k++;
+            buf.append('1');
+          }
+          return k + 1;
+        }
+        buf.append((char) (dig + 1));
+        return k + 1;
+      }
+      buf.append(dig);
+      b = b.multiply(BigInteger.valueOf(10));
+      // NOMUTANTS(LCR): Fast path avoiding a second BigInteger multiply when mlo and mhi share the same value.
+      if (mlo == mhi) {
+        mlo = mhi = mhi.multiply(BigInteger.valueOf(10));
+      } else {
+        mlo = mlo.multiply(BigInteger.valueOf(10));
+        mhi = mhi.multiply(BigInteger.valueOf(10));
+      }
     }
-    //      ret:
-    //        Bfree(S);
-    //        if (mhi) {
-    //            if (mlo && mlo != mhi)
-    //                Bfree(mlo);
-    //            Bfree(mhi);
-    //        }
-    //      ret1:
-    //        Bfree(b);
-    //        JS_ASSERT(s < buf + bufsize);
-    return k + 1;
   }
 
-  private static void stripTrailingZeroes(StringBuilder buf) {
-    //      while(*--s == '0') ;
-    //      s++;
-    int bl = buf.length();
-    while (bl-- > 0 && buf.charAt(bl) == '0') {
-      // empty
-    }
-    buf.setLength(bl + 1);
-  }
+  private static void jsDtostr(StringBuilder buffer, double d) {
+    /* Position of decimal point relative to first digit returned by jsDtoa */
+    int decPt = jsDtoa(d, buffer);
+    /* Number of significand digits returned by jsDtoa */
+    int nDigits = buffer.length();
 
-  /* Mapping of JSDToStrMode -> JS_dtoa mode */
-  private static final int dtoaModes[] = {
-    0, /* DTOSTR_STANDARD */ 0, /* DTOSTR_STANDARD_EXPONENTIAL, */ 3, /* DTOSTR_FIXED, */
-    2, /* DTOSTR_EXPONENTIAL, */ 2
-  }; /* DTOSTR_PRECISION */
-
-  private static void JS_dtostr(StringBuilder buffer, int mode, int precision, double d) {
-    int decPt; /* Position of decimal point relative to first digit returned by JS_dtoa */
-    boolean[] sign = new boolean[1]; /* true if the sign bit was set in d */
-    int nDigits; /* Number of significand digits returned by JS_dtoa */
-
-    //        JS_ASSERT(bufferSize >= (size_t)(mode <= DTOSTR_STANDARD_EXPONENTIAL ? DTOSTR_STANDARD_BUFFER_SIZE :
-    //                DTOSTR_VARIABLE_BUFFER_SIZE(precision)));
-
-    if (mode == DTOSTR_FIXED && (d >= 1e21 || d <= -1e21))
-      mode =
-          DTOSTR_STANDARD; /* Change mode here rather than below because the buffer may not be large enough to hold a large integer. */
-
-    decPt = JS_dtoa(d, dtoaModes[mode], mode >= DTOSTR_FIXED, precision, sign, buffer);
-    nDigits = buffer.length();
-
-    /* If Infinity, -Infinity, or NaN, return the string regardless of the mode. */
-    if (decPt != 9999) {
-      boolean exponentialNotation = false;
-      int minNDigits = 0; /* Minimum number of significand digits required by mode and precision */
-      int p;
-
-      switch (mode) {
-        case DTOSTR_STANDARD:
-          if (decPt < -5 || decPt > 21) exponentialNotation = true;
-          else minNDigits = decPt;
-          break;
-
-        case DTOSTR_FIXED:
-          if (precision >= 0) minNDigits = decPt + precision;
-          else minNDigits = decPt;
-          break;
-
-        case DTOSTR_EXPONENTIAL:
-          //                    JS_ASSERT(precision > 0);
-          minNDigits = precision;
-          /* Fall through */
-        case DTOSTR_STANDARD_EXPONENTIAL:
-          exponentialNotation = true;
-          break;
-
-        case DTOSTR_PRECISION:
-          //                    JS_ASSERT(precision > 0);
-          minNDigits = precision;
-          if (decPt < -5 || decPt > precision) exponentialNotation = true;
-          break;
+    if (decPt < -5 || decPt > 21) {
+      /* Insert a decimal point if more than one significand digit */
+      if (nDigits != 1) {
+        buffer.insert(1, '.');
       }
-
-      /* If the number has fewer than minNDigits, pad it with zeros at the end */
-      if (nDigits < minNDigits) {
-        p = minNDigits;
-        nDigits = minNDigits;
-        do {
-          buffer.append('0');
-        } while (buffer.length() != p);
+      buffer.append('e');
+      if (decPt > 0) {
+        buffer.append('+');
       }
-
-      if (exponentialNotation) {
-        /* Insert a decimal point if more than one significand digit */
-        if (nDigits != 1) {
-          buffer.insert(1, '.');
-        }
-        buffer.append('e');
-        if ((decPt - 1) >= 0) buffer.append('+');
-        buffer.append(decPt - 1);
-        //                JS_snprintf(numEnd, bufferSize - (numEnd - buffer), "e%+d", decPt-1);
-      } else if (decPt != nDigits) {
-        /* Some kind of a fraction in fixed notation */
-        //                JS_ASSERT(decPt <= nDigits);
-        if (decPt > 0) {
-          /* dd...dd . dd...dd */
-          buffer.insert(decPt, '.');
-        } else {
-          /* 0 . 00...00dd...dd */
-          for (int i = 0; i < 1 - decPt; i++) buffer.insert(0, '0');
-          buffer.insert(1, '.');
-        }
+      buffer.append(decPt - 1);
+    } else if (nDigits < decPt) {
+      /* Pad with zeros at the end */
+      do {
+        buffer.append('0');
+      } while (buffer.length() < decPt);
+    } else if (decPt != nDigits) {
+      /* Some kind of a fraction in fixed notation */
+      if (decPt > 0) {
+        /* dd...dd . dd...dd */
+        buffer.insert(decPt, '.');
+      } else {
+        /* 0 . 00...00dd...dd */
+        for (int i = 0; i < 1 - decPt; i++) buffer.insert(0, '0');
+        buffer.insert(1, '.');
       }
-    }
-
-    /* If negative and neither -0.0 nor NaN, output a leading '-'. */
-    if (sign[0]
-        && !(word0(d) == Sign_bit && word1(d) == 0)
-        && !((word0(d) & Exp_mask) == Exp_mask
-            && ((word1(d) != 0) || ((word0(d) & Frac_mask) != 0)))) {
-      buffer.insert(0, '-');
     }
   }
 
@@ -1033,7 +590,7 @@ public final class DToA {
     if (Double.isInfinite(value)) return "Infinity";
 
     StringBuilder buffer = new StringBuilder();
-    DToA.JS_dtostr(buffer, DToA.DTOSTR_STANDARD, 0, value);
+    DToA.jsDtostr(buffer, value);
     return buffer.toString();
   }
 
