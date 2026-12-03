@@ -18,8 +18,6 @@
  * @fileoverview Externs for Jasmine 3.3 (not backwards compatible with 1.3,
  * but should be backwards compatible with 2.0).
  *
- * TODO: Missing externs for real type support for defining matchers.
- *
  * @see https://jasmine.github.io/api/3.3/global
  * @externs
  */
@@ -30,15 +28,103 @@ var jasmine = {};
 
 
 /**
- * @param {Object} matchers
+ * @typedef {function(?, ?): (boolean|undefined)}
+ */
+jasmine.CustomEqualityTester;
+
+
+/**
+ * @record
+ */
+jasmine.CustomMatcherResult = function() {};
+
+/** @type {boolean} */
+jasmine.CustomMatcherResult.prototype.pass;
+
+/** @type {string|undefined} */
+jasmine.CustomMatcherResult.prototype.message;
+
+
+/**
+ * @record
+ */
+jasmine.CustomMatcher = function() {};
+
+/**
+ * @param {?} actual
+ * @param {...?} expected
+ * @return {!jasmine.CustomMatcherResult}
+ */
+jasmine.CustomMatcher.prototype.compare = function(actual, expected) {};
+
+/** @type {(function(?, ...?): !jasmine.CustomMatcherResult)|undefined} */
+jasmine.CustomMatcher.prototype.negativeCompare;
+
+
+/**
+ * @interface
+ */
+jasmine.MatchersUtil = function() {};
+
+/**
+ * @param {?} a
+ * @param {?} b
+ * @param {!Array<!jasmine.CustomEqualityTester>=} customTesters
+ * @return {boolean}
+ */
+jasmine.MatchersUtil.prototype.equals = function(a, b, customTesters) {};
+
+/**
+ * @param {!IArrayLike<T>|string} haystack
+ * @param {?} needle
+ * @param {!Array<!jasmine.CustomEqualityTester>=} customTesters
+ * @return {boolean}
+ * @template T
+ */
+jasmine.MatchersUtil.prototype.contains = function(
+    haystack, needle, customTesters) {};
+
+/**
+ * @param {string} matcherName
+ * @param {boolean} isNot
+ * @param {?} actual
+ * @param {...?} expected
+ * @return {string}
+ */
+jasmine.MatchersUtil.prototype.buildFailureMessage = function(
+    matcherName, isNot, actual, expected) {};
+
+
+/**
+ * @typedef {function(!jasmine.MatchersUtil,
+ *     !Array<!jasmine.CustomEqualityTester>): !jasmine.CustomMatcher}
+ */
+jasmine.CustomMatcherFactory;
+
+
+/**
+ * @typedef {!Object<string, !jasmine.CustomMatcherFactory>}
+ */
+jasmine.CustomMatcherFactories;
+
+
+/**
+ * @param {!jasmine.CustomMatcherFactories} matchers
  */
 jasmine.addMatchers = function(matchers) {};
 
 
 /**
- * @param {function(?, ?): (boolean|undefined)} tester
+ * @param {!jasmine.CustomEqualityTester} tester
  */
 jasmine.addCustomEqualityTester = function(tester) {};
+
+
+/**
+ * @param {?} value
+ * @return {string}
+ */
+jasmine.pp = function(value) {};
 
 
 /**
