@@ -31,6 +31,7 @@ import org.junit.runners.JUnit4;
 public final class InlineVariablesTest extends CompilerTestCase {
 
   private boolean inlineLocalsOnly = false;
+  private boolean runPureFunctionIdentifier = false;
 
   @Override
   @Before
@@ -46,14 +47,24 @@ public final class InlineVariablesTest extends CompilerTestCase {
 
   @Override
   protected CompilerPass getProcessor(final Compiler compiler) {
-    return new InlineVariables(
-        compiler, inlineLocalsOnly ? InlineVariables.Mode.LOCALS_ONLY : InlineVariables.Mode.ALL);
+    CompilerPass inlineVariables =
+        new InlineVariables(
+            compiler,
+            inlineLocalsOnly ? InlineVariables.Mode.LOCALS_ONLY : InlineVariables.Mode.ALL);
+    if (!runPureFunctionIdentifier) {
+      return inlineVariables;
+    }
+    return (externs, root) -> {
+      new PureFunctionIdentifier.Driver(compiler).process(externs, root);
+      inlineVariables.process(externs, root);
+    };
   }
 
   @Override
   @After
   public void tearDown() {
     inlineLocalsOnly = false;
+    runPureFunctionIdentifier = false;
   }
 
   @Test
@@ -2815,6 +2826,122 @@ public final class InlineVariablesTest extends CompilerTestCase {
         doSomething();
         use(C);
         """);
+  }
+
+  @Test
+  public void testClassExpressionInExtends_notInlined() {
+    testSame(
+        """
+        const Base = class {};
+        class Sub extends Base {}
+        """);
+    testSame(
+        """
+        const Base = (0, class {});
+        class Sub extends Base {}
+        """);
+    testSame(
+        """
+        const Base = /** @type {?} */ (class {});
+        class Sub extends Base {}
+        """);
+    testSame(
+        """
+        const Base = class {};
+        class Sub extends (0, Base) {}
+        """);
+    testSame(
+        """
+        const Base = class {};
+        class Sub extends /** @type {?} */ (Base) {}
+        """);
+  }
+
+  @Test
+  public void testClassExpressionInExtends_aliasChain() {
+    // `Base` is inlined into `Alias` (same BasicBlock), while `Alias` is not inlined into
+    // `extends` (currently blocked by BasicBlock; must remain blocked by class-in-extends guard
+    // after BasicBlock changes).
+    test(
+        """
+        const Base = class {};
+        const Alias = Base;
+        class Sub extends Alias {}
+        """,
+        """
+        const Alias = class {};
+        class Sub extends Alias {}
+        """);
+    // When `Base` has multiple reads and is not inlined into `Alias`, `reanalyzeAfterAliasedVar`
+    // inlines the `NAME` alias `Alias` -> `Base`, which remains a safe name reference in `extends`.
+    test(
+        """
+        const Base = class {};
+        use(Base);
+        const Alias = Base;
+        class Sub extends Alias {}
+        """,
+        """
+        const Base = class {};
+        use(Base);
+        class Sub extends Base {}
+        """);
+  }
+
+  @Test
+  public void testPureIifeReturningClassInExtends_notInlined() {
+    runPureFunctionIdentifier = true;
+    // Pattern emitted by Es6NormalizeClasses for `class Sub extends class Base {} {}`.
+    // Currently blocked by BasicBlock; must remain blocked after BasicBlock changes.
+    testSame(
+        """
+        const Base = (() => class {})();
+        class Sub extends Base {}
+        """);
+    testSame(
+        """
+        const Base = (() => {
+          return class {
+            constructor() {}
+          };
+        })();
+        class Sub extends Base {}
+        """);
+    testSame(
+        """
+        const Base = /** @type {?} */ ((() => class {})());
+        class Sub extends Base {}
+        """);
+  }
+
+  @Test
+  public void testNonClassInExtends_currentlyBlockedByBasicBlock() {
+    // Non-class superclasses (FUNCTION, conditional, MapBase-style valueOf() call, pure CALL) are
+    // currently blocked from inlining into `extends` by BasicBlock.isBlockBoundary; once BasicBlock
+    // allows crossing into `extends`, non-class expressions should inline into `extends`.
+    testSame(
+        """
+        const Base = function() {};
+        class Sub extends Base {}
+        """);
+    testSame(
+        """
+        const Base = cond ? A : B;
+        class Sub extends Base {}
+        """);
+    testSame(
+        """
+        const Base = ({valueOf: () => A}).valueOf();
+        class Sub extends Base {}
+        """);
+    runPureFunctionIdentifier = true;
+    testSame(
+        externs("/** @nosideeffects */ function makeBase() {}"),
+        srcs(
+            """
+            const Base = (() => makeBase())();
+            class Sub extends Base {}
+            """));
   }
 
   @Test

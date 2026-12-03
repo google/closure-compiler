@@ -1209,6 +1209,76 @@ public final class FlowSensitiveInlineVariablesTest extends CompilerTestCase {
   }
 
   @Test
+  public void testNoInlineOnClassInExtends() {
+    noInline(
+        """
+        const Base = class {};
+        class Sub extends Base {}
+        """);
+    noInline(
+        """
+        const Base = (0, class {});
+        class Sub extends Base {}
+        """);
+    noInline(
+        """
+        const Base = /** @type {?} */ (class {});
+        class Sub extends Base {}
+        """);
+  }
+
+  @Test
+  public void testPureCallInExtends() {
+    inline(
+        """
+        const Base = (() => function() {})();
+        class Sub extends Base {}
+        """,
+        """
+        const Base = undefined;
+        class Sub extends (() => function() {})() {}
+        """);
+    // TODO(b/581492887): FlowSensitiveInlineVariables stops recursion at FUNCTION in
+    // isRhsSafeToInline, so a pure IIFE returning a class literal is currently inlined
+    // directly into `extends`.
+    inline(
+        """
+        const Base = (() => class {})();
+        class Sub extends Base {}
+        """,
+        """
+        const Base = undefined;
+        class Sub extends (() => class {})() {}
+        """);
+    inline(
+        """
+        const Base = (() => {
+          return class {};
+        })();
+        class Sub extends Base {}
+        """,
+        """
+        const Base = undefined;
+        class Sub extends (() => {
+          return class {};
+        })() {}
+        """);
+    inline(
+        """
+        const Base = (function() {
+          return class {};
+        })();
+        class Sub extends Base {}
+        """,
+        """
+        const Base = undefined;
+        class Sub extends (function() {
+          return class {};
+        })() {}
+        """);
+  }
+
+  @Test
   public void testNoInlineOnTaggedTemplate() {
     testSame(
         """
