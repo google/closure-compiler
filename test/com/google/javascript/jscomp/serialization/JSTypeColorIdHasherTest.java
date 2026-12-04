@@ -29,7 +29,9 @@ import com.google.javascript.jscomp.NodeTraversal.AbstractPostOrderCallback;
 import com.google.javascript.jscomp.colors.ColorId;
 import com.google.javascript.rhino.ErrorReporter;
 import com.google.javascript.rhino.Node;
+import com.google.javascript.rhino.jstype.FunctionType;
 import com.google.javascript.rhino.jstype.JSType;
+import com.google.javascript.rhino.jstype.JSTypeNative;
 import com.google.javascript.rhino.jstype.JSTypeRegistry;
 import com.google.javascript.rhino.jstype.ObjectType;
 import java.util.LinkedHashMap;
@@ -430,5 +432,42 @@ public final class JSTypeColorIdHasherTest extends CompilerTestCase {
           ObjectType t = registry.getNativeObjectType(n);
           assertThat(this.hasher.hashObjectType(t)).isEqualTo(i);
         });
+  }
+
+  @Test
+  public void haveSameIds_functionTypeBeforeAndAfterGetPrototype() {
+    JSTypeRegistry registry = new JSTypeRegistry(ErrorReporter.ALWAYS_THROWS_INSTANCE);
+    this.hasher = new JSTypeColorIdHasher(registry);
+    FunctionType fnWithoutPrototype =
+        registry.createFunctionType(registry.getNativeType(JSTypeNative.VOID_TYPE));
+    FunctionType fnWithPrototype =
+        registry.createFunctionType(registry.getNativeType(JSTypeNative.VOID_TYPE));
+    ObjectType unusedPrototype = fnWithPrototype.getPrototype();
+
+    ColorId idWithoutPrototype = this.hasher.hashObjectType(fnWithoutPrototype);
+    ColorId idWithPrototype = this.hasher.hashObjectType(fnWithPrototype);
+
+    assertThat(fnWithoutPrototype.getOwnPropertyNames()).doesNotContain("prototype");
+    assertThat(fnWithPrototype.getOwnPropertyNames()).contains("prototype");
+    assertThat(idWithPrototype).isEqualTo(idWithoutPrototype);
+  }
+
+  @Test
+  public void haveDifferentIds_functionTypesWithDifferentOwnPropertiesAfterGetPrototype() {
+    JSTypeRegistry registry = new JSTypeRegistry(ErrorReporter.ALWAYS_THROWS_INSTANCE);
+    this.hasher = new JSTypeColorIdHasher(registry);
+    FunctionType plainFn =
+        registry.createFunctionType(registry.getNativeType(JSTypeNative.VOID_TYPE));
+    FunctionType fnWithProp =
+        registry.createFunctionType(registry.getNativeType(JSTypeNative.NUMBER_TYPE));
+    fnWithProp.defineDeclaredProperty(
+        "extra", registry.getNativeType(JSTypeNative.STRING_TYPE), /* propertyNode= */ null);
+    ObjectType unusedPlainPrototype = plainFn.getPrototype();
+    ObjectType unusedPropPrototype = fnWithProp.getPrototype();
+
+    ColorId plainId = this.hasher.hashObjectType(plainFn);
+    ColorId propId = this.hasher.hashObjectType(fnWithProp);
+
+    assertThat(propId).isNotEqualTo(plainId);
   }
 }

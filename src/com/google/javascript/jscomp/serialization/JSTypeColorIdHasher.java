@@ -63,7 +63,8 @@ final class JSTypeColorIdHasher {
 
     Hasher hasher = FARM_64.newHasher();
 
-    if (type.isFunctionType()) {
+    boolean isFunctionType = type.isFunctionType();
+    if (isFunctionType) {
       FunctionType fnType = type.toMaybeFunctionType();
       if (fnType.hasInstanceType()) {
         hasher.putInt(Marker.HAS_INSTANCE_TYPE);
@@ -74,6 +75,11 @@ final class JSTypeColorIdHasher {
       this.putReferenceNameType(hasher, type);
     } else {
       for (String prop : type.getOwnPropertyNames()) {
+        if (isFunctionType && prop.equals("prototype")) {
+          // FunctionType lazily materializes its "prototype" slot on first getPrototype() call, so
+          // exclude it to keep ColorIds independent of prior prototype reads.
+          continue;
+        }
         putUtf8(hasher, prop);
       }
     }

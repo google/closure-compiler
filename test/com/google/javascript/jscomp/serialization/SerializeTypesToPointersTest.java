@@ -154,7 +154,7 @@ public final class SerializeTypesToPointersTest {
   }
 
   @Test
-  public void serializesBackInferredAnonymousConstructorWithPrototypePropertyUuid() {
+  public void serializesBackInferredAnonymousConstructorIgnoringPrototypePropertyUuid() {
     Node src =
         parseAndTypecheckFiles(
             """
@@ -171,22 +171,10 @@ public final class SerializeTypesToPointersTest {
     serializer.gatherTypesOnAst(src);
 
     // JSTypeColorIdHasher hashes anonymous ObjectTypes using FarmHash64 over
-    // Marker.HAS_INSTANCE_TYPE plus each own property name. Because "prototype" is not referenced
-    // in the AST, it is omitted from ObjectTypeProto.ownProperties, so verifying the hashed
-    // ColorId UUID distinguishes a back-inferred constructor that materialized "prototype"
-    // (HAS_INSTANCE_TYPE + "prototype") from one that did not (HAS_INSTANCE_TYPE alone).
+    // Marker.HAS_INSTANCE_TYPE plus each own property name, excluding the lazily materialized
+    // "prototype" property on FunctionTypes. Even if back-inference materializes "prototype", the
+    // ColorId UUID must hash HAS_INSTANCE_TYPE alone rather than HAS_INSTANCE_TYPE + "prototype".
     byte[] expectedUuid =
-        new byte[] {
-          (byte) 0xfb,
-          (byte) 0x97,
-          (byte) 0x71,
-          (byte) 0x18,
-          (byte) 0xaa,
-          (byte) 0x32,
-          (byte) 0x68,
-          (byte) 0x22,
-        };
-    byte[] missingPrototypeUuid =
         new byte[] {
           (byte) 0xce,
           (byte) 0x4a,
@@ -197,9 +185,20 @@ public final class SerializeTypesToPointersTest {
           (byte) 0xfe,
           (byte) 0x1d,
         };
+    byte[] withPrototypeUuid =
+        new byte[] {
+          (byte) 0xfb,
+          (byte) 0x97,
+          (byte) 0x71,
+          (byte) 0x18,
+          (byte) 0xaa,
+          (byte) 0x32,
+          (byte) 0x68,
+          (byte) 0x22,
+        };
 
-    boolean hasCtorWithPrototypeUuid = false;
-    boolean hasMissingPrototypeUuid = false;
+    boolean hasExpectedCtorUuid = false;
+    boolean hasWithPrototypeUuid = false;
     for (TypeProto typeProto : serializer.getTypePool().getTypeList()) {
       if (!typeProto.hasObject()) {
         continue;
@@ -207,14 +206,14 @@ public final class SerializeTypesToPointersTest {
       ObjectTypeProto obj = typeProto.getObject();
       byte[] uuid = obj.getUuid().toByteArray();
       if (obj.getInstanceTypeCount() > 0 && Arrays.equals(uuid, expectedUuid)) {
-        hasCtorWithPrototypeUuid = true;
+        hasExpectedCtorUuid = true;
       }
-      if (Arrays.equals(uuid, missingPrototypeUuid)) {
-        hasMissingPrototypeUuid = true;
+      if (Arrays.equals(uuid, withPrototypeUuid)) {
+        hasWithPrototypeUuid = true;
       }
     }
-    assertThat(hasCtorWithPrototypeUuid).isTrue();
-    assertThat(hasMissingPrototypeUuid).isFalse();
+    assertThat(hasExpectedCtorUuid).isTrue();
+    assertThat(hasWithPrototypeUuid).isFalse();
   }
 
   JSType getGlobalType(String typeName) {
