@@ -1360,10 +1360,11 @@ public final class DeadAssignmentsEliminationTest extends CompilerTestCase {
         """);
   }
 
-  // TODO(b/538153547): Fix DeadAssignmentsElimination to not remove result = sanitize(result)
   @Test
   public void testDefaultValueNestedAssign_arrayPattern() {
-    test(
+    // b/538153547: the default value is only conditionally evaluated, so `result = VAL` does not
+    // kill `result = sanitize(result)`.
+    testSame(
         """
         function render(input, opts) {
           var x;
@@ -1372,22 +1373,12 @@ public final class DeadAssignmentsEliminationTest extends CompilerTestCase {
           [x = (result = VAL)] = opts;
           use(result);
         }
-        """,
-        """
-        function render(input, opts) {
-          var x;
-          var result = input;
-          sanitize(result);
-          [x = (result = VAL)] = opts;
-          use(result);
-        }
         """);
   }
 
-  // TODO(b/538153547): Fix DeadAssignmentsElimination to not remove result = sanitize(result)
   @Test
   public void testDefaultValueNestedAssign_objectPattern() {
-    test(
+    testSame(
         """
         function render(input, opts) {
           var x;
@@ -1396,22 +1387,12 @@ public final class DeadAssignmentsEliminationTest extends CompilerTestCase {
           ({x = (result = VAL)} = opts);
           use(result);
         }
-        """,
-        """
-        function render(input, opts) {
-          var x;
-          var result = input;
-          sanitize(result);
-          ({x = (result = VAL)} = opts);
-          use(result);
-        }
         """);
   }
 
-  // TODO(b/538153547): Fix DeadAssignmentsElimination to not remove html = sanitize(html)
   @Test
   public void testDefaultValueNestedAssign_poc() {
-    test(
+    testSame(
         """
         function render(input, opts) {
           var x;
@@ -1420,35 +1401,34 @@ public final class DeadAssignmentsEliminationTest extends CompilerTestCase {
           [x = (html = 'SAFE_FALLBACK')] = opts;
           el.innerHTML = html;
         }
-        """,
-        """
-        function render(input, opts) {
-          var x;
-          var html = input;
-          sanitize(html);
-          [x = (html = 'SAFE_FALLBACK')] = opts;
-          el.innerHTML = html;
-        }
         """);
   }
 
   @Test
-  public void testDestructuringPatternEvaluatedAfterRhs_knownBug() {
+  public void testDefaultValueNestedAssign_sameExpression() {
     enableNormalizeExpectedOutput();
-    // // TODO(b/586571469): This is wrong: the pattern is evaluated after the right-hand side, so
-    // it
-    // // reads `a = 1`.
+    // The kill in the default value is conditional, so `a = 1` is still read by `use(a)`.
+    inFunction("var a, x; a = 1, [x = (a = 2)] = opts, use(a);");
+    inFunction("var a, x; a = 1, ({x = (a = 2)} = opts), use(a);");
+
+    // An unconditional kill after the default value still kills `a = 1`. (DAE does not visit
+    // assignments nested in a destructuring pattern, so `a = 2` is not removed.)
     inFunction(
-        "var a, x; [x = String(a)] = (a = 1, o); return x;",
-        "var a, x; [x = String(a)] = (1, o); return x;");
-    inFunction(
-        "var a, x; ({[a]: x} = (a = 1, o)); return x;", "var a, x; ({[a]: x} = (1, o)); return x;");
-    inFunction(
-        "var a; let [x = String(a)] = (a = 1, o); return x;",
-        "var a; let [x = String(a)] = (1, o); return x;");
-    inFunction(
-        "var a, x; a = 1, ({[a = 2]: x} = (use(a), o)), a = 3, use(a);",
-        "var a, x; 1, {[a = 2]:x} = (use(a), o), a = 3, use(a);");
+        "var a, x; a = 1, [x = (a = 2)] = opts, a = 3, use(a);",
+        "var a, x; 1, [x = (a = 2)] = opts, a = 3, use(a);");
+
+    // The computed key in the pattern target is evaluated even if the default value is not.
+    inFunction("var a, x; a = 1, [{[a]: x} = (a = 2)] = opts, a = 3, use(a);");
+  }
+
+  @Test
+  public void testDestructuringPatternEvaluatedAfterRhs() {
+    enableNormalizeExpectedOutput();
+    // The pattern is evaluated after the right-hand side, so it reads `a = 1`.
+    inFunction("var a, x; [x = String(a)] = (a = 1, o); return x;");
+    inFunction("var a, x; ({[a]: x} = (a = 1, o)); return x;");
+    inFunction("var a; let [x = String(a)] = (a = 1, o); return x;");
+    inFunction("var a, x; a = 1, ({[a = 2]: x} = (use(a), o)), a = 3, use(a);");
   }
 
   @Test

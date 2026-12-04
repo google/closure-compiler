@@ -295,28 +295,6 @@ class LiveVariablesAnalysis
         }
         return;
       }
-      case AND, OR, COALESCE, OPTCHAIN_GETELEM, OPTCHAIN_GETPROP -> {
-        computeGenKill(n.getFirstChild(), gen, kill, conditional);
-        // May short circuit.
-        computeGenKill(n.getLastChild(), gen, kill, true);
-        return;
-      }
-      case OPTCHAIN_CALL -> {
-        computeGenKill(n.getFirstChild(), gen, kill, conditional);
-        // Unlike OPTCHAIN_GETPROP and OPTCHAIN_GETELEM, the OPTCHAIN_CALLs can have multiple
-        // children on rhs which get executed conditionally
-        for (Node c = n.getSecondChild(); c != null; c = c.getNext()) {
-          computeGenKill(c, gen, kill, true);
-        }
-        return;
-      }
-      case HOOK -> {
-        computeGenKill(n.getFirstChild(), gen, kill, conditional);
-        // Assume both sides are conditional.
-        computeGenKill(n.getSecondChild(), gen, kill, true);
-        computeGenKill(n.getLastChild(), gen, kill, true);
-        return;
-      }
       case NAME -> {
         if (n.getString().equals("arguments")) {
           markAllParametersEscaped();
@@ -337,7 +315,7 @@ class LiveVariablesAnalysis
             // assignments such as a += 1 reads a.
             addToSetIfLocal(lhs, gen);
           }
-          computeGenKill(lhs.getNext(), gen, kill, conditional);
+          computeGenKillOfChild(lhs.getNext(), gen, kill, conditional);
         } else if (n.isAssign() && n.getFirstChild().isDestructuringPattern()) {
           if (!conditional) {
             NodeUtil.visitLhsNodesInNode(
@@ -352,12 +330,21 @@ class LiveVariablesAnalysis
           computeGenKill(n.getSecondChild(), gen, kill, conditional);
         } else {
           for (Node c = n.getFirstChild(); c != null; c = c.getNext()) {
-            computeGenKill(c, gen, kill, conditional);
+            computeGenKillOfChild(c, gen, kill, conditional);
           }
         }
         return;
       }
     }
+  }
+
+  /**
+   * Computes the GEN and KILL set of {@code child}, treating it as conditionally executed if its
+   * parent may skip evaluating it, e.g. the right-hand side of {@code &&} or the default value in a
+   * destructuring pattern.
+   */
+  private void computeGenKillOfChild(Node child, BitSet gen, BitSet kill, boolean conditional) {
+    computeGenKill(child, gen, kill, conditional || EvaluationOrder.isConditionalChild(child));
   }
 
   private void addToSetIfLocal(Node node, BitSet set) {

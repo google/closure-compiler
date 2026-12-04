@@ -17,9 +17,11 @@
 package com.google.javascript.jscomp;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.base.Preconditions.checkState;
 
 import com.google.common.collect.ImmutableMap;
 import com.google.javascript.rhino.Node;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Syntactic rules for the order in which the children of an expression are evaluated, and which
@@ -110,6 +112,33 @@ final class EvaluationOrder {
   }
 
   /**
+   * Returns the child of {@code parent} that is evaluated first, or null if {@code parent} has no
+   * children.
+   *
+   * <p>Use with {@link #getNextEvaluatedSibling} to visit the children of a node in evaluation
+   * order.
+   */
+  static @Nullable Node getFirstEvaluatedChild(Node parent) {
+    return evaluatesLastChildFirst(parent) ? parent.getLastChild() : parent.getFirstChild();
+  }
+
+  /**
+   * Returns the sibling that is evaluated immediately after {@code n} within a single evaluation of
+   * its parent, or null if {@code n} is evaluated last.
+   *
+   * <p>Like {@link #isEvaluatedBeforeSibling}, this only describes evaluation order. It does not
+   * account for conditionally evaluated children, such as the two arms of a {@code HOOK}.
+   */
+  @SuppressWarnings("ReferenceEquality")
+  static @Nullable Node getNextEvaluatedSibling(Node n) {
+    Node parent = n.getParent();
+    if (evaluatesLastChildFirst(parent)) {
+      return n == parent.getLastChild() ? n.getPrevious() : null;
+    }
+    return n.getNext();
+  }
+
+  /**
    * Returns whether, within a single evaluation of their common parent, {@code first} is evaluated
    * before {@code second}.
    *
@@ -128,7 +157,7 @@ final class EvaluationOrder {
       return false;
     }
     if (evaluatesLastChildFirst(parent)) {
-      // All the nodes that return true from evaluatesLastChildFirst have exactly two children.
+      checkState(parent.hasTwoChildren(), parent);
       return first == parent.getLastChild();
     }
     for (Node sibling = first.getNext(); sibling != null; sibling = sibling.getNext()) {

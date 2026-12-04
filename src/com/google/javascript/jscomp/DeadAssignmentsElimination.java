@@ -19,6 +19,7 @@ package com.google.javascript.jscomp;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkNotNull;
 import static com.google.common.base.Preconditions.checkState;
+import static com.google.javascript.jscomp.base.JSCompObjects.identical;
 
 import com.google.javascript.jscomp.ControlFlowGraph.Branch;
 import com.google.javascript.jscomp.DataFlowAnalysis.LinearFlowState;
@@ -30,6 +31,7 @@ import com.google.javascript.rhino.Node;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Removes local variable assignments that are useless based on information from {@link
@@ -329,56 +331,37 @@ class DeadAssignmentsElimination extends NodeTraversal.AbstractCfgCallback imple
   }
 
   /**
-   * Given a variable, node n in the tree and a sub-tree denoted by exprRoot as
-   * the root, this function returns true if there exists a read of that
-   * variable before a write to that variable that is on the right side of n.
+   * Given a variable, node n in the tree and a sub-tree denoted by exprRoot as the root, this
+   * function returns true if there exists a read of that variable before a write to that variable
+   * that is evaluated after n.
    *
-   * For example, suppose the node is x = 1:
+   * <p>For example, suppose the node is x = 1:
    *
+   * <pre>
    * y = 1, x = 1; // false, there is no reads at all.
-   * y = 1, x = 1, print(x) // true, there is a read right of n.
-   * y = 1, x = 1, x = 2, print(x) // false, there is a read right of n but
-   *                               // it is after a write.
+   * y = 1, x = 1, print(x) // true, there is a read after n.
+   * y = 1, x = 1, x = 2, print(x) // false, there is a read after n but it is after a write.
+   * [y = x] = (x = 1, obj) // true, the pattern is evaluated after the right-hand side.
+   * </pre>
    *
    * @param n The current node we should look at.
    * @param exprRoot The node
    */
-  private boolean isVariableStillLiveWithinExpression(
-      Node n, Node exprRoot, String variable) {
+  private boolean isVariableStillLiveWithinExpression(Node n, Node exprRoot, String variable) {
     while (n != exprRoot) {
-      VariableLiveness state = VariableLiveness.MAYBE_LIVE;
-      switch (n.getParent().getToken()) {
-        case OR, AND, COALESCE, OPTCHAIN_GETPROP, OPTCHAIN_GETELEM, OPTCHAIN_CALL -> {
-          // For short-circuiting and optional chaining operations, if the current node is the
-          // first child, subsequent siblings (the RHS or arguments) are only conditionally
-          // evaluated. Therefore, be conservative: a READ in subsequent siblings means the variable
-          // might be read, but a KILL cannot be guaranteed to occur.
-          for (Node sibling = n.getNext(); sibling != null; sibling = sibling.getNext()) {
-            state = isVariableReadBeforeKill(sibling, variable);
-            if (state != VariableLiveness.MAYBE_LIVE) {
-              break;
-            }
-          }
-          if (n == n.getParent().getFirstChild() && state == VariableLiveness.KILL) {
-            state = VariableLiveness.MAYBE_LIVE;
-          }
-        }
-        case HOOK -> {
-          // If current node is the condition, check each following
-          // branch, otherwise it is a conditional branch and the
-          // other branch can be ignored.
-          if (n.getNext() != null && n.getNext().getNext() != null) {
-            state = checkHookBranchReadBeforeKill(n.getNext(), n.getNext().getNext(), variable);
-          }
-        }
-        default -> {
-          for (Node sibling = n.getNext(); sibling != null; sibling = sibling.getNext()) {
-            state = isVariableReadBeforeKill(sibling, variable);
-            if (state != VariableLiveness.MAYBE_LIVE) {
-              break;
-            }
-          }
-        }
+      Node parent = n.getParent();
+      VariableLiveness state;
+      if (parent.isHook()) {
+        // If the current node is the condition, check each following branch. Otherwise it is a
+        // conditional branch and the other branch can be ignored.
+        state =
+            identical(n, parent.getFirstChild())
+                ? checkHookBranchReadBeforeKill(n.getNext(), parent.getLastChild(), variable)
+                : VariableLiveness.MAYBE_LIVE;
+      } else {
+        state =
+            isVariableReadBeforeKillInSiblings(
+                EvaluationOrder.getNextEvaluatedSibling(n), variable);
       }
 
       // If we see a READ or KILL there is no need to continue.
@@ -387,7 +370,7 @@ class DeadAssignmentsElimination extends NodeTraversal.AbstractCfgCallback imple
       } else if (state == VariableLiveness.KILL) {
         return false;
       }
-      n = n.getParent();
+      n = parent;
     }
     return false;
   }
@@ -427,54 +410,51 @@ class DeadAssignmentsElimination extends NodeTraversal.AbstractCfgCallback imple
       }
     }
 
-    switch (n.getToken()) {
-      case OR, AND, COALESCE, OPTCHAIN_GETPROP, OPTCHAIN_GETELEM -> {
-        // Conditionals
-        VariableLiveness v1 = isVariableReadBeforeKill(n.getFirstChild(), variable);
-        VariableLiveness v2 = isVariableReadBeforeKill(n.getLastChild(), variable);
-        // With a AND/OR/COALESCE the first branch always runs, but the second is
-        // may not.
-        if (v1 != VariableLiveness.MAYBE_LIVE) {
-          return v1;
-        } else if (v2 == VariableLiveness.READ) {
-          return VariableLiveness.READ;
-        } else {
-          return VariableLiveness.MAYBE_LIVE;
-        }
+    if (n.isHook()) {
+      VariableLiveness first = isVariableReadBeforeKill(n.getFirstChild(), variable);
+      if (first != VariableLiveness.MAYBE_LIVE) {
+        return first;
       }
-      case OPTCHAIN_CALL -> {
-        VariableLiveness v1 = isVariableReadBeforeKill(n.getFirstChild(), variable);
-        if (v1 != VariableLiveness.MAYBE_LIVE) {
-          return v1;
-        }
-        for (Node c = n.getSecondChild(); c != null; c = c.getNext()) {
-          VariableLiveness state = isVariableReadBeforeKill(c, variable);
-          if (state != VariableLiveness.MAYBE_LIVE) {
-            return state == VariableLiveness.READ
-                ? VariableLiveness.READ
-                : VariableLiveness.MAYBE_LIVE;
-          }
-        }
-        return VariableLiveness.MAYBE_LIVE;
-      }
-      case HOOK -> {
-        VariableLiveness first = isVariableReadBeforeKill(n.getFirstChild(), variable);
-        if (first != VariableLiveness.MAYBE_LIVE) {
-          return first;
-        }
-        return checkHookBranchReadBeforeKill(n.getSecondChild(), n.getLastChild(), variable);
-      }
-      default -> {
-        // Expressions are evaluated left-right, depth first.
-        for (Node child = n.getFirstChild(); child != null; child = child.getNext()) {
-          VariableLiveness state = isVariableReadBeforeKill(child, variable);
-          if (state != VariableLiveness.MAYBE_LIVE) {
-            return state;
-          }
-        }
-      }
+      return checkHookBranchReadBeforeKill(n.getSecondChild(), n.getLastChild(), variable);
     }
 
+    return isVariableReadBeforeKillInSiblings(EvaluationOrder.getFirstEvaluatedChild(n), variable);
+  }
+
+  /**
+   * Returns the liveness of the variable before evaluating {@code first} and all of the siblings
+   * evaluated after it, in evaluation order.
+   *
+   * <p>A KILL in a conditionally evaluated child (see {@link EvaluationOrder#isConditionalChild})
+   * might not happen, so it does not end the search. A later READ in an unconditionally evaluated
+   * sibling still makes the variable live, e.g. a computed key in {@code [{[x]: y} = (x = 1)] =
+   * arr}, which is evaluated even when the default value is not.
+   *
+   * <p>The parent must not be a HOOK, whose arms are not both evaluated. For every other parent,
+   * the conditional children are all evaluated or all skipped together (e.g. the arguments of
+   * {@code f?.(x = 1, x)}), so a READ in a conditional child evaluated after a conditional KILL
+   * always follows the KILL and is ignored.
+   */
+  private VariableLiveness isVariableReadBeforeKillInSiblings(
+      @Nullable Node first, String variable) {
+    boolean killedConditionally = false;
+    for (Node child = first;
+        child != null;
+        child = EvaluationOrder.getNextEvaluatedSibling(child)) {
+      boolean isConditional = EvaluationOrder.isConditionalChild(child);
+      if (killedConditionally && isConditional) {
+        continue;
+      }
+      VariableLiveness state = isVariableReadBeforeKill(child, variable);
+      if (state == VariableLiveness.READ) {
+        return state;
+      } else if (state == VariableLiveness.KILL) {
+        if (!isConditional) {
+          return state;
+        }
+        killedConditionally = true;
+      }
+    }
     return VariableLiveness.MAYBE_LIVE;
   }
 

@@ -1080,9 +1080,9 @@ class ExpressionDecomposer {
         // Only inline the call if none of the siblings evaluated before it have side-effects, and
         // are unaffected by the side-effects, if any, of the call in question.
         // NOTE: The siblings are not always evaluated in AST order, e.g. `[a] = rhs`.
-        for (Node n = getFirstEvaluatedChild(parent);
+        for (Node n = EvaluationOrder.getFirstEvaluatedChild(parent);
             !identical(n, child);
-            n = getNextEvaluatedSibling(n)) {
+            n = EvaluationOrder.getNextEvaluatedSibling(n)) {
           if (isExpressionTreeUnsafe(n, seenSideEffects)) {
             seenSideEffects = true;
             requiresDecomposition = true;
@@ -1129,23 +1129,6 @@ class ExpressionDecomposer {
     }
     Node patternParent = pattern.getParent();
     return patternParent.isAssign() || patternParent.isDestructuringLhs();
-  }
-
-  /** Returns the child of {@code parent} that is evaluated first. */
-  private static Node getFirstEvaluatedChild(Node parent) {
-    return EvaluationOrder.evaluatesLastChildFirst(parent)
-        ? parent.getLastChild()
-        : parent.getFirstChild();
-  }
-
-  /** Returns the sibling of {@code n} that is evaluated immediately after it, if any. */
-  private static @Nullable Node getNextEvaluatedSibling(Node n) {
-    Node parent = n.getParent();
-    if (EvaluationOrder.evaluatesLastChildFirst(parent)) {
-      // These parents always have exactly two children.
-      return identical(n, parent.getLastChild()) ? parent.getFirstChild() : null;
-    }
-    return n.getNext();
   }
 
   /**

@@ -180,6 +180,45 @@ public final class EvaluationOrderTest {
   }
 
   @Test
+  public void getFirstAndNextEvaluated_sourceOrder() {
+    Node call = parseExpr("f(a, b)");
+    Node f = call.getFirstChild();
+    assertThat(EvaluationOrder.getFirstEvaluatedChild(call)).isSameInstanceAs(f);
+    assertThat(EvaluationOrder.getNextEvaluatedSibling(f)).isSameInstanceAs(f.getNext());
+    assertThat(EvaluationOrder.getNextEvaluatedSibling(call.getLastChild())).isNull();
+
+    Node memberDefault = firstOf("[o[k] = d] = arr;", Token.DEFAULT_VALUE);
+    assertThat(EvaluationOrder.getFirstEvaluatedChild(memberDefault))
+        .isSameInstanceAs(memberDefault.getFirstChild());
+    assertThat(EvaluationOrder.getNextEvaluatedSibling(memberDefault.getFirstChild()))
+        .isSameInstanceAs(memberDefault.getLastChild());
+    assertThat(EvaluationOrder.getNextEvaluatedSibling(memberDefault.getLastChild())).isNull();
+
+    assertThat(EvaluationOrder.getFirstEvaluatedChild(IR.name("x"))).isNull();
+  }
+
+  @Test
+  public void getFirstAndNextEvaluated_lastChildFirst() {
+    for (Node parent :
+        new Node[] {
+          firstOf("[x] = rhs;", Token.ASSIGN),
+          firstOf("const [x] = rhs;", Token.DESTRUCTURING_LHS),
+          firstOf("[x = d] = arr;", Token.DEFAULT_VALUE),
+          firstOf("[[x] = d] = arr;", Token.DEFAULT_VALUE)
+        }) {
+      assertThat(EvaluationOrder.getFirstEvaluatedChild(parent))
+          .isSameInstanceAs(parent.getLastChild());
+      assertThat(EvaluationOrder.getNextEvaluatedSibling(parent.getLastChild()))
+          .isSameInstanceAs(parent.getFirstChild());
+      assertThat(EvaluationOrder.getNextEvaluatedSibling(parent.getFirstChild())).isNull();
+    }
+
+    Node detached = IR.name("detached");
+    assertThrows(
+        NullPointerException.class, () -> EvaluationOrder.getNextEvaluatedSibling(detached));
+  }
+
+  @Test
   public void isExecutedAfterInit_sameNodeReturnsFalse() {
     Node script = parse("if (c) { init; }");
     ScopedNode init = checkNotNull(getScopedNameNodes(script).get("init"));
@@ -302,7 +341,7 @@ public final class EvaluationOrderTest {
   }
 
   private Node parseExpr(String jsExpr) {
-    return parse("(" + jsExpr + ");").getFirstChild().getFirstChild();
+    return parse("(" + jsExpr + ");").getFirstFirstChild();
   }
 
   private Node firstOf(String js, Token token) {
