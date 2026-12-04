@@ -153,6 +153,39 @@ public final class ClosureRewriteModule implements CompilerPass {
           "Illegal use of dynamic import: LHS of await goog.requireDynamic() must be a destructing"
               + " LHS or name, and it must be in a declaration statement.");
 
+  static final DiagnosticType ILLEGAL_THEN_OF_GOOG_REQUIRE_DYNAMIC =
+      DiagnosticType.error(
+          "JSC_ILLEGAL_THEN_OF_GOOG_REQUIRE_DYNAMIC",
+          "Illegal use of dynamic import: .then() of goog.requireDynamic() must be called with a"
+              + " function whose only parameter is a name or an object pattern.");
+
+  static final DiagnosticType ILLEGAL_GOOG_REQUIRE_DYNAMIC_CALL =
+      DiagnosticType.error(
+          "JSC_ILLEGAL_GOOG_REQUIRE_DYNAMIC_CALL",
+          "Illegal use of dynamic import: goog.requireDynamic() must be awaited, be followed by"
+              + " .then(), or be an element of the array literal passed to Promise.all().");
+
+  static final DiagnosticType ILLEGAL_PROMISE_ALL_OF_GOOG_REQUIRE_DYNAMIC =
+      DiagnosticType.error(
+          "JSC_ILLEGAL_PROMISE_ALL_OF_GOOG_REQUIRE_DYNAMIC",
+          "Illegal use of dynamic import: Promise.all() of goog.requireDynamic() is only allowed"
+              + " as `const [...] = await Promise.all([...]);`, `await Promise.all([...]);`,"
+              + " `Promise.all([...]);` or `Promise.all([...]).then(([...]) => ...);`.");
+
+  static final DiagnosticType ILLEGAL_DESTRUCTURING_OF_GOOG_REQUIRE_DYNAMIC_IN_PROMISE_ALL =
+      DiagnosticType.error(
+          "JSC_ILLEGAL_DESTRUCTURING_OF_GOOG_REQUIRE_DYNAMIC_IN_PROMISE_ALL",
+          "Illegal use of dynamic import: a module loaded by goog.requireDynamic() in"
+              + " Promise.all() must be destructured to a name or an object pattern, and must not"
+              + " come after a spread element.");
+
+  static final DiagnosticType ILLEGAL_REFERENCE_TO_GOOG_REQUIRE_DYNAMIC_IN_PROMISE_ALL =
+      DiagnosticType.error(
+          "JSC_ILLEGAL_REFERENCE_TO_GOOG_REQUIRE_DYNAMIC_IN_PROMISE_ALL",
+          "Illegal use of dynamic import: \"{0}\" is destructured from a module loaded by"
+              + " goog.requireDynamic() in Promise.all(), so it must not be used in the rest of"
+              + " the array pattern.");
+
   static final String MODULE_EXPORTS_PREFIX = "module$exports$";
 
   private static final String MODULE_CONTENTS_PREFIX = "module$contents$";
@@ -170,8 +203,8 @@ public final class ClosureRewriteModule implements CompilerPass {
   private static final Node GOOG_REQUIRE = IR.getprop(IR.name("goog"), "require");
   private static final Node GOOG_REQUIRETYPE = IR.getprop(IR.name("goog"), "requireType");
   private static final Node GOOG_REQUIREDYNAMIC = IR.getprop(IR.name("goog"), "requireDynamic");
-  private static final String GOOG_REQUIREDYNAMIC_NAME = "goog.requireDynamic";
   private static final String IMPORT_HANDLER_NAME = "importHandler_";
+  private static final QualifiedName PROMISE_ALL = QualifiedName.of("Promise.all");
 
   private final AbstractCompiler compiler;
   private final AstFactory astFactory;
@@ -679,7 +712,10 @@ public final class ClosureRewriteModule implements CompilerPass {
   private final Set<String> legacyScriptNamespacesAndPrefixes = new LinkedHashSet<>();
   private final List<UnrecognizedRequire> unrecognizedRequires = new ArrayList<>();
   private final ArrayList<Node> googModuleGetCalls = new ArrayList<>();
-  private final ArrayList<Node> googRequireDynamicCalls = new ArrayList<>();
+  // The goog.requireDynamic() calls whose argument is a string literal. Only these are rewritten.
+  private final Set<Node> googRequireDynamicCalls = new LinkedHashSet<>();
+  // Promise.all() calls whose array literal contains goog.requireDynamic() calls.
+  private final Set<Node> promiseAllCallsOfGoogRequireDynamic = new LinkedHashSet<>();
 
   private final @Nullable TypedScope globalTypedScope;
 
@@ -777,6 +813,8 @@ public final class ClosureRewriteModule implements CompilerPass {
     declareSyntheticExterns();
     this.googModuleGetCalls.forEach(this::updateGoogModuleGetCall);
     this.googRequireDynamicCalls.forEach(this::updateGoogRequireDynamicCall);
+    this.promiseAllCallsOfGoogRequireDynamic.forEach(
+        this::updateGoogRequireDynamicCallsInPromiseAll);
   }
 
   /**
@@ -1231,20 +1269,22 @@ public final class ClosureRewriteModule implements CompilerPass {
   }
 
   private void updateGoogRequireDynamicCall(Node call) {
-    final Node parent = call.getParent();
-    if (parent == null) {
+    if (NodeUtil.getEnclosingScript(call) == null) {
       // This call has been detached from the AST in unrecognized require handling. Nothing else to
       // do here.
       return;
     }
-    checkState(
-        parent.isAwait() || (parent.isGetProp() && parent.getString().equals("then")),
-        "goog.requireDynamic() in only allowed in await/then expression");
 
+    final Node parent = call.getParent();
     if (parent.isAwait()) {
       updateGoogRequireDynamicCallInAwait(call);
-    } else {
+    } else if (parent.isGetProp() && parent.getString().equals("then")) {
       updateGoogRequireDynamicCallInThen(call);
+    } else if (isArrayLiteralPassedToPromiseAll(parent)) {
+      // All of the goog.requireDynamic() calls passed to a Promise.all() call are updated together.
+      this.promiseAllCallsOfGoogRequireDynamic.add(parent.getParent());
+    } else {
+      compiler.report(JSError.make(call, ILLEGAL_GOOG_REQUIRE_DYNAMIC_CALL));
     }
   }
 
@@ -1257,8 +1297,7 @@ public final class ClosureRewriteModule implements CompilerPass {
   //   });
   // Note that rewriting works for both destructuring pattern and name, i.e., `{Foo}` or `foo`.
   private void updateGoogRequireDynamicCallInThen(Node call) {
-    Node namespaceIdNode = call.getSecondChild();
-    String namespaceId = namespaceIdNode.getString();
+    String namespaceId = call.getSecondChild().getString();
     String exportedNamespace = rewriteState.getExportedNamespaceOrScript(namespaceId);
     checkState(
         exportedNamespace != null, "Exported namespace for goog.requireDynamic() canot be null");
@@ -1266,41 +1305,43 @@ public final class ClosureRewriteModule implements CompilerPass {
     // `goog.requireDynamic('a.b.c').then()`
     final Node getProp = call.getParent();
     final Node thenCallNode = getProp.getParent();
-    checkState(thenCallNode != null && thenCallNode.isCall(), "must be a 'then' call expression");
+    if (!thenCallNode.isCall() || !getProp.isFirstChildOf(thenCallNode)) {
+      // e.g. `const then = goog.requireDynamic('a.b.c').then;`
+      compiler.report(JSError.make(call, ILLEGAL_THEN_OF_GOOG_REQUIRE_DYNAMIC));
+      return;
+    }
 
-    // Create a string literal containing the ID of the chunk containing the module we want
-    Node argNode =
-        this.astFactory.createString(namespaceIdToXid(namespaceId)).srcref(namespaceIdNode);
+    // Get `({Foo}) => {  }` from `goog.requireDynamic().then(   ({Foo}) => {  }   )`;
+    Node functionNode = thenCallNode.getSecondChild();
+    if (functionNode == null || !functionNode.isFunction()) {
+      // e.g. `goog.requireDynamic('a.b.c').then(callback)`
+      compiler.report(JSError.make(call, ILLEGAL_THEN_OF_GOOG_REQUIRE_DYNAMIC));
+      return;
+    }
 
-    // `goog.requireDynamic('a.b.c')` -> `goog.requireDynamic('chunkId')`
-    namespaceIdNode.replaceWith(argNode);
+    // Get param list of the callback function
+    Node paramListNode = functionNode.getSecondChild();
 
-    // `goog.requireDynamic` -> `goog.importHandler_`
-    Node calleeNode = call.getFirstChild();
-    checkState(calleeNode.matchesQualifiedName(GOOG_REQUIREDYNAMIC_NAME), calleeNode);
-    calleeNode.setString(IMPORT_HANDLER_NAME);
+    // Get parameter, object pattern or name
+    Node objectPatternOrNameNode = paramListNode.getFirstChild();
+    if (!paramListNode.hasOneChild()
+        || (!objectPatternOrNameNode.isObjectPattern() && !objectPatternOrNameNode.isName())) {
+      // e.g. `goog.requireDynamic('a.b.c').then(() => {})`
+      compiler.report(JSError.make(call, ILLEGAL_THEN_OF_GOOG_REQUIRE_DYNAMIC));
+      return;
+    }
+
+    // Get the callback function body
+    Node functionBody = paramListNode.getNext();
 
     // `module$exports$a$b$c`
     Node exportedNamespaceNameNode =
         this.astFactory.createName(this.globalTypedScope, exportedNamespace).srcrefTree(call);
     exportedNamespaceNameNode.setOriginalName(namespaceId);
 
-    // Get `{Foo}` from `goog.requireDynamic().then(   ({Foo}) => {  }   )`;
-    Node functionNode = thenCallNode.getSecondChild();
-    checkState(functionNode != null && functionNode.isFunction(), "must be a function in `then`");
+    // `goog.requireDynamic('a.b.c')` -> `goog.importHandler_('h4sh')`
+    replaceGoogRequireDynamicWithImportHandler(call);
 
-    // Get param list of the callback function
-    Node paramListNode = functionNode.getSecondChild();
-    checkState(paramListNode.getChildCount() == 1, "function must have only one parameter");
-
-    // Get the callback function body
-    Node functionBody = paramListNode.getNext();
-
-    // Get parameter, object pattern or name
-    Node objectPatternOrNameNode = paramListNode.getOnlyChild();
-    checkState(
-        objectPatternOrNameNode.isObjectPattern() || objectPatternOrNameNode.isName(),
-        "parameter of callback function must be object pattern or name");
     objectPatternOrNameNode.detach();
 
     // `({Foo}) => {}` -> `() => {}`
@@ -1358,12 +1399,6 @@ public final class ClosureRewriteModule implements CompilerPass {
   //   await goog.importHandler_('tJJovc');
   //   const {Foo} = module$exports$a$b$c;
   private void updateGoogRequireDynamicCallInAwait(Node call) {
-    Node namespaceIdNode = call.getSecondChild();
-    String namespaceId = namespaceIdNode.getString();
-    String exportedNamespace = rewriteState.getExportedNamespaceOrScript(namespaceId);
-    checkState(
-        exportedNamespace != null, "Exported namespace for goog.requireDynamic() cannot be null");
-
     // `await goog.requireDynamic('a.b.c')`
     final Node existingAwait = call.getParent();
     checkState(
@@ -1373,6 +1408,7 @@ public final class ClosureRewriteModule implements CompilerPass {
     Node awaitParent = existingAwait.getParent();
     if (awaitParent == null || (!awaitParent.isDestructuringLhs() && !awaitParent.isName())) {
       compiler.report(JSError.make(call, ILLEGAL_STMT_OF_GOOG_REQUIRE_DYNAMIC_IN_AWAIT));
+      return;
     }
 
     // `const {Foo} = await goog.requireDynamic('a.b.c')`
@@ -1381,27 +1417,14 @@ public final class ClosureRewriteModule implements CompilerPass {
     if (!NodeUtil.isNameDeclaration(declarationStatement)
         || !NodeUtil.isStatement(declarationStatement)) {
       compiler.report(JSError.make(call, ILLEGAL_STMT_OF_GOOG_REQUIRE_DYNAMIC_IN_AWAIT));
+      return;
     }
 
     // `module$exports$a$b$c`
-    Node exportedNamespaceNameNode =
-        this.astFactory
-            .createQNameUsingJSTypeInfo(this.globalTypedScope, exportedNamespace)
-            .srcrefTree(call);
-    exportedNamespaceNameNode.setJSType(rewriteState.getGoogModuleNamespaceType(namespaceId));
-    exportedNamespaceNameNode.setOriginalName(namespaceId);
+    Node exportedNamespaceNameNode = createExportedNamespaceNameNode(call);
 
-    // Create a string literal containing the ID of the chunk containing the module we want
-    Node argNode =
-        this.astFactory.createString(namespaceIdToXid(namespaceId)).srcref(namespaceIdNode);
-
-    // `goog.requireDynamic('a.b.c')` -> `goog.requireDynamic('chunkId')`
-    namespaceIdNode.replaceWith(argNode);
-
-    // `goog.requireDynamic` -> `goog.importHandler_`
-    Node calleeNode = call.getFirstChild();
-    checkState(calleeNode.matchesQualifiedName(GOOG_REQUIREDYNAMIC_NAME), calleeNode);
-    calleeNode.setString(IMPORT_HANDLER_NAME);
+    // `goog.requireDynamic('a.b.c')` -> `goog.importHandler_('tJJovc')`
+    replaceGoogRequireDynamicWithImportHandler(call);
 
     // Replace the await with the module object
     // `const {Foo} = module$exports$a$b$c;`
@@ -1411,6 +1434,336 @@ public final class ClosureRewriteModule implements CompilerPass {
     final Node awaitStatement = astFactory.exprResult(existingAwait).srcref(existingAwait);
     awaitStatement.insertBefore(declarationStatement);
     compiler.reportChangeToEnclosingScope(call);
+  }
+
+  /** Returns whether the node is the array literal of a `Promise.all([...])` call. */
+  private static boolean isArrayLiteralPassedToPromiseAll(Node n) {
+    final Node parent = n.getParent();
+    return n.isArrayLit() && NodeUtil.isCallTo(parent, PROMISE_ALL) && parent.hasTwoChildren();
+  }
+
+  // Rewrite the goog.requireDynamic() calls in the array literal passed to a Promise.all() call.
+  //
+  // Unlike awaiting the goog.requireDynamic() calls one after the other, Promise.all() starts all
+  // of the imports before waiting for any of them, so the import handler is able to load all of
+  // the modules with a single request.
+  //
+  // The elements of the array literal that are not goog.requireDynamic() calls, and the elements
+  // of the array pattern that destructure their values, are left as they are.
+  private void updateGoogRequireDynamicCallsInPromiseAll(Node promiseAllCall) {
+    final Node arrayLiteral = promiseAllCall.getSecondChild();
+    final Node parent = promiseAllCall.getParent();
+    final Node grandparent = parent.getParent();
+    if (parent.isExprResult() || (parent.isAwait() && grandparent.isExprResult())) {
+      // `Promise.all([...]);` or `await Promise.all([...]);`
+      // The modules are loaded, but they are not bound to any name.
+      replaceGoogRequireDynamicCallsInPromiseAll(arrayLiteral);
+    } else if (parent.isAwait()) {
+      updateGoogRequireDynamicCallsInPromiseAllDeclaration(arrayLiteral, parent);
+    } else if (parent.isGetProp()
+        && parent.getString().equals("then")
+        && grandparent.isCall()
+        && parent.isFirstChildOf(grandparent)) {
+      updateGoogRequireDynamicCallsInPromiseAllThen(arrayLiteral, grandparent);
+    } else {
+      compiler.report(JSError.make(promiseAllCall, ILLEGAL_PROMISE_ALL_OF_GOOG_REQUIRE_DYNAMIC));
+    }
+  }
+
+  // Rewrite
+  //   const [{Foo}, {Bar}] =
+  //       await Promise.all([goog.requireDynamic('a.b.c'), goog.requireDynamic('d.e.f')]);
+  //    to
+  //   await Promise.all([goog.importHandler_('tJJovc'), goog.importHandler_('h4sh')]);
+  //   const {Foo} = module$exports$a$b$c;
+  //   const {Bar} = module$exports$d$e$f;
+  // Note that rewriting works for both destructuring pattern and name, i.e., `{Foo}` or `foo`.
+  private void updateGoogRequireDynamicCallsInPromiseAllDeclaration(
+      Node arrayLiteral, Node existingAwait) {
+    // `[{Foo}, {Bar}] = await Promise.all([...])`
+    final Node destructuringLhs = existingAwait.getParent();
+    // `[{Foo}, {Bar}]`
+    final Node arrayPattern = destructuringLhs.getFirstChild();
+    // `const [{Foo}, {Bar}] = await Promise.all([...]);`
+    final Node declarationStatement = destructuringLhs.getParent();
+    if (!destructuringLhs.isDestructuringLhs()
+        || !arrayPattern.isArrayPattern()
+        // Reject declarations in a for loop, and declarations of other names, whose values may
+        // refer to the names bound to the loaded modules.
+        || !declarationStatement.hasOneChild()
+        || !NodeUtil.isStatementBlock(declarationStatement.getParent())) {
+      compiler.report(
+          JSError.make(arrayLiteral.getParent(), ILLEGAL_PROMISE_ALL_OF_GOOG_REQUIRE_DYNAMIC));
+    } else if (checkDestructuringOfGoogRequireDynamicCallsInPromiseAll(
+        arrayLiteral, arrayPattern)) {
+      // Declare the names bound to the loaded modules after the modules have been loaded
+      // `const {Foo} = module$exports$a$b$c;`
+      final ImmutableList<Node> moduleDeclarations =
+          extractDeclarationsOfModulesLoadedInPromiseAll(
+              arrayLiteral, arrayPattern, declarationStatement.getToken());
+      Node previousStatement = declarationStatement;
+      for (Node moduleDeclaration : moduleDeclarations) {
+        moduleDeclaration.insertAfter(previousStatement);
+        previousStatement = moduleDeclaration;
+      }
+
+      if (!moduleDeclarations.isEmpty() && !arrayPattern.hasChildren()) {
+        // Nothing else is destructured from the array
+        // `const [] = await Promise.all([...]);` -> `await Promise.all([...]);`
+        declarationStatement.replaceWith(
+            astFactory.exprResult(existingAwait.detach()).srcref(existingAwait));
+      }
+      replaceGoogRequireDynamicCallsInPromiseAll(arrayLiteral);
+    }
+  }
+
+  // Rewrite
+  //   Promise.all([goog.requireDynamic('a.b.c'), goog.requireDynamic('d.e.f')])
+  //       .then(([{Foo}, {Bar}]) => { new Foo().render(new Bar()); });
+  //    to
+  //   Promise.all([goog.importHandler_('tJJovc'), goog.importHandler_('h4sh')])
+  //       .then(() => {
+  //         const {Foo} = module$exports$a$b$c;
+  //         const {Bar} = module$exports$d$e$f;
+  //         new Foo().render(new Bar());
+  //       });
+  // Note that rewriting works for both destructuring pattern and name, i.e., `{Foo}` or `foo`.
+  private void updateGoogRequireDynamicCallsInPromiseAllThen(Node arrayLiteral, Node thenCall) {
+    // `([{Foo}, {Bar}]) => { new Foo().render(new Bar()); }`
+    final Node functionNode = thenCall.getSecondChild();
+    if (functionNode == null || !functionNode.isFunction()) {
+      compiler.report(
+          JSError.make(arrayLiteral.getParent(), ILLEGAL_PROMISE_ALL_OF_GOOG_REQUIRE_DYNAMIC));
+      return;
+    }
+
+    final Node paramListNode = NodeUtil.getFunctionParameters(functionNode);
+    // `[{Foo}, {Bar}]`
+    final Node arrayPattern = paramListNode.getFirstChild();
+    if (arrayPattern == null) {
+      // `Promise.all([...]).then(() => {...})`
+      // The modules are loaded, but they are not bound to any name.
+      replaceGoogRequireDynamicCallsInPromiseAll(arrayLiteral);
+    } else if (!paramListNode.hasOneChild() || !arrayPattern.isArrayPattern()) {
+      compiler.report(
+          JSError.make(arrayLiteral.getParent(), ILLEGAL_PROMISE_ALL_OF_GOOG_REQUIRE_DYNAMIC));
+    } else if (checkDestructuringOfGoogRequireDynamicCallsInPromiseAll(
+        arrayLiteral, arrayPattern)) {
+      declareModulesLoadedInPromiseAllInThenCallback(arrayLiteral, arrayPattern, functionNode);
+    }
+  }
+
+  /**
+   * Declares the names bound to the modules loaded by the goog.requireDynamic() calls in the array
+   * literal passed to Promise.all() at the beginning of the callback function passed to then().
+   *
+   * @param arrayPattern the parameter of the callback function, which destructures the array of the
+   *     values of the elements of the array literal.
+   */
+  private void declareModulesLoadedInPromiseAllInThenCallback(
+      Node arrayLiteral, Node arrayPattern, Node functionNode) {
+    // The names bound to the loaded modules are declared with `const`, as for
+    // `goog.requireDynamic('a.b.c').then(({Foo}) => {...})`, because InlineAndCollapseProperties
+    // only inlines the object patterns that destructure a module when they are in a `const`
+    // declaration.
+    final ImmutableList<Node> moduleDeclarations =
+        extractDeclarationsOfModulesLoadedInPromiseAll(arrayLiteral, arrayPattern, Token.CONST);
+    replaceGoogRequireDynamicCallsInPromiseAll(arrayLiteral);
+    if (moduleDeclarations.isEmpty()) {
+      return;
+    }
+
+    if (!arrayPattern.hasChildren()) {
+      // Nothing else is destructured from the array
+      // `([]) => {}` -> `() => {}`
+      arrayPattern.detach();
+    }
+
+    Node functionBody = NodeUtil.getFunctionBody(functionNode);
+    if (!functionBody.isBlock()) {
+      // If right hand side of the callback arrow function is an expression instead of BLOCK,
+      // e.g., `([{Foo}]) => Foo` instead of `([{Foo}]) => { return Foo; }`, create a BLOCK to host
+      // the expression.
+      final Node expression = functionBody;
+      functionBody = astFactory.createBlock().srcref(expression);
+      expression.replaceWith(functionBody);
+      functionBody.addChildToBack(astFactory.createReturn(expression).srcref(expression));
+    }
+
+    // Declare the names bound to the loaded modules at the beginning of the callback function
+    // `const {Foo} = module$exports$a$b$c;`
+    for (Node moduleDeclaration : moduleDeclarations.reverse()) {
+      functionBody.addChildToFront(moduleDeclaration);
+    }
+    NodeUtil.addFeatureToScript(
+        NodeUtil.getEnclosingScript(functionNode), Feature.CONST_DECLARATIONS, compiler);
+    compiler.reportChangeToEnclosingScope(functionBody);
+  }
+
+  /**
+   * Checks that the modules loaded by the goog.requireDynamic() calls in the array literal passed
+   * to Promise.all() can be bound to the names in the array pattern that destructures the result.
+   *
+   * <p>Reports an error if that is not the case.
+   *
+   * @param arrayPattern the array pattern destructuring the array of the values of the elements of
+   *     the array literal.
+   * @return whether every goog.requireDynamic() call in the array literal is destructured by
+   *     nothing, a name, or an object pattern.
+   */
+  private boolean checkDestructuringOfGoogRequireDynamicCallsInPromiseAll(
+      Node arrayLiteral, Node arrayPattern) {
+    // The element of the array pattern destructuring the current element of the array literal.
+    // After a spread element, the first element of the array pattern that may destructure it.
+    Node target = arrayPattern.getFirstChild();
+    // The array index of the elements coming after a spread element is unknown, so it is also
+    // unknown which element of the array pattern destructures them.
+    boolean hasSpread = false;
+    // The elements coming after the last element of the array pattern are not destructured.
+    for (Node element = arrayLiteral.getFirstChild();
+        element != null && target != null;
+        element = element.getNext()) {
+      if (element.isSpread()) {
+        // A spread may add no element to the array, so the element coming after it may be
+        // destructured by the same element of the array pattern.
+        hasSpread = true;
+        continue;
+      }
+      if (this.googRequireDynamicCalls.contains(element)) {
+        if (hasSpread) {
+          compiler.report(
+              JSError.make(element, ILLEGAL_DESTRUCTURING_OF_GOOG_REQUIRE_DYNAMIC_IN_PROMISE_ALL));
+          return false;
+        }
+        if (!target.isEmpty() && !target.isName() && !target.isObjectPattern()) {
+          compiler.report(
+              JSError.make(target, ILLEGAL_DESTRUCTURING_OF_GOOG_REQUIRE_DYNAMIC_IN_PROMISE_ALL));
+          return false;
+        }
+      }
+      // A rest is the last element of the array pattern, and it destructures all of the remaining
+      // elements of the array.
+      if (!target.isRest()) {
+        target = target.getNext();
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Removes from the array pattern the names and the object patterns that destructure the modules
+   * loaded by the goog.requireDynamic() calls in the array literal passed to Promise.all().
+   *
+   * <p>The declarations returned are evaluated after the array pattern, so an error is reported if
+   * what is left of the array pattern uses a name that they declare.
+   *
+   * <p>This must be called before the goog.requireDynamic() calls are replaced.
+   *
+   * @param arrayPattern the array pattern destructuring the array of the values of the elements of
+   *     the array literal.
+   * @param declarationToken the kind of declaration (VAR, LET, or CONST) to create.
+   * @return the declarations of the names and the object patterns removed from the array pattern,
+   *     e.g. `const {Foo} = module$exports$a$b$c;`.
+   */
+  private ImmutableList<Node> extractDeclarationsOfModulesLoadedInPromiseAll(
+      Node arrayLiteral, Node arrayPattern, Token declarationToken) {
+    final ImmutableList.Builder<Node> moduleDeclarationsBuilder = ImmutableList.builder();
+    final Set<String> moduleNames = new LinkedHashSet<>();
+    // The element of the array pattern destructuring the current element of the array literal.
+    Node target = arrayPattern.getFirstChild();
+    for (Node element = arrayLiteral.getFirstChild();
+        element != null && target != null;
+        element = element.getNext()) {
+      final Node nextTarget = target.getNext();
+      if (this.googRequireDynamicCalls.contains(element) && !target.isEmpty()) {
+        // `[{Foo}, {Bar}]` -> `[, {Bar}]` and `const {Foo} = module$exports$a$b$c;`
+        final Node exportedNamespaceNameNode = createExportedNamespaceNameNode(element);
+        target.replaceWith(astFactory.createEmpty().srcref(target));
+        final Node moduleDeclaration =
+            IR.declaration(target, exportedNamespaceNameNode, declarationToken)
+                .srcrefTreeIfMissing(target);
+        NodeUtil.visitLhsNodesInNode(moduleDeclaration, lhs -> moduleNames.add(lhs.getString()));
+        moduleDeclarationsBuilder.add(moduleDeclaration);
+      }
+      target = nextTarget;
+    }
+
+    final ImmutableList<Node> moduleDeclarations = moduleDeclarationsBuilder.build();
+    if (moduleDeclarations.isEmpty()) {
+      // No name is bound to a loaded module, so the array pattern stays as it is.
+      return moduleDeclarations;
+    }
+
+    // `[x, , ]` -> `[x]`
+    for (Node lastTarget = arrayPattern.getLastChild();
+        lastTarget != null && lastTarget.isEmpty();
+        lastTarget = arrayPattern.getLastChild()) {
+      lastTarget.detach();
+    }
+
+    // e.g. `[{Foo}, foo = new Foo()]`, where `Foo` would be used before it is declared.
+    NodeUtil.visitPreOrder(
+        arrayPattern,
+        n -> {
+          if (n.isName() && moduleNames.contains(n.getString())) {
+            compiler.report(
+                JSError.make(
+                    n, ILLEGAL_REFERENCE_TO_GOOG_REQUIRE_DYNAMIC_IN_PROMISE_ALL, n.getString()));
+          }
+        });
+    return moduleDeclarations;
+  }
+
+  /**
+   * Rewrites the goog.requireDynamic() calls in the array literal passed to Promise.all() to
+   * goog.importHandler_() calls.
+   */
+  private void replaceGoogRequireDynamicCallsInPromiseAll(Node arrayLiteral) {
+    for (Node element = arrayLiteral.getFirstChild();
+        element != null;
+        element = element.getNext()) {
+      if (this.googRequireDynamicCalls.contains(element)) {
+        replaceGoogRequireDynamicWithImportHandler(element);
+      }
+    }
+    compiler.reportChangeToEnclosingScope(arrayLiteral);
+  }
+
+  /**
+   * Creates a reference to the exports of the module loaded by a goog.requireDynamic() call, e.g.
+   * `module$exports$a$b$c` for `goog.requireDynamic('a.b.c')`.
+   */
+  private Node createExportedNamespaceNameNode(Node googRequireDynamicCall) {
+    final String namespaceId = googRequireDynamicCall.getSecondChild().getString();
+    final String exportedNamespace =
+        checkNotNull(
+            rewriteState.getExportedNamespaceOrScript(namespaceId),
+            "Exported namespace for goog.requireDynamic() cannot be null");
+
+    // The reference gets its type from the global scope, which also knows the type of a namespace
+    // that is declared by goog.provide().
+    final Node exportedNamespaceNameNode =
+        this.astFactory
+            .createQNameUsingJSTypeInfo(this.globalTypedScope, exportedNamespace)
+            .srcrefTree(googRequireDynamicCall);
+    exportedNamespaceNameNode.setOriginalName(namespaceId);
+    return exportedNamespaceNameNode;
+  }
+
+  /** Rewrites `goog.requireDynamic('a.b.c')` to `goog.importHandler_('tJJovc')`. */
+  private void replaceGoogRequireDynamicWithImportHandler(Node googRequireDynamicCall) {
+    // Create a string literal containing the ID of the chunk containing the module we want
+    final Node namespaceIdNode = googRequireDynamicCall.getSecondChild();
+    final Node argNode =
+        this.astFactory
+            .createString(namespaceIdToXid(namespaceIdNode.getString()))
+            .srcref(namespaceIdNode);
+
+    // `goog.requireDynamic('a.b.c')` -> `goog.requireDynamic('chunkId')`
+    namespaceIdNode.replaceWith(argNode);
+
+    // `goog.requireDynamic` -> `goog.importHandler_`
+    googRequireDynamicCall.getFirstChild().setString(IMPORT_HANDLER_NAME);
   }
 
   private String namespaceIdToXid(String namespaceId) {

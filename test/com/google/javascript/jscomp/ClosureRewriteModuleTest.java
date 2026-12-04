@@ -21,8 +21,13 @@ import static com.google.javascript.jscomp.ClosurePrimitiveErrors.DUPLICATE_NAME
 import static com.google.javascript.jscomp.ClosurePrimitiveErrors.GOOG_MODULE_GET_OF_WEAK_MODULE;
 import static com.google.javascript.jscomp.ClosurePrimitiveErrors.INVALID_FORWARD_DECLARE_NAMESPACE;
 import static com.google.javascript.jscomp.ClosurePrimitiveErrors.INVALID_GET_NAMESPACE;
+import static com.google.javascript.jscomp.ClosureRewriteModule.ILLEGAL_DESTRUCTURING_OF_GOOG_REQUIRE_DYNAMIC_IN_PROMISE_ALL;
+import static com.google.javascript.jscomp.ClosureRewriteModule.ILLEGAL_GOOG_REQUIRE_DYNAMIC_CALL;
 import static com.google.javascript.jscomp.ClosureRewriteModule.ILLEGAL_MODULE_RENAMING_CONFLICT;
+import static com.google.javascript.jscomp.ClosureRewriteModule.ILLEGAL_PROMISE_ALL_OF_GOOG_REQUIRE_DYNAMIC;
+import static com.google.javascript.jscomp.ClosureRewriteModule.ILLEGAL_REFERENCE_TO_GOOG_REQUIRE_DYNAMIC_IN_PROMISE_ALL;
 import static com.google.javascript.jscomp.ClosureRewriteModule.ILLEGAL_STMT_OF_GOOG_REQUIRE_DYNAMIC_IN_AWAIT;
+import static com.google.javascript.jscomp.ClosureRewriteModule.ILLEGAL_THEN_OF_GOOG_REQUIRE_DYNAMIC;
 import static com.google.javascript.jscomp.ClosureRewriteModule.IMPORT_INLINING_SHADOWS_VAR;
 import static com.google.javascript.jscomp.ClosureRewriteModule.INVALID_EXPORT_COMPUTED_PROPERTY;
 import static com.google.javascript.jscomp.ClosureRewriteModule.LOAD_MODULE_FN_MISSING_RETURN;
@@ -31,6 +36,7 @@ import static com.google.javascript.rhino.testing.NodeSubject.assertNode;
 import static org.junit.Assert.assertThrows;
 
 import com.google.common.base.Predicates;
+import com.google.javascript.jscomp.testing.CodeSubTree;
 import com.google.javascript.jscomp.testing.TestExternsBuilder;
 import com.google.javascript.jscomp.type.ReverseAbstractInterpreter;
 import com.google.javascript.jscomp.type.SemanticReverseAbstractInterpreter;
@@ -1681,6 +1687,989 @@ public final class ClosureRewriteModuleTest extends CompilerTestCase {
             }
             """),
         ILLEGAL_STMT_OF_GOOG_REQUIRE_DYNAMIC_IN_AWAIT);
+  }
+
+  @Test
+  public void testGoogRequireDynamic_illegalAwait() {
+    // not in a declaration
+    testGoogRequireDynamicErrorWithoutRewrite(
+        """
+        async function test() {
+          console.log(await goog.requireDynamic('a.b.c'));
+        }
+        """,
+        error(ILLEGAL_STMT_OF_GOOG_REQUIRE_DYNAMIC_IN_AWAIT)
+            .withMessage(
+                "Illegal use of dynamic import: LHS of await goog.requireDynamic() must be a"
+                    + " destructing LHS or name, and it must be in a declaration statement."));
+    // not in a declaration statement
+    testGoogRequireDynamicErrorWithoutRewrite(
+        """
+        async function test() {
+          for (const {Foo} = await goog.requireDynamic('a.b.c');;) {}
+        }
+        """,
+        error(ILLEGAL_STMT_OF_GOOG_REQUIRE_DYNAMIC_IN_AWAIT));
+  }
+
+  @Test
+  public void testGoogRequireDynamic_illegalThen() {
+    // no callback
+    testGoogRequireDynamicErrorWithoutRewrite(
+        """
+        function test() {
+          goog.requireDynamic('a.b.c').then();
+        }
+        """,
+        error(ILLEGAL_THEN_OF_GOOG_REQUIRE_DYNAMIC)
+            .withMessage(
+                "Illegal use of dynamic import: .then() of goog.requireDynamic() must be called"
+                    + " with a function whose only parameter is a name or an object pattern."));
+    // not a function
+    testGoogRequireDynamicErrorWithoutRewrite(
+        """
+        /** @param {function(?)} callback */
+        function test(callback) {
+          goog.requireDynamic('a.b.c').then(callback);
+        }
+        """,
+        error(ILLEGAL_THEN_OF_GOOG_REQUIRE_DYNAMIC));
+    // no parameter
+    testGoogRequireDynamicErrorWithoutRewrite(
+        """
+        function test() {
+          goog.requireDynamic('a.b.c').then(() => {});
+        }
+        """,
+        error(ILLEGAL_THEN_OF_GOOG_REQUIRE_DYNAMIC));
+    // more than one parameter
+    testGoogRequireDynamicErrorWithoutRewrite(
+        """
+        function test() {
+          goog.requireDynamic('a.b.c').then(({Foo}, foo = new Foo()) => {});
+        }
+        """,
+        error(ILLEGAL_THEN_OF_GOOG_REQUIRE_DYNAMIC));
+    // not a name or an object pattern
+    testGoogRequireDynamicErrorWithoutRewrite(
+        """
+        function test() {
+          goog.requireDynamic('a.b.c').then(([Foo]) => {});
+        }
+        """,
+        error(ILLEGAL_THEN_OF_GOOG_REQUIRE_DYNAMIC));
+    testGoogRequireDynamicErrorWithoutRewrite(
+        """
+        function test() {
+          goog.requireDynamic('a.b.c').then((...modules) => {});
+        }
+        """,
+        error(ILLEGAL_THEN_OF_GOOG_REQUIRE_DYNAMIC));
+    // then is not called
+    testGoogRequireDynamicErrorWithoutRewrite(
+        """
+        function test() {
+          return [goog.requireDynamic('a.b.c').then, (foo) => {}];
+        }
+        """,
+        error(ILLEGAL_THEN_OF_GOOG_REQUIRE_DYNAMIC));
+    testGoogRequireDynamicErrorWithoutRewrite(
+        """
+        function test() {
+          console.log((foo) => {}, goog.requireDynamic('a.b.c').then);
+        }
+        """,
+        error(ILLEGAL_THEN_OF_GOOG_REQUIRE_DYNAMIC));
+  }
+
+  @Test
+  public void testGoogRequireDynamic_await_missingSources() {
+    allowMissingSources = true;
+    allowExternsChanges();
+    test(
+        srcs(
+            """
+            async function test() {
+              const {Foo} = await goog.requireDynamic('a.b.c');
+            }
+            """),
+        expected(
+            """
+            async function test() {
+            }
+            """));
+  }
+
+  @Test
+  public void testGoogRequireDynamic_illegalCall() {
+    testGoogRequireDynamicError(
+        """
+        function test() {
+          return goog.requireDynamic('a.b.c');
+        }
+        """,
+        error(ILLEGAL_GOOG_REQUIRE_DYNAMIC_CALL)
+            .withMessage(
+                "Illegal use of dynamic import: goog.requireDynamic() must be awaited, be"
+                    + " followed by .then(), or be an element of the array literal passed to"
+                    + " Promise.all()."));
+    // Followed by a method other than then()
+    testGoogRequireDynamicError(
+        """
+        function test() {
+          goog.requireDynamic('a.b.c').catch(() => {});
+        }
+        """,
+        error(ILLEGAL_GOOG_REQUIRE_DYNAMIC_CALL));
+    // An array literal that is not passed to Promise.all()
+    testGoogRequireDynamicError(
+        """
+        async function test() {
+          const [{Foo}] = await Promise.race([goog.requireDynamic('a.b.c')]);
+        }
+        """,
+        error(ILLEGAL_GOOG_REQUIRE_DYNAMIC_CALL));
+    // An argument of Promise.all() that is not an array literal
+    testGoogRequireDynamicError(
+        """
+        /** @param {?} promise */
+        function toIterable(promise) {
+          return [promise];
+        }
+        async function test() {
+          await Promise.all(toIterable(goog.requireDynamic('a.b.c')));
+        }
+        """,
+        error(ILLEGAL_GOOG_REQUIRE_DYNAMIC_CALL));
+    // An array literal that is not the only argument of Promise.all()
+    testGoogRequireDynamicError(
+        """
+        /** @suppress {checkTypes} */
+        async function test() {
+          await Promise.all([], [goog.requireDynamic('a.b.c')]);
+        }
+        """,
+        error(ILLEGAL_GOOG_REQUIRE_DYNAMIC_CALL));
+  }
+
+  @Test
+  public void testGoogRequireDynamic_promiseAll_await_destructuringPattern() {
+    testGoogRequireDynamic(
+        """
+        async function test() {
+          const [{Foo}, {Bar}] = await Promise.all([
+            goog.requireDynamic('a.b.c'),
+            goog.requireDynamic('d.e.f'),
+          ]);
+          console.log(Foo, Bar);
+        }
+        """,
+        """
+        async function test() {
+          await Promise.all([
+            goog.importHandler_('sG5M4c'),
+            goog.importHandler_('VVX04c'),
+          ]);
+          const {Foo} = module$exports$a$b$c;
+          const {Bar} = module$exports$d$e$f;
+          console.log(Foo, Bar);
+        }
+        """);
+  }
+
+  @Test
+  public void testGoogRequireDynamic_promiseAll_await_name() {
+    testGoogRequireDynamic(
+        """
+        async function test() {
+          let [foo, bar] = await Promise.all([
+            goog.requireDynamic('a.b.c'),
+            goog.requireDynamic('d.e.f'),
+          ]);
+          console.log(foo.Foo, bar.Bar);
+        }
+        """,
+        """
+        async function test() {
+          await Promise.all([
+            goog.importHandler_('sG5M4c'),
+            goog.importHandler_('VVX04c'),
+          ]);
+          let foo = module$exports$a$b$c;
+          let bar = module$exports$d$e$f;
+          console.log(foo.Foo, bar.Bar);
+        }
+        """);
+  }
+
+  @Test
+  public void testGoogRequireDynamic_promiseAll_await_laterLoadedModule() {
+    test(
+        srcs(
+            """
+            async function test() {
+              var [{Foo}] = await Promise.all([goog.requireDynamic('a.b.c')]);
+              console.log(Foo);
+            }
+            """,
+            """
+            goog.module('a.b.c');
+            exports.Foo=class{}
+            """),
+        expected(
+            """
+            async function test() {
+              await Promise.all([goog.importHandler_('sG5M4c')]);
+              var {Foo} = module$exports$a$b$c;
+              console.log(Foo);
+            }
+            """,
+            """
+            /** @const */ var module$exports$a$b$c = {};
+            /** @const */ module$exports$a$b$c.Foo = class {}
+            """));
+  }
+
+  @Test
+  public void testGoogRequireDynamic_promiseAll_await_inGoogModule() {
+    // The names bound to the loaded modules are local, so they are not renamed like the top-level
+    // names of the module, even if they shadow one of them.
+    testGoogRequireDynamic(
+        """
+        goog.module('g.h.i');
+        const one = 1;
+        const Bar = 2;
+        async function test() {
+          const [{Foo}, {Bar}] = await Promise.all([
+            goog.requireDynamic('a.b.c'),
+            goog.requireDynamic('d.e.f'),
+          ]);
+          console.log(one, Foo, Bar);
+        }
+        """,
+        """
+        /** @const */ var module$exports$g$h$i = {};
+        const module$contents$g$h$i_one = 1;
+        const module$contents$g$h$i_Bar = 2;
+        async function module$contents$g$h$i_test() {
+          await Promise.all([
+            goog.importHandler_('sG5M4c'),
+            goog.importHandler_('VVX04c'),
+          ]);
+          const {Foo} = module$exports$a$b$c;
+          const {Bar} = module$exports$d$e$f;
+          console.log(module$contents$g$h$i_one, Foo, Bar);
+        }
+        """);
+  }
+
+  @Test
+  public void testGoogRequireDynamic_promiseAll_await_typeAndSourceInfoOfExports() {
+    testGoogRequireDynamic(
+        """
+        async function test() {
+          const [{Foo}] = await Promise.all([goog.requireDynamic('a.b.c')]);
+          console.log(Foo);
+        }
+        """,
+        """
+        async function test() {
+          await Promise.all([goog.importHandler_('sG5M4c')]);
+          const {Foo} = module$exports$a$b$c;
+          console.log(Foo);
+        }
+        """);
+
+    Node script = getLastCompiler().getJsRoot().getLastChild();
+    Node importHandlerCall =
+        CodeSubTree.findFirstNode(
+            script,
+            node ->
+                node.isCall() && node.getFirstChild().matchesQualifiedName("goog.importHandler_"));
+    // `module$exports$a$b$c` in `const {Foo} = module$exports$a$b$c;`
+    Node moduleExports =
+        CodeSubTree.findFirstNode(script, node -> node.matchesName("module$exports$a$b$c"));
+
+    assertNode(moduleExports).hasOriginalName("a.b.c");
+    assertNode(moduleExports).hasJSTypeThat().toStringIsEqualTo("{Foo: (typeof a.b.c.Foo)}");
+    // The source info of the reference must match the source info of the call that loads the
+    // module, which was `goog.requireDynamic('a.b.c')`.
+    assertNode(moduleExports).hasEqualSourceInfoTo(importHandlerCall);
+  }
+
+  @Test
+  public void testGoogRequireDynamic_promiseAll_await_withOtherPromises() {
+    // Only the goog.requireDynamic() calls and what destructures the modules they load are
+    // rewritten.
+    testGoogRequireDynamic(
+        """
+        async function test() {
+          const [{Foo}, one, {Bar}] = await Promise.all([
+            goog.requireDynamic('a.b.c'),
+            Promise.resolve(1),
+            goog.requireDynamic('d.e.f'),
+          ]);
+          console.log(Foo, one, Bar);
+        }
+        """,
+        """
+        async function test() {
+          const [, one] = await Promise.all([
+            goog.importHandler_('sG5M4c'),
+            Promise.resolve(1),
+            goog.importHandler_('VVX04c'),
+          ]);
+          const {Foo} = module$exports$a$b$c;
+          const {Bar} = module$exports$d$e$f;
+          console.log(Foo, one, Bar);
+        }
+        """);
+    testGoogRequireDynamic(
+        """
+        async function test() {
+          const [{Foo}, one = 1] = await Promise.all([
+            goog.requireDynamic('a.b.c'),
+            Promise.resolve(),
+          ]);
+          console.log(Foo, one);
+        }
+        """,
+        """
+        async function test() {
+          const [, one = 1] = await Promise.all([
+            goog.importHandler_('sG5M4c'),
+            Promise.resolve(),
+          ]);
+          const {Foo} = module$exports$a$b$c;
+          console.log(Foo, one);
+        }
+        """);
+  }
+
+  @Test
+  public void testGoogRequireDynamic_promiseAll_await_withSpread() {
+    // The modules loaded before the spread are at a known index of the array.
+    testGoogRequireDynamic(
+        """
+        /** @param {!Array<!Promise<number>>} promises */
+        async function test(promises) {
+          const [{Foo}, ...numbers] = await Promise.all([
+            goog.requireDynamic('a.b.c'),
+            ...promises,
+          ]);
+          console.log(Foo, numbers);
+        }
+        """,
+        """
+        /** @param {!Array<!Promise<number>>} promises */
+        async function test(promises) {
+          const [, ...numbers] = await Promise.all([
+            goog.importHandler_('sG5M4c'),
+            ...promises,
+          ]);
+          const {Foo} = module$exports$a$b$c;
+          console.log(Foo, numbers);
+        }
+        """);
+    // The modules loaded after the spread are at an unknown index of the array, which is fine as
+    // long as the array is not destructured.
+    testGoogRequireDynamic(
+        """
+        /** @param {!Array<!Promise<number>>} promises */
+        async function test(promises) {
+          await Promise.all([...promises, goog.requireDynamic('a.b.c')]);
+        }
+        """,
+        """
+        /** @param {!Array<!Promise<number>>} promises */
+        async function test(promises) {
+          await Promise.all([...promises, goog.importHandler_('sG5M4c')]);
+        }
+        """);
+    // It is also fine as long as the array pattern ends before the modules, so that it does not
+    // destructure them.
+    testGoogRequireDynamic(
+        """
+        /** @param {!Array<!Promise<number>>} promises */
+        async function test(promises) {
+          const [one] = await Promise.all([
+            Promise.resolve(1),
+            ...promises,
+            goog.requireDynamic('a.b.c'),
+          ]);
+          console.log(one);
+        }
+        """,
+        """
+        /** @param {!Array<!Promise<number>>} promises */
+        async function test(promises) {
+          const [one] = await Promise.all([
+            Promise.resolve(1),
+            ...promises,
+            goog.importHandler_('sG5M4c'),
+          ]);
+          console.log(one);
+        }
+        """);
+    // The module is never the first element of the array, even if the spread is empty.
+    testGoogRequireDynamic(
+        """
+        /** @param {!Array<!Promise<number>>} promises */
+        async function test(promises) {
+          const [number] = await Promise.all([
+            ...promises,
+            Promise.resolve(1),
+            goog.requireDynamic('a.b.c'),
+          ]);
+          console.log(number);
+        }
+        """,
+        """
+        /** @param {!Array<!Promise<number>>} promises */
+        async function test(promises) {
+          const [number] = await Promise.all([
+            ...promises,
+            Promise.resolve(1),
+            goog.importHandler_('sG5M4c'),
+          ]);
+          console.log(number);
+        }
+        """);
+  }
+
+  @Test
+  public void testGoogRequireDynamic_promiseAll_await_unusedModules() {
+    testGoogRequireDynamic(
+        """
+        async function test() {
+          const [, {Bar}] = await Promise.all([
+            goog.requireDynamic('a.b.c'),
+            goog.requireDynamic('d.e.f'),
+          ]);
+          console.log(Bar);
+        }
+        """,
+        """
+        async function test() {
+          await Promise.all([
+            goog.importHandler_('sG5M4c'),
+            goog.importHandler_('VVX04c'),
+          ]);
+          const {Bar} = module$exports$d$e$f;
+          console.log(Bar);
+        }
+        """);
+    testGoogRequireDynamic(
+        """
+        async function test() {
+          const [{Foo}] = await Promise.all([
+            goog.requireDynamic('a.b.c'),
+            goog.requireDynamic('d.e.f'),
+          ]);
+          console.log(Foo);
+        }
+        """,
+        """
+        async function test() {
+          await Promise.all([
+            goog.importHandler_('sG5M4c'),
+            goog.importHandler_('VVX04c'),
+          ]);
+          const {Foo} = module$exports$a$b$c;
+          console.log(Foo);
+        }
+        """);
+    // No loaded module is bound to a name, so the declaration stays as it is, including the holes
+    // of its array pattern.
+    testGoogRequireDynamic(
+        """
+        async function test() {
+          const [, one, ,] = await Promise.all([
+            goog.requireDynamic('a.b.c'),
+            Promise.resolve(1),
+            Promise.resolve(2),
+          ]);
+          console.log(one);
+        }
+        """,
+        """
+        async function test() {
+          const [, one, ,] = await Promise.all([
+            goog.importHandler_('sG5M4c'),
+            Promise.resolve(1),
+            Promise.resolve(2),
+          ]);
+          console.log(one);
+        }
+        """);
+    testGoogRequireDynamic(
+        """
+        async function test() {
+          const [] = await Promise.all([goog.requireDynamic('a.b.c')]);
+        }
+        """,
+        """
+        async function test() {
+          const [] = await Promise.all([goog.importHandler_('sG5M4c')]);
+        }
+        """);
+  }
+
+  @Test
+  public void testGoogRequireDynamic_promiseAll_statement() {
+    testGoogRequireDynamic(
+        """
+        async function test() {
+          await Promise.all([goog.requireDynamic('a.b.c'), goog.requireDynamic('d.e.f')]);
+        }
+        """,
+        """
+        async function test() {
+          await Promise.all([goog.importHandler_('sG5M4c'), goog.importHandler_('VVX04c')]);
+        }
+        """);
+    testGoogRequireDynamic(
+        """
+        function test() {
+          Promise.all([goog.requireDynamic('a.b.c'), goog.requireDynamic('d.e.f')]);
+        }
+        """,
+        """
+        function test() {
+          Promise.all([goog.importHandler_('sG5M4c'), goog.importHandler_('VVX04c')]);
+        }
+        """);
+  }
+
+  @Test
+  public void testGoogRequireDynamic_promiseAll_await_missingSources() {
+    allowMissingSources = true;
+    allowExternsChanges();
+    test(
+        srcs(
+            """
+            goog.module('a.b.c');
+            exports.Foo=class{}
+            """,
+            """
+            async function test() {
+              const [{Foo}, {Missing}] = await Promise.all([
+                goog.requireDynamic('a.b.c'),
+                goog.requireDynamic('missing'),
+              ]);
+            }
+            """),
+        expected(
+            """
+            /** @const */ var module$exports$a$b$c = {};
+            /** @const */ module$exports$a$b$c.Foo = class {}
+            """,
+            """
+            async function test() {
+            }
+            """));
+  }
+
+  @Test
+  public void testGoogRequireDynamic_promiseAll_illegalAwait() {
+    // not destructured
+    testGoogRequireDynamicError(
+        """
+        async function test() {
+          const modules = await Promise.all([goog.requireDynamic('a.b.c')]);
+        }
+        """,
+        error(ILLEGAL_PROMISE_ALL_OF_GOOG_REQUIRE_DYNAMIC)
+            .withMessage(
+                "Illegal use of dynamic import: Promise.all() of goog.requireDynamic() is only"
+                    + " allowed as `const [...] = await Promise.all([...]);`, `await"
+                    + " Promise.all([...]);`, `Promise.all([...]);` or"
+                    + " `Promise.all([...]).then(([...]) => ...);`."));
+    // not destructured with an array pattern
+    testGoogRequireDynamicError(
+        """
+        async function test() {
+          const {length} = await Promise.all([goog.requireDynamic('a.b.c')]);
+        }
+        """,
+        error(ILLEGAL_PROMISE_ALL_OF_GOOG_REQUIRE_DYNAMIC));
+    // not in a declaration
+    testGoogRequireDynamicError(
+        """
+        async function test() {
+          return await Promise.all([goog.requireDynamic('a.b.c')]);
+        }
+        """,
+        error(ILLEGAL_PROMISE_ALL_OF_GOOG_REQUIRE_DYNAMIC));
+    // assigned, not declared
+    testGoogRequireDynamicError(
+        """
+        async function test() {
+          let Foo;
+          [{Foo}] = await Promise.all([goog.requireDynamic('a.b.c')]);
+        }
+        """,
+        error(ILLEGAL_PROMISE_ALL_OF_GOOG_REQUIRE_DYNAMIC));
+    // not awaited
+    testGoogRequireDynamicError(
+        """
+        function test() {
+          return Promise.all([goog.requireDynamic('a.b.c')]);
+        }
+        """,
+        error(ILLEGAL_PROMISE_ALL_OF_GOOG_REQUIRE_DYNAMIC));
+    // not in a declaration statement
+    testGoogRequireDynamicError(
+        """
+        async function test() {
+          for (const [{Foo}] = await Promise.all([goog.requireDynamic('a.b.c')]);;) {}
+        }
+        """,
+        error(ILLEGAL_PROMISE_ALL_OF_GOOG_REQUIRE_DYNAMIC));
+    // not the only declaration of the statement
+    testGoogRequireDynamicError(
+        """
+        async function test() {
+          const [{Foo}] = await Promise.all([goog.requireDynamic('a.b.c')]), foo = new Foo();
+        }
+        """,
+        error(ILLEGAL_PROMISE_ALL_OF_GOOG_REQUIRE_DYNAMIC));
+  }
+
+  @Test
+  public void testGoogRequireDynamic_promiseAll_illegalDestructuring() {
+    // default value
+    testGoogRequireDynamicError(
+        """
+        async function test() {
+          const [{Foo} = {}] = await Promise.all([goog.requireDynamic('a.b.c')]);
+        }
+        """,
+        error(ILLEGAL_DESTRUCTURING_OF_GOOG_REQUIRE_DYNAMIC_IN_PROMISE_ALL)
+            .withMessage(
+                "Illegal use of dynamic import: a module loaded by goog.requireDynamic() in"
+                    + " Promise.all() must be destructured to a name or an object pattern, and"
+                    + " must not come after a spread element."));
+    // rest
+    testGoogRequireDynamicError(
+        """
+        async function test() {
+          const [...modules] = await Promise.all([goog.requireDynamic('a.b.c')]);
+        }
+        """,
+        error(ILLEGAL_DESTRUCTURING_OF_GOOG_REQUIRE_DYNAMIC_IN_PROMISE_ALL));
+    testGoogRequireDynamicError(
+        """
+        function test() {
+          Promise.all([Promise.resolve(1), Promise.resolve(2), goog.requireDynamic('a.b.c')])
+              .then(([one, ...others]) => {});
+        }
+        """,
+        error(ILLEGAL_DESTRUCTURING_OF_GOOG_REQUIRE_DYNAMIC_IN_PROMISE_ALL));
+    // array pattern
+    testGoogRequireDynamicError(
+        """
+        async function test() {
+          const [[Foo]] = await Promise.all([goog.requireDynamic('a.b.c')]);
+        }
+        """,
+        error(ILLEGAL_DESTRUCTURING_OF_GOOG_REQUIRE_DYNAMIC_IN_PROMISE_ALL));
+    // The module loaded after the spread is at an unknown index of the array.
+    testGoogRequireDynamicError(
+        """
+        /** @param {!Array<!Promise<number>>} promises */
+        async function test(promises) {
+          const [number, {Foo}] = await Promise.all([...promises, goog.requireDynamic('a.b.c')]);
+        }
+        """,
+        error(ILLEGAL_DESTRUCTURING_OF_GOOG_REQUIRE_DYNAMIC_IN_PROMISE_ALL));
+    // The array pattern may destructure the module loaded after the spread, which may be empty.
+    testGoogRequireDynamicError(
+        """
+        /** @param {!Array<!Promise<number>>} promises */
+        async function test(promises) {
+          const [number] = await Promise.all([...promises, goog.requireDynamic('a.b.c')]);
+        }
+        """,
+        error(ILLEGAL_DESTRUCTURING_OF_GOOG_REQUIRE_DYNAMIC_IN_PROMISE_ALL));
+  }
+
+  @Test
+  public void testGoogRequireDynamic_promiseAll_illegalReference() {
+    // `Foo` would be used before the declaration that binds it to the loaded module.
+    testGoogRequireDynamicError(
+        """
+        async function test() {
+          const [{Foo}, foo = new Foo()] =
+              await Promise.all([goog.requireDynamic('a.b.c'), Promise.resolve()]);
+        }
+        """,
+        error(ILLEGAL_REFERENCE_TO_GOOG_REQUIRE_DYNAMIC_IN_PROMISE_ALL)
+            .withMessage(
+                "Illegal use of dynamic import: \"Foo\" is destructured from a module loaded by"
+                    + " goog.requireDynamic() in Promise.all(), so it must not be used in the"
+                    + " rest of the array pattern."));
+    testGoogRequireDynamicError(
+        """
+        function test() {
+          Promise.all([goog.requireDynamic('a.b.c'), Promise.resolve()])
+              .then(([{Foo}, foo = new Foo()]) => {});
+        }
+        """,
+        error(ILLEGAL_REFERENCE_TO_GOOG_REQUIRE_DYNAMIC_IN_PROMISE_ALL));
+  }
+
+  @Test
+  public void testGoogRequireDynamic_promiseAll_then_destructuringPattern() {
+    testGoogRequireDynamic(
+        """
+        function test() {
+          Promise.all([goog.requireDynamic('a.b.c'), goog.requireDynamic('d.e.f')])
+              .then(([{Foo}, {Bar}]) => {console.log(Foo, Bar);});
+        }
+        """,
+        """
+        function test() {
+          Promise.all([goog.importHandler_('sG5M4c'), goog.importHandler_('VVX04c')])
+              .then(() => {
+                const {Foo} = module$exports$a$b$c;
+                const {Bar} = module$exports$d$e$f;
+                console.log(Foo, Bar);
+              });
+        }
+        """);
+  }
+
+  @Test
+  public void testGoogRequireDynamic_promiseAll_then_destructuringPattern_withExpressionBody() {
+    testGoogRequireDynamic(
+        """
+        function test() {
+          Promise.all([goog.requireDynamic('a.b.c'), goog.requireDynamic('d.e.f')])
+              .then(([{Foo}, {Bar}]) => console.log(Foo, Bar));
+        }
+        """,
+        """
+        function test() {
+          Promise.all([goog.importHandler_('sG5M4c'), goog.importHandler_('VVX04c')])
+              .then(() => {
+                const {Foo} = module$exports$a$b$c;
+                const {Bar} = module$exports$d$e$f;
+                return console.log(Foo, Bar);
+              });
+        }
+        """);
+  }
+
+  @Test
+  public void testGoogRequireDynamic_promiseAll_then_name() {
+    testGoogRequireDynamic(
+        """
+        function test() {
+          Promise.all([goog.requireDynamic('a.b.c'), goog.requireDynamic('d.e.f')])
+              .then(function([foo, bar]) {console.log(foo.Foo, bar.Bar);});
+        }
+        """,
+        """
+        function test() {
+          Promise.all([goog.importHandler_('sG5M4c'), goog.importHandler_('VVX04c')])
+              .then(function() {
+                const foo = module$exports$a$b$c;
+                const bar = module$exports$d$e$f;
+                console.log(foo.Foo, bar.Bar);
+              });
+        }
+        """);
+  }
+
+  @Test
+  public void testGoogRequireDynamic_promiseAll_then_awaited() {
+    testGoogRequireDynamic(
+        """
+        async function test() {
+          const Foo = await Promise.all([goog.requireDynamic('a.b.c')]).then(([{Foo}]) => Foo);
+          console.log(Foo);
+        }
+        """,
+        """
+        async function test() {
+          const Foo = await Promise.all([goog.importHandler_('sG5M4c')]).then(() => {
+            const {Foo} = module$exports$a$b$c;
+            return Foo;
+          });
+          console.log(Foo);
+        }
+        """);
+  }
+
+  @Test
+  public void testGoogRequireDynamic_promiseAll_then_withOtherPromises() {
+    // Only the goog.requireDynamic() calls and what destructures the modules they load are
+    // rewritten.
+    testGoogRequireDynamic(
+        """
+        function test() {
+          Promise.all([
+            goog.requireDynamic('a.b.c').then(({Foo}) => Foo),
+            goog.requireDynamic('d.e.f'),
+            Promise.resolve(1),
+          ]).then(([Foo, {Bar}, one]) => {console.log(Foo, Bar, one);});
+        }
+        """,
+        """
+        function test() {
+          Promise.all([
+            goog.importHandler_('sG5M4c').then(() => {
+              const {Foo} = module$exports$a$b$c;
+              return Foo;
+            }),
+            goog.importHandler_('VVX04c'),
+            Promise.resolve(1),
+          ]).then(([Foo, , one]) => {
+            const {Bar} = module$exports$d$e$f;
+            console.log(Foo, Bar, one);
+          });
+        }
+        """);
+  }
+
+  @Test
+  public void testGoogRequireDynamic_promiseAll_then_unusedModules() {
+    testGoogRequireDynamic(
+        """
+        function test() {
+          Promise.all([goog.requireDynamic('a.b.c'), goog.requireDynamic('d.e.f')])
+              .then(() => {console.log('loaded');});
+        }
+        """,
+        """
+        function test() {
+          Promise.all([goog.importHandler_('sG5M4c'), goog.importHandler_('VVX04c')])
+              .then(() => {console.log('loaded');});
+        }
+        """);
+    testGoogRequireDynamic(
+        """
+        function test() {
+          Promise.all([goog.requireDynamic('a.b.c'), goog.requireDynamic('d.e.f')])
+              .then(([, {Bar}]) => {console.log(Bar);});
+        }
+        """,
+        """
+        function test() {
+          Promise.all([goog.importHandler_('sG5M4c'), goog.importHandler_('VVX04c')])
+              .then(() => {
+                const {Bar} = module$exports$d$e$f;
+                console.log(Bar);
+              });
+        }
+        """);
+    // No loaded module is bound to a name, so the callback function stays as it is, including the
+    // holes of the array pattern.
+    testGoogRequireDynamic(
+        """
+        function test() {
+          Promise.all([goog.requireDynamic('a.b.c'), Promise.resolve(1), Promise.resolve(2)])
+              .then(([, one, ,]) => console.log(one));
+        }
+        """,
+        """
+        function test() {
+          Promise.all([goog.importHandler_('sG5M4c'), Promise.resolve(1), Promise.resolve(2)])
+              .then(([, one, ,]) => console.log(one));
+        }
+        """);
+  }
+
+  @Test
+  public void testGoogRequireDynamic_promiseAll_then_missingSources() {
+    allowMissingSources = true;
+    test(
+        srcs(
+            """
+            goog.module('a.b.c');
+            exports.Foo=class{}
+            """,
+            """
+            function test() {
+              Promise.all([goog.requireDynamic('a.b.c'), goog.requireDynamic('missing')])
+                  .then(([{Foo}, {Missing}]) => {console.log(Foo, Missing);});
+            }
+            """),
+        expected(
+            """
+            /** @const */ var module$exports$a$b$c = {};
+            /** @const */ module$exports$a$b$c.Foo = class {}
+            """,
+            """
+            function test() {
+              Promise.all([goog.importHandler_('sG5M4c'), null])
+                  .then(([, {Missing}]) => {
+                    const {Foo} = module$exports$a$b$c;
+                    console.log(Foo, Missing);
+                  });
+            }
+            """));
+  }
+
+  @Test
+  public void testGoogRequireDynamic_promiseAll_illegalThen() {
+    // no callback
+    testGoogRequireDynamicError(
+        """
+        function test() {
+          Promise.all([goog.requireDynamic('a.b.c')]).then();
+        }
+        """,
+        error(ILLEGAL_PROMISE_ALL_OF_GOOG_REQUIRE_DYNAMIC));
+    // not a function
+    testGoogRequireDynamicError(
+        """
+        /** @param {function(?)} callback */
+        function test(callback) {
+          Promise.all([goog.requireDynamic('a.b.c')]).then(callback);
+        }
+        """,
+        error(ILLEGAL_PROMISE_ALL_OF_GOOG_REQUIRE_DYNAMIC));
+    // not destructured with an array pattern
+    testGoogRequireDynamicError(
+        """
+        function test() {
+          Promise.all([goog.requireDynamic('a.b.c')]).then((modules) => {});
+        }
+        """,
+        error(ILLEGAL_PROMISE_ALL_OF_GOOG_REQUIRE_DYNAMIC));
+    // more than one parameter
+    testGoogRequireDynamicError(
+        """
+        function test() {
+          Promise.all([goog.requireDynamic('a.b.c')]).then(([{Foo}], foo = new Foo()) => {});
+        }
+        """,
+        error(ILLEGAL_PROMISE_ALL_OF_GOOG_REQUIRE_DYNAMIC));
+    // not followed by then()
+    testGoogRequireDynamicError(
+        """
+        function test() {
+          Promise.all([goog.requireDynamic('a.b.c')]).catch(() => {});
+        }
+        """,
+        error(ILLEGAL_PROMISE_ALL_OF_GOOG_REQUIRE_DYNAMIC));
+    // then is not called
+    testGoogRequireDynamicError(
+        """
+        function test() {
+          return [Promise.all([goog.requireDynamic('a.b.c')]).then, () => {}];
+        }
+        """,
+        error(ILLEGAL_PROMISE_ALL_OF_GOOG_REQUIRE_DYNAMIC));
+    testGoogRequireDynamicError(
+        """
+        function test() {
+          console.log(() => {}, Promise.all([goog.requireDynamic('a.b.c')]).then);
+        }
+        """,
+        error(ILLEGAL_PROMISE_ALL_OF_GOOG_REQUIRE_DYNAMIC));
   }
 
   @Test
@@ -4447,5 +5436,97 @@ public final class ClosureRewriteModuleTest extends CompilerTestCase {
               const {Foo} = a.b.c;
             }
             """));
+  }
+
+  @Test
+  public void testUntypedGoogRequireDynamicInPromiseAll_legacyNamespace_normalized() {
+    enableNormalize();
+    runTypeCheck = false;
+    disableTypeInfoValidation();
+    test(
+        srcs(
+            """
+            goog.module('a.b.c');
+            goog.module.declareLegacyNamespace();
+            exports = class {};
+            """,
+            """
+            async function f() {
+              const [{Foo}] = await Promise.all([goog.requireDynamic('a.b.c')]);
+            }
+            """),
+        expected(
+            """
+            goog.provide('a.b.c');
+            /** @const */
+            a.b.c = class {};
+            """,
+            """
+            async function f() {
+              await Promise.all([goog.importHandler_('sG5M4c')]);
+              const {Foo} = a.b.c;
+            }
+            """));
+  }
+
+  /**
+   * Tests the rewriting of a script that calls goog.requireDynamic() for the module 'a.b.c', which
+   * exports `Foo`, and for the module 'd.e.f', which exports `Bar`.
+   */
+  private void testGoogRequireDynamic(String js, String expected) {
+    test(
+        srcs(
+            """
+            goog.module('a.b.c');
+            exports.Foo=class{}
+            """,
+            """
+            goog.module('d.e.f');
+            exports.Bar=class{}
+            """,
+            js),
+        expected(
+            """
+            /** @const */ var module$exports$a$b$c = {};
+            /** @const */ module$exports$a$b$c.Foo = class {}
+            """,
+            """
+            /** @const */ var module$exports$d$e$f = {};
+            /** @const */ module$exports$d$e$f.Bar = class {}
+            """,
+            expected));
+  }
+
+  /**
+   * Tests that the error is reported for a script that calls goog.requireDynamic() for the module
+   * 'a.b.c', which exports `Foo`.
+   */
+  private void testGoogRequireDynamicError(String js, Diagnostic error) {
+    testError(
+        srcs(
+            """
+            goog.module('a.b.c');
+            exports.Foo=class{}
+            """,
+            js),
+        error);
+  }
+
+  /**
+   * Tests that the error is reported for a script that calls goog.requireDynamic() for the module
+   * 'a.b.c', which exports `Foo`, and that the script is left as it is.
+   */
+  private void testGoogRequireDynamicErrorWithoutRewrite(String js, Diagnostic error) {
+    test(
+        srcs(
+            """
+            goog.module('a.b.c');
+            exports.Foo=class{}
+            """,
+            js),
+        error,
+        postcondition(compiler ->
+            assertNode(compiler.getJsRoot().getLastChild())
+                .isEqualTo(parseExpectedJs(js).getOnlyChild())));
   }
 }
