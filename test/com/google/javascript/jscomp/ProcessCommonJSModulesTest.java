@@ -114,6 +114,83 @@ public final class ProcessCommonJSModulesTest extends CompilerTestCase {
   }
 
   @Test
+  public void testExportsDeclaredAsVarAndUsedWithComputedProperty() {
+    // Previously crashed with a NullPointerException in NodeUtil.getRValueOfLValue.
+    testModules(
+        "test.js",
+        """
+        var exports = {};
+        function itFails(name) {
+          exports[name] = 'anything';
+        }
+        module.exports = exports;
+        """,
+        """
+        /** @const */ var module$test = {};
+        /** @const */ module$test.default = {};
+        function itFails$$module$test(name) {
+          module$test.default[name] = 'anything';
+        }
+        """);
+  }
+
+  @Test
+  public void testExportsDeclaredAsVarAndPropertyAssignedFromLocalVar() {
+    testModules(
+        "test.js",
+        """
+        var exports = {};
+        var x = 1;
+        exports.foo = x;
+        module.exports = exports;
+        """,
+        """
+        /** @const */ var module$test = {};
+        /** @const */ module$test.default = {};
+        var x$$module$test = 1;
+        module$test.default.foo = x$$module$test;
+        """);
+  }
+
+  @Test
+  public void testExportsDeclaredAsVarAndLocalVarStillUsedAfterPropertyAssignment() {
+    testModules(
+        "test.js",
+        """
+        var exports = {};
+        var x = 1;
+        exports.foo = x;
+        console.log(x);
+        module.exports = exports;
+        """,
+        """
+        /** @const */ var module$test = {};
+        /** @const */ module$test.default = {};
+        var x$$module$test = 1;
+        module$test.default.foo = x$$module$test;
+        console.log(x$$module$test);
+        """);
+  }
+
+  @Test
+  public void testExportsDeclaredAsVarAndPropertyAssignedFromHoistedFunction() {
+    testModules(
+        "test.js",
+        """
+        var exports = {};
+        exports.foo = f;
+        function f() {}
+        module.exports = exports;
+        """,
+        """
+        /** @const */ var module$test = {};
+        /** @const */ module$test.default = {};
+        module$test.default.foo = f$$module$test;
+        function f$$module$test() {}
+        """);
+  }
+
+  @Test
   public void testExportsInExpression() {
     testModules(
         "test.js",

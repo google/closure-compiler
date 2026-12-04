@@ -267,11 +267,28 @@ public final class ProcessCommonJSModules extends NodeTraversal.AbstractPreOrder
       }
     } else if (export.isName() && EXPORTS.equals(export.getString())) {
       Var v = t.getScope().getVar(export.getString());
-      if (v == null || v.isGlobal()) {
+      if (isImplicitExportsVar(v)) {
         return true;
       }
     }
     return false;
+  }
+
+  /**
+   * Whether {@code v} is the implicit CommonJS {@code exports} object: not declared, declared in
+   * externs, or the UMD declaration {@code var exports = exports}. A local {@code var exports = {}}
+   * is an ordinary variable, not the module's exports object.
+   */
+  private static boolean isImplicitExportsVar(@Nullable Var v) {
+    if (v == null || v.isExtern()) {
+      return true;
+    }
+    Node nameNode = v.getNameNode();
+    return v.isGlobal()
+        && nameNode != null
+        && nameNode.hasChildren()
+        && nameNode.getFirstChild().isName()
+        && EXPORTS.equals(nameNode.getFirstChild().getString());
   }
 
   private boolean isCommonJsExport(NodeTraversal t, Node export) {
@@ -651,7 +668,7 @@ public final class ProcessCommonJSModules extends NodeTraversal.AbstractPreOrder
 
       if (n.isName() && EXPORTS.equals(n.getString())) {
         Var v = t.getScope().getVar(EXPORTS);
-        if (v == null || v.isGlobal()) {
+        if (isImplicitExportsVar(v)) {
           Node qNameRoot = getBaseQualifiedNameNode(n);
           if (qNameRoot != null
               && qNameRoot.matchesQualifiedName(EXPORTS)
