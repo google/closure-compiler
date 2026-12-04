@@ -5679,5 +5679,242 @@ JSCompiler_temp_const$jscomp$v0.bug = JSCompiler_inline_result$jscomp$v1;
         """,
         "use(`<li>${'a'}</li>`, `<li>${'b'}</li>`);");
   }
+
+  // TODO(b/589806200): Remove once InlineFunctions preserves IS_CONSTANT_NAME for immutable
+  // bindings inlined into loops.
+  private void assertInlineThrows(String input, String expected, String expectedError) {
+    RuntimeException e = assertThrows(RuntimeException.class, () -> test(input, expected));
+    assertThat(e).hasMessageThat().contains(expectedError);
+  }
+
+  @Test
+  public void testInlineFunctionWithConstInLoop() {
+    // TODO(b/589806200): Inlining `const` into a loop clears IS_CONSTANT_NAME and fails Normalize.
+    assertInlineThrows(
+        """
+        function lookup(m, k) {
+          const v = m.get(k);
+          if (v) return v;
+          return 0;
+        }
+        function sumFirst(m, keys) {
+          for (let i = 0; i < keys.length; i++) {
+            const r = lookup(m, keys[i]);
+            if (r) return r;
+          }
+          return 0;
+        }
+        use(sumFirst);
+        """,
+        """
+        function sumFirst(m$jscomp$1, keys) {
+          for (let i = 0; i < keys.length; i++) {
+            var JSCompiler_inline_result$jscomp$v0;
+            {
+              JSCompiler_inline_label_lookup_v1: {
+                const v$jscomp$inline_2 = m$jscomp$1.get(keys[i]);
+                if (v$jscomp$inline_2) {
+                  JSCompiler_inline_result$jscomp$v0 = v$jscomp$inline_2;
+                  break JSCompiler_inline_label_lookup_v1;
+                }
+                JSCompiler_inline_result$jscomp$v0 = 0;
+              }
+            }
+            const r = JSCompiler_inline_result$jscomp$v0;
+            if (r) return r;
+          }
+          return 0;
+        }
+        use(sumFirst);
+        """,
+        "Should be const but not marked as const.");
+  }
+
+  @Test
+  public void testInlineFunctionWithConstDestructuringInLoop() {
+    // TODO(b/589806200): Inlining destructuring `const` into a loop clears IS_CONSTANT_NAME.
+    assertInlineThrows(
+        """
+        function sumPair(pair) {
+          const {a, b} = pair;
+          return a + b;
+        }
+        function sumAll(pairs) {
+          let total = 0;
+          for (let i = 0; i < pairs.length; i++) {
+            const s = sumPair(pairs[i]);
+            total += s;
+          }
+          return total;
+        }
+        use(sumAll);
+        """,
+        """
+        function sumAll(pairs) {
+          let total = 0;
+          for (let i = 0; i < pairs.length; i++) {
+            var JSCompiler_inline_result$jscomp$v0;
+            {
+              const {a: a$jscomp$inline_1, b: b$jscomp$inline_2} = pairs[i];
+              JSCompiler_inline_result$jscomp$v0 = a$jscomp$inline_1 + b$jscomp$inline_2;
+            }
+            const s = JSCompiler_inline_result$jscomp$v0;
+            total += s;
+          }
+          return total;
+        }
+        use(sumAll);
+        """,
+        "Should be const but not marked as const.");
+  }
+
+  @Test
+  public void testInlineFunctionWithForOfConstInLoop() {
+    // TODO(b/589806200): Inlining `for (const ... of ...)` into a loop clears IS_CONSTANT_NAME.
+    assertInlineThrows(
+        """
+        function sumRow(row) {
+          let total = 0;
+          for (const v of row) {
+            total += v;
+          }
+          return total;
+        }
+        function sumMatrix(matrix) {
+          let acc = 0;
+          for (const row of matrix) {
+            acc += sumRow(row);
+          }
+          return acc;
+        }
+        use(sumMatrix);
+        """,
+        """
+        function sumMatrix(matrix) {
+          let acc = 0;
+          for (const row$jscomp$1 of matrix) {
+            var JSCompiler_temp_const$jscomp$v0 = acc;
+            var JSCompiler_inline_result$jscomp$v1;
+            {
+              let total$jscomp$inline_1 = 0;
+              for (const v$jscomp$inline_2 of row$jscomp$1) {
+                total$jscomp$inline_1 = total$jscomp$inline_1 + v$jscomp$inline_2;
+              }
+              JSCompiler_inline_result$jscomp$v1 = total$jscomp$inline_1;
+            }
+            acc = JSCompiler_temp_const$jscomp$v0 + JSCompiler_inline_result$jscomp$v1;
+          }
+          return acc;
+        }
+        use(sumMatrix);
+        """,
+        "Should be const but not marked as const.");
+  }
+
+  @Test
+  public void testInlineFunctionWithConstShadowingVarInLoop() {
+    // TODO(b/589806200): Inlining inner `const` shadowing `var` into a loop clears
+    // IS_CONSTANT_NAME.
+    assertInlineThrows(
+        """
+        function helper() {
+          /** @const */
+          var x = 1;
+          {
+            const x = 2;
+            use(x);
+          }
+          use(x);
+        }
+        function caller() {
+          for (let i = 0; i < 3; i++) {
+            helper();
+          }
+        }
+        use(caller);
+        """,
+        """
+        function caller() {
+          for (let i = 0; i < 3; i++) {
+            {
+              /** blank */
+              var x$jscomp$inline_0 = 1;
+              {
+                const x$jscomp$inline_1 = 2;
+                use(x$jscomp$inline_1);
+              }
+              use(x$jscomp$inline_0);
+            }
+          }
+        }
+        use(caller);
+        """,
+        "Should be const but not marked as const.");
+  }
+
+  @Test
+  public void testInlineFunctionWithFinalVarInLoop() {
+    // JSDocSerializer strips @final during multistage TypedAST serialization.
+    disableMultistageCompilation();
+    // TODO(b/589806200): Inlining `@final var` into a loop clears IS_CONSTANT_NAME while keeping
+    // `@final`, violating ValidityCheck's constant annotation check.
+    assertInlineThrows(
+        """
+        function helper() {
+          /** @final */
+          var C = 1;
+          use(C);
+        }
+        function caller() {
+          for (let i = 0; i < 10; i++) {
+            helper();
+          }
+        }
+        use(caller);
+        """,
+        """
+        function caller() {
+          for (let i = 0; i < 10; i++) {
+            {
+              /** @final */
+              var C$jscomp$inline_0 = 1;
+              use(C$jscomp$inline_0);
+            }
+          }
+        }
+        use(caller);
+        """,
+        "The name C$jscomp$inline_0 is not annotated as constant.");
+  }
+
+  @Test
+  public void testInlineFunctionWithConstJsDocVarInLoop() {
+    test(
+        """
+        function helper() {
+          /** @const */
+          var c = 1;
+          use(c);
+        }
+        function caller() {
+          for (let i = 0; i < 10; i++) {
+            helper();
+          }
+        }
+        use(caller);
+        """,
+        """
+        function caller() {
+          for (let i = 0; i < 10; i++) {
+            {
+              /** blank */
+              var c$jscomp$inline_0 = 1;
+              use(c$jscomp$inline_0);
+            }
+          }
+        }
+        use(caller);
+        """);
+  }
 }
 

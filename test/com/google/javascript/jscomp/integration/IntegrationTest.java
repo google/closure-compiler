@@ -2293,6 +2293,123 @@ public final class IntegrationTest extends IntegrationTestCase {
         """);
   }
 
+  // TODO(b/589806200): Remove once InlineFunctions preserves IS_CONSTANT_NAME on block-scoped
+  // `const` bindings inlined into loops.
+  private void assertInlineConstLoopThrows(CompilerOptions options, String input) {
+    RuntimeException thrown = assertThrows(RuntimeException.class, () -> compile(options, input));
+    assertThat(thrown).hasMessageThat().contains("Validity check failed for inlineFunctions");
+    assertThat(thrown)
+        .hasCauseThat()
+        .hasCauseThat()
+        .hasMessageThat()
+        .contains("Should be const but not marked as const.");
+  }
+
+  @Test
+  public void testInlineFunctionWithConstInLoop_advancedEs2020() {
+    CompilerOptions options = createCompilerOptions();
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT_2020);
+    externs =
+        ImmutableList.of(
+            SourceFile.fromCode(
+                "testExterns.js",
+                new TestExternsBuilder()
+                    .addArray()
+                    .addExtra("var window; /** @return {number} */ function readEntry(m, k) {}")
+                    .build()));
+
+    // TODO(b/589806200): InlineFunctions currently clears IS_CONSTANT_NAME on block-scoped `const`
+    // bindings inlined into loops, failing ValidityCheck under EVERY_PASS at language_out >= ES6.
+    assertInlineConstLoopThrows(
+        options,
+        """
+        function lookup(m, k) {
+          const v = readEntry(m, k);
+          if (v) return v;
+          return 0;
+        }
+        function sumFirst(m, keys) {
+          for (let i = 0; i < keys.length; i++) {
+            const r = lookup(m, keys[i]);
+            if (r) return r;
+          }
+          return 0;
+        }
+        window['sumFirst'] = sumFirst;
+        """);
+  }
+
+  @Test
+  public void testInlineFunctionWithConstInLoop_simpleEs2020() {
+    CompilerOptions options = createCompilerOptions();
+    CompilationLevel.SIMPLE_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT_2020);
+    externs =
+        ImmutableList.of(
+            SourceFile.fromCode(
+                "testExterns.js",
+                new TestExternsBuilder()
+                    .addArray()
+                    .addExtra("var window; /** @return {number} */ function readEntry(m, k) {}")
+                    .build()));
+
+    // TODO(b/589806200): InlineFunctions currently clears IS_CONSTANT_NAME on block-scoped `const`
+    // bindings inlined into loops, failing ValidityCheck under EVERY_PASS at language_out >= ES6.
+    assertInlineConstLoopThrows(
+        options,
+        """
+        function sumFirst(m, keys) {
+          function lookup(a, k) {
+            const v = readEntry(a, k);
+            if (v) return v;
+            return 0;
+          }
+          for (let i = 0; i < keys.length; i++) {
+            const r = lookup(m, keys[i]);
+            if (r) return r;
+          }
+          return 0;
+        }
+        window['sumFirst'] = sumFirst;
+        """);
+  }
+
+  @Test
+  public void testInlineFunctionWithConstDestructuringInLoop_advancedEs2020() {
+    CompilerOptions options = createCompilerOptions();
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT_2020);
+    externs =
+        ImmutableList.of(
+            SourceFile.fromCode(
+                "testExterns.js",
+                new TestExternsBuilder()
+                    .addArray()
+                    .addExtra("var window; function getPair(x) {}")
+                    .build()));
+
+    // TODO(b/589806200): InlineFunctions currently clears IS_CONSTANT_NAME on destructuring `const`
+    // bindings inlined into loops, failing ValidityCheck under EVERY_PASS at language_out >= ES6.
+    assertInlineConstLoopThrows(
+        options,
+        """
+        function readPair(x) {
+          const {a, b} = getPair(x);
+          if (a) return a + b;
+          return 0;
+        }
+        function run(xs) {
+          let total = 0;
+          for (let i = 0; i < xs.length; i++) {
+            total += readPair(xs[i]);
+          }
+          return total;
+        }
+        window['run'] = run;
+        """);
+  }
+
   @Test
   public void testRemoveUnusedVars1() {
     CompilerOptions options = createCompilerOptions();

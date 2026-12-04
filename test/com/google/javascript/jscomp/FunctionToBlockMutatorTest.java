@@ -18,9 +18,13 @@ package com.google.javascript.jscomp;
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.truth.Truth.assertThat;
 import static com.google.javascript.rhino.testing.NodeSubject.assertNode;
+import static org.junit.Assert.assertThrows;
 
 import com.google.common.collect.ImmutableList;
 import com.google.javascript.rhino.Node;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 import org.junit.Before;
 import org.junit.Test;
@@ -303,6 +307,201 @@ public final class FunctionToBlockMutatorTest {
     helperMutate(src, "{var B$jscomp$inline_1 = bar(); 1;}", "foo", null);
   }
 
+  // TODO(b/589806200): Remove once FunctionToBlockMutator / MakeDeclaredNamesUnique preserve
+  // IS_CONSTANT_NAME on immutable bindings and rewritten const function declarations.
+  private void assertHelperMutateThrows(
+      String input, String expected, String fnName, @Nullable String resultName, String error) {
+    RuntimeException e =
+        assertThrows(
+            RuntimeException.class, () -> helperMutate(input, expected, fnName, resultName));
+    assertThat(e).hasMessageThat().contains(error);
+  }
+
+  @Test
+  public void testMutateCallInLoopConst() {
+    isCallInLoop = true;
+    // TODO(b/589806200): Inlining `const` into a loop currently strips IS_CONSTANT_NAME.
+    assertHelperMutateThrows(
+        """
+        function foo(a) {
+          const v = bar(a);
+          return v;
+        }
+        for (let i = 0; i < 10; i++) {
+          foo(i);
+        }
+        """,
+        "{const v$jscomp$inline_1 = bar(i); v$jscomp$inline_1;}",
+        "foo",
+        null,
+        "Should be const but not marked as const.");
+  }
+
+  @Test
+  public void testMutateCallInLoopConstDestructuring() {
+    isCallInLoop = true;
+    // TODO(b/589806200): Inlining destructuring `const` into a loop currently strips
+    // IS_CONSTANT_NAME.
+    assertHelperMutateThrows(
+        """
+        function foo(obj) {
+          const {a, b} = obj;
+          return a + b;
+        }
+        for (let i = 0; i < 10; i++) {
+          foo(items[i]);
+        }
+        """,
+        """
+        {
+          const {a: a$jscomp$inline_1, b: b$jscomp$inline_2} = items[i];
+          a$jscomp$inline_1 + b$jscomp$inline_2;
+        }
+        """,
+        "foo",
+        null,
+        "Should be const but not marked as const.");
+  }
+
+  @Test
+  public void testMutateCallInLoopNamedFunctionExpression() {
+    isCallInLoop = true;
+    // TODO(b/589806200): Inlining a named function expression into a loop currently strips
+    // IS_CONSTANT_NAME from its self-binding.
+    assertHelperMutateThrows(
+        """
+        function foo() {
+          var f = function self() { return self; };
+          return f;
+        }
+        for (let i = 0; i < 10; i++) {
+          foo();
+        }
+        """,
+        """
+        {
+          var f$jscomp$inline_0 = function self$jscomp$inline_1() {
+            return self$jscomp$inline_1;
+          };
+          f$jscomp$inline_0;
+        }
+        """,
+        "foo",
+        null,
+        "Should be const but not marked as const.");
+  }
+
+  @Test
+  public void testMutateCallInLoopForOfConst() {
+    isCallInLoop = true;
+    // TODO(b/589806200): Inlining `for (const ... of ...)` into a loop currently strips
+    // IS_CONSTANT_NAME.
+    assertHelperMutateThrows(
+        """
+        function foo(arr) {
+          let sum = 0;
+          for (const x of arr) {
+            sum += x;
+          }
+          return sum;
+        }
+        for (let i = 0; i < 10; i++) {
+          foo(items[i]);
+        }
+        """,
+        """
+        {
+          let sum$jscomp$inline_1 = 0;
+          for (const x$jscomp$inline_2 of items[i]) {
+            sum$jscomp$inline_1 = sum$jscomp$inline_1 + x$jscomp$inline_2;
+          }
+          sum$jscomp$inline_1;
+        }
+        """,
+        "foo",
+        null,
+        "Should be const but not marked as const.");
+  }
+
+  @Test
+  public void testMutateConstFunctionDeclarationPreservesIsConstantName() {
+    isCallInLoop = false;
+    // TODO(b/589806200): rewriteFunctionDeclarations leaves IS_CONSTANT_NAME off the synthesized
+    // `var` name, causing inconsistent constness between declaration and reference.
+    assertHelperMutateThrows(
+        """
+        function foo() {
+          /** @const */
+          function g() {}
+          return g();
+        }
+        foo();
+        """,
+        """
+        {
+          var g$jscomp$inline_0 = function() {};
+          g$jscomp$inline_0();
+        }
+        """,
+        "foo",
+        null,
+        "The name g$jscomp$inline_0 is not consistently annotated as constant.");
+  }
+
+  @Test
+  public void testMutateCallInLoopFinalFunctionDeclaration() {
+    isCallInLoop = true;
+    // TODO(b/589806200): Inlining a `@final` function declaration into a loop currently strips
+    // IS_CONSTANT_NAME from both the declaration and its references.
+    helperMutate(
+        """
+        function foo() {
+          /** @final */
+          function g() {}
+          return g();
+        }
+        for (let i = 0; i < 10; i++) {
+          foo();
+        }
+        """,
+        """
+        {
+          var g$jscomp$inline_0 = function() {};
+          g$jscomp$inline_0();
+        }
+        """,
+        "foo",
+        null,
+        result -> assertConstantNameFlag(result, "g$jscomp$inline_0", false));
+  }
+
+  @Test
+  public void testMutateCallInLoopFinalVar() {
+    isCallInLoop = true;
+    // TODO(b/589806200): Inlining a `@final` var declaration into a loop currently strips
+    // IS_CONSTANT_NAME from both the declaration and its references.
+    helperMutate(
+        """
+        function foo() {
+          /** @final */
+          var C = function() {};
+          return C;
+        }
+        for (let i = 0; i < 10; i++) {
+          foo();
+        }
+        """,
+        """
+        {
+          var C$jscomp$inline_0 = function() {};
+          C$jscomp$inline_0;
+        }
+        """,
+        "foo",
+        null,
+        result -> assertConstantNameFlag(result, "C$jscomp$inline_0", false));
+  }
+
   @Test
   public void testMutateFunctionDefinition() {
     // Function declarations are rewritten as function expressions.
@@ -350,6 +549,15 @@ public final class FunctionToBlockMutatorTest {
 
   public void helperMutate(
       String code, String expectedResult, String fnName, @Nullable String resultName) {
+    helperMutate(code, expectedResult, fnName, resultName, result -> {});
+  }
+
+  private void helperMutate(
+      String code,
+      String expectedResult,
+      String fnName,
+      @Nullable String resultName,
+      Consumer<Node> resultValidator) {
     final Compiler compiler = new Compiler();
     compiler.initCompilerOptionsIfTesting();
     final FunctionToBlockMutator mutator =
@@ -384,6 +592,7 @@ public final class FunctionToBlockMutatorTest {
               mutator.mutate(fnName, fnNode, n, resultName, needsDefaultResult, isCallInLoop);
           validateSourceInfo(compiler, result);
           assertNode(result).usingSerializer(compiler::toSource).isEqualTo(expected);
+          resultValidator.accept(result);
 
           n.replaceWith(result);
           new ValidityCheck.VerifyConstants(compiler, false).process(externs, js);
@@ -395,6 +604,24 @@ public final class FunctionToBlockMutatorTest {
 
     TestCallback test = new TestCallback(fnName, tester);
     NodeTraversal.traverse(compiler, script, test);
+  }
+
+  private static void assertConstantNameFlag(Node root, String name, boolean expectedConst) {
+    List<Node> matches = new ArrayList<>();
+    collectNameNodes(root, name, matches);
+    assertThat(matches).isNotEmpty();
+    for (Node match : matches) {
+      assertThat(match.getBooleanProp(Node.IS_CONSTANT_NAME)).isEqualTo(expectedConst);
+    }
+  }
+
+  private static void collectNameNodes(Node n, String name, List<Node> out) {
+    if (n.isName() && name.equals(n.getString())) {
+      out.add(n);
+    }
+    for (Node c = n.getFirstChild(); c != null; c = c.getNext()) {
+      collectNameNodes(c, name, out);
+    }
   }
 
   @FunctionalInterface

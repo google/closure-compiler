@@ -21,6 +21,8 @@ import static org.junit.Assert.assertThrows;
 
 import com.google.javascript.jscomp.MakeDeclaredNamesUnique.InlineRenamer;
 import com.google.javascript.rhino.Node;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -42,7 +44,8 @@ public final class MakeDeclaredNamesUniqueTest extends CompilerTestCase {
   private boolean removeConst = false;
   // whether to throw an exception on any names newly made unique.
   private boolean assertOnChange;
-  private static final String LOCAL_NAME_PREFIX = "unique_";
+  private static final String DEFAULT_LOCAL_NAME_PREFIX = "unique_";
+  private String localNamePrefix = DEFAULT_LOCAL_NAME_PREFIX;
 
   @Override
   protected CompilerPass getProcessor(final Compiler compiler) {
@@ -58,7 +61,7 @@ public final class MakeDeclaredNamesUniqueTest extends CompilerTestCase {
                     new InlineRenamer(
                         compiler.getCodingConvention(),
                         compiler.getUniqueNameIdSupplier(),
-                        LOCAL_NAME_PREFIX,
+                        localNamePrefix,
                         removeConst,
                         true,
                         null));
@@ -84,6 +87,7 @@ public final class MakeDeclaredNamesUniqueTest extends CompilerTestCase {
     invert = false;
     useDefaultRenamer = false;
     assertOnChange = false;
+    localNamePrefix = DEFAULT_LOCAL_NAME_PREFIX;
   }
 
   private void testWithInversion(String original, String expected) {
@@ -676,6 +680,356 @@ public final class MakeDeclaredNamesUniqueTest extends CompilerTestCase {
     test(
         "/** @const */ var c = 3; var b = c;",
         "/** blank */ var c$jscomp$unique_0 = 3; var b$jscomp$unique_1 = c$jscomp$unique_0;");
+  }
+
+  @Test
+  public void testConstRemovingRenameClearsIsConstantNameOnVarAndLet() {
+    removeConst = true;
+    enableNormalize();
+    test(
+        """
+        var CONST = 3;
+        /** @const */ var c = CONST;
+        /** @const */ let d = c;
+        use(d);
+        """,
+        """
+        var CONST$jscomp$unique_0 = 3;
+        /** blank */ var c$jscomp$unique_1 = CONST$jscomp$unique_0;
+        /** blank */ let d$jscomp$unique_2 = c$jscomp$unique_1;
+        use(d$jscomp$unique_2);
+        """);
+    Node jsRoot = getLastCompiler().getJsRoot();
+    assertConstantNameFlag(jsRoot, "CONST$jscomp$unique_0", false);
+    assertConstantNameFlag(jsRoot, "c$jscomp$unique_1", false);
+    assertConstantNameFlag(jsRoot, "d$jscomp$unique_2", false);
+  }
+
+  // TODO(b/589806200): Remove once MakeDeclaredNamesUnique preserves IS_CONSTANT_NAME for
+  // immutable bindings.
+  private void assertConstRemovingRenameThrows(
+      String input, String expected, String expectedError) {
+    RuntimeException e = assertThrows(RuntimeException.class, () -> test(input, expected));
+    assertThat(e).hasMessageThat().contains(expectedError);
+  }
+
+  @Test
+  public void testConstRemovingRenamePreservesConstDeclaration() {
+    removeConst = true;
+    enableNormalize();
+    // TODO(b/589806200): MakeDeclaredNamesUnique currently strips `@const` and IS_CONSTANT_NAME
+    // from `const` declarations.
+    assertConstRemovingRenameThrows(
+        """
+        const c = 3;
+        /** @const */ const d = c;
+        var b = d;
+        """,
+        """
+        const c$jscomp$unique_0 = 3;
+        /** blank */ const d$jscomp$unique_1 = c$jscomp$unique_0;
+        var b$jscomp$unique_2 = d$jscomp$unique_1;
+        """,
+        "Should be const but not marked as const.");
+  }
+
+  @Test
+  public void testConstRemovingRenamePreservesConstDestructuring() {
+    removeConst = true;
+    enableNormalize();
+    // TODO(b/589806200): MakeDeclaredNamesUnique currently strips IS_CONSTANT_NAME from
+    // destructuring `const` declarations.
+    assertConstRemovingRenameThrows(
+        """
+        const {a, b} = obj;
+        var x = a + b;
+        """,
+        """
+        const {a: a$jscomp$unique_0, b: b$jscomp$unique_1} = obj;
+        var x$jscomp$unique_2 = a$jscomp$unique_0 + b$jscomp$unique_1;
+        """,
+        "Should be const but not marked as const.");
+  }
+
+  @Test
+  public void testConstRemovingRenamePreservesNamedFunctionExpression() {
+    removeConst = true;
+    enableNormalize();
+    // TODO(b/589806200): MakeDeclaredNamesUnique currently strips IS_CONSTANT_NAME from named
+    // function expression self-bindings.
+    assertConstRemovingRenameThrows(
+        "/** @const */ var f = function self() { return self; };",
+        """
+        /** blank */
+        var f$jscomp$unique_0 = function self$jscomp$unique_1() {
+          return self$jscomp$unique_1;
+        };
+        """,
+        "Should be const but not marked as const.");
+  }
+
+  @Test
+  public void testConstRemovingRenamePreservesFinalAnnotation() {
+    removeConst = true;
+    enableNormalize();
+    // JSDocSerializer strips @final during multistage TypedAST serialization.
+    disableMultistageCompilation();
+    // TODO(b/589806200): MakeDeclaredNamesUnique currently strips IS_CONSTANT_NAME from `@final`
+    // declarations.
+    assertConstRemovingRenameThrows(
+        """
+        /** @final */ var a = 1;
+        /** @const @final */ var b = a;
+        use(b);
+        """,
+        """
+        /** @final */ var a$jscomp$unique_0 = 1;
+        /** @final */ var b$jscomp$unique_1 = a$jscomp$unique_0;
+        use(b$jscomp$unique_1);
+        """,
+        "The name a$jscomp$unique_0 is not annotated as constant.");
+  }
+
+  @Test
+  public void testConstRemovingRenamePreservesFinalRefBeforeDeclaration() {
+    removeConst = true;
+    enableNormalize();
+    // JSDocSerializer strips @final during multistage TypedAST serialization.
+    disableMultistageCompilation();
+    // TODO(b/589806200): MakeDeclaredNamesUnique currently strips IS_CONSTANT_NAME from `@final`
+    // references visited before the declaration.
+    assertConstRemovingRenameThrows(
+        """
+        var f = () => c;
+        /** @final */ var c = 3;
+        """,
+        """
+        var f$jscomp$unique_0 = () => { return c$jscomp$unique_1; };
+        /** @final */ var c$jscomp$unique_1 = 3;
+        """,
+        "The name c$jscomp$unique_1 is not annotated as constant.");
+  }
+
+  @Test
+  public void testConstRemovingRenamePreservesDefineAndDescAnnotations() {
+    removeConst = true;
+    enableNormalize();
+    // JSDocSerializer replaces @define type expressions with a placeholder during multistage
+    // TypedAST serialization.
+    disableMultistageCompilation();
+    // TODO(b/589806200): MakeDeclaredNamesUnique currently strips IS_CONSTANT_NAME from
+    // `@define`/`@desc` declarations.
+    assertConstRemovingRenameThrows(
+        """
+        /** @define {boolean} */ var FLAG = false;
+        /** @desc greeting */ var MSG_HI = goog.getMsg('hi');
+        /** @const @desc greeting2 */ var MSG_BYE = goog.getMsg('bye');
+        use(FLAG, MSG_HI, MSG_BYE);
+        """,
+        """
+        /** @define {boolean} */ var FLAG$jscomp$unique_0 = false;
+        /** @desc greeting */ var MSG_HI$jscomp$unique_1 = goog.getMsg('hi');
+        /** @desc greeting2 */ var MSG_BYE$jscomp$unique_2 = goog.getMsg('bye');
+        use(FLAG$jscomp$unique_0, MSG_HI$jscomp$unique_1, MSG_BYE$jscomp$unique_2);
+        """,
+        "The name FLAG$jscomp$unique_0 is not annotated as constant.");
+  }
+
+  @Test
+  public void testConstRemovingRenamePreservesConstantByConventionReplacement() {
+    removeConst = true;
+    localNamePrefix = "CONST_";
+    enableNormalize();
+    // TODO(b/589806200): MakeDeclaredNamesUnique currently strips IS_CONSTANT_NAME even when the
+    // replacement name itself is constant by CodingConvention.
+    assertConstRemovingRenameThrows(
+        """
+        /** @const */ var MY_VAL = 1;
+        use(MY_VAL);
+        """,
+        """
+        /** blank */ var MY_VAL$jscomp$CONST_0 = 1;
+        use(MY_VAL$jscomp$CONST_0);
+        """,
+        "The name MY_VAL$jscomp$CONST_0 is not annotated as constant.");
+  }
+
+  @Test
+  public void testConstRemovingRenameRefBeforeDeclaration() {
+    removeConst = true;
+    enableNormalize();
+    test(
+        """
+        var f = () => c;
+        /** @const */ var c = 3;
+        """,
+        """
+        var f$jscomp$unique_0 = () => { return c$jscomp$unique_1; };
+        /** blank */ var c$jscomp$unique_1 = 3;
+        """);
+    Node jsRoot = getLastCompiler().getJsRoot();
+    assertConstantNameFlag(jsRoot, "c$jscomp$unique_1", false);
+  }
+
+  @Test
+  public void testConstRemovingRenameClearsSecondaryConstAnnotations() {
+    removeConst = true;
+    test(
+        """
+        function f() {
+          var a = 1;
+          /** @const */ var a = 2;
+          /** @const */ a = 3;
+          var g = 1;
+          /** @const */ function g() {}
+          return a + g();
+        }
+        """,
+        """
+        function f$jscomp$unique_0() {
+          var a$jscomp$unique_1 = 1;
+          /** blank */ var a$jscomp$unique_1 = 2;
+          /** blank */ a$jscomp$unique_1 = 3;
+          var g$jscomp$unique_2 = 1;
+          /** blank */ function g$jscomp$unique_2() {}
+          return a$jscomp$unique_1 + g$jscomp$unique_2();
+        }
+        """);
+  }
+
+  @Test
+  public void testConstRemovingRenameDoesNotMutateOuterConstJsDoc() {
+    removeConst = true;
+    // TODO(b/589806200): NodeUtil.getBestJSDocInfoNode climbs past inner assignments and currently
+    // strips unrelated outer `@const` annotations.
+    test(
+        """
+        function f(cond) {
+          var x = 1;
+          /** @const */
+          outerGlobal = x;
+          /** @const */
+          outerChained = x = 2;
+          /** @const */
+          obj.prop = (x = 3);
+          /** @const */
+          outerTernary = cond ? (x = 4) : 5;
+          var objLit = { /** @const */ prop: (x = 6) };
+          /** @const */
+          const y = (x = 7);
+          /** @const @final */
+          var z = (x = 8);
+          return [objLit, y, z];
+        }
+        """,
+        """
+        function f$jscomp$unique_0(cond$jscomp$unique_1) {
+          var x$jscomp$unique_2 = 1;
+          /** blank */
+          outerGlobal = x$jscomp$unique_2;
+          /** blank */
+          outerChained = x$jscomp$unique_2 = 2;
+          /** blank */
+          obj.prop = (x$jscomp$unique_2 = 3);
+          /** blank */
+          outerTernary = cond$jscomp$unique_1 ? (x$jscomp$unique_2 = 4) : 5;
+          var objLit$jscomp$unique_3 = { /** blank */ prop: (x$jscomp$unique_2 = 6) };
+          /** blank */
+          const y$jscomp$unique_4 = (x$jscomp$unique_2 = 7);
+          /** @final */
+          var z$jscomp$unique_5 = (x$jscomp$unique_2 = 8);
+          return [objLit$jscomp$unique_3, y$jscomp$unique_4, z$jscomp$unique_5];
+        }
+        """);
+  }
+
+  @Test
+  public void testConstRemovingRenameDoesNotMutateRhsVarDeclarationConstJsDoc() {
+    removeConst = true;
+    enableNormalize();
+    // JSDocSerializer strips @final during multistage TypedAST serialization.
+    disableMultistageCompilation();
+    // TODO(b/589806200): Currently strips `@const` and IS_CONSTANT_NAME from `@const @final var y`.
+    assertConstRemovingRenameThrows(
+        """
+        function f() {
+          var x = 1;
+          /** @const @final */ var y = x;
+          return y;
+        }
+        """,
+        """
+        function f$jscomp$unique_0() {
+          var x$jscomp$unique_1 = 1;
+          /** @final */ var y$jscomp$unique_2 = x$jscomp$unique_1;
+          return y$jscomp$unique_2;
+        }
+        """,
+        "The name y$jscomp$unique_2 is not annotated as constant.");
+  }
+
+  @Test
+  public void testConstRemovingRenameMixedVarAndConstShadowing() {
+    removeConst = true;
+    enableNormalize();
+    // TODO(b/589806200): Currently strips IS_CONSTANT_NAME from the inner `const x`.
+    assertConstRemovingRenameThrows(
+        """
+        function f() {
+          /** @const */ var x = 1;
+          {
+            const x = 2;
+            use(x);
+          }
+          use(x);
+        }
+        """,
+        """
+        function f$jscomp$unique_0() {
+          /** blank */ var x$jscomp$unique_1 = 1;
+          {
+            const x$jscomp$unique_2 = 2;
+            use(x$jscomp$unique_2);
+          }
+          use(x$jscomp$unique_1);
+        }
+        """,
+        "Should be const but not marked as const.");
+  }
+
+  @Test
+  public void testConstRemovingRenamePreservesNamedClassExpressionAndOuterConst() {
+    removeConst = true;
+    enableNormalize();
+    // TODO(b/589806200): Currently strips outer `@const` on `outerGlobal` and IS_CONSTANT_NAME on
+    // named class expression self-bindings.
+    test(
+        """
+        function f() {
+          /** @const */
+          outerGlobal = class Inner { static self() { return Inner; } };
+          /** @const */
+          var c = class Inner2 { static self() { return Inner2; } };
+          return c;
+        }
+        """,
+        """
+        function f$jscomp$unique_0() {
+          /** blank */
+          outerGlobal = class Inner$jscomp$unique_2 {
+            static self() { return Inner$jscomp$unique_2; }
+          };
+          /** blank */
+          var c$jscomp$unique_1 = class Inner2$jscomp$unique_3 {
+            static self() { return Inner2$jscomp$unique_3; }
+          };
+          return c$jscomp$unique_1;
+        }
+        """);
+    Node jsRoot = getLastCompiler().getJsRoot();
+    assertConstantNameFlag(jsRoot, "Inner$jscomp$unique_2", false);
+    assertConstantNameFlag(jsRoot, "c$jscomp$unique_1", false);
+    assertConstantNameFlag(jsRoot, "Inner2$jscomp$unique_3", false);
   }
 
   @Test
@@ -1333,5 +1687,23 @@ public final class MakeDeclaredNamesUniqueTest extends CompilerTestCase {
     this.assertOnChange = true;
 
     testSame("const x = 1; function foo() { const y = 2; }");
+  }
+
+  private static void assertConstantNameFlag(Node root, String name, boolean expectedConst) {
+    List<Node> matches = new ArrayList<>();
+    collectNameNodes(root, name, matches);
+    assertThat(matches).isNotEmpty();
+    for (Node match : matches) {
+      assertThat(match.getBooleanProp(Node.IS_CONSTANT_NAME)).isEqualTo(expectedConst);
+    }
+  }
+
+  private static void collectNameNodes(Node n, String name, List<Node> out) {
+    if (n.isName() && name.equals(n.getString())) {
+      out.add(n);
+    }
+    for (Node c = n.getFirstChild(); c != null; c = c.getNext()) {
+      collectNameNodes(c, name, out);
+    }
   }
 }
