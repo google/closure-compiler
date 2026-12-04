@@ -1178,6 +1178,27 @@ public final class CoalesceVariableNamesTest extends CompilerTestCase {
     testSame("function f(param) { var a; [a = param] = (a = 5, {});  a; }");
   }
 
+  @Test
+  public void testDestructuringDefaultValueWithPropertyTarget_targetEvaluatedBeforeDefault() {
+    // In `[o.p = (x = 1)]`, `o` is evaluated before the default value writes `x`, and `o` is dead
+    // afterwards, so `o` and `x` can share a name.
+    // TODO(b/586571469): `o` and `x` could be coalesced here. Not a misoptimization today, but
+    // we could do better.
+    testSame("function f(o) { var x; [o.p = (x = 1)] = []; x = 2; return x; }");
+  }
+
+  @Test
+  public void testDestructuringDefaultValueWithPropertyTarget_targetLiveAfterDefault_knownBug() {
+    // `o` is read again after `x` is written, so they can't share a name.
+    testSame("function f(o) { var x; [o.p = (x = 1)] = []; x = 2; return o.p + x; }");
+
+    // TODO(b/586571469): stop coalescing `x` and `o` here - `o = getObj()` is evaluated *before*
+    // the default value, not after.
+    test(
+        "function f(o) { var x; [(x = getObj()).p = o] = []; return x; }",
+        "function f(o) {         [(o = getObj()).p = o] = []; return o; }");
+  }
+
   // We would normally coalesce 'key' with 'collidesWithKey', but in doing so we'd change the 'let'
   // on line 2 to a 'var' which would cause the inner function to capture the wrong value of 'val'.
   @Test
