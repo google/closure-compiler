@@ -4904,4 +4904,115 @@ public final class CheckConformanceTest extends CompilerTestCase {
             """,
         CheckConformance.CONFORMANCE_VIOLATION);
   }
+
+  @Test
+  public void testDeterministicViolationOrderAcrossMultipleRules() {
+    configuration =
+        """
+        requirement: {
+          type: BANNED_NAME
+          value: 'eval'
+          error_message: 'rule1'
+        }
+        requirement: {
+          type: BANNED_NAME
+          value: 'eval'
+          error_message: 'rule2'
+        }
+        requirement: {
+          type: BANNED_NAME
+          value: 'eval'
+          error_message: 'rule3'
+        }
+        requirement: {
+          type: BANNED_NAME
+          value: 'eval'
+          error_message: 'rule4'
+        }
+        """;
+
+    for (int i = 0; i < 10; i++) {
+      test(
+          srcs("eval()"),
+          expected("eval()"),
+          warning(CheckConformance.CONFORMANCE_VIOLATION).withMessage("Violation: rule4"),
+          warning(CheckConformance.CONFORMANCE_VIOLATION).withMessage("Violation: rule3"),
+          warning(CheckConformance.CONFORMANCE_VIOLATION).withMessage("Violation: rule2"),
+          warning(CheckConformance.CONFORMANCE_VIOLATION).withMessage("Violation: rule1"));
+    }
+  }
+
+  @Test
+  public void testDeterministicViolationOrderAcrossDistinctPreconditions() {
+    // Mix rules with distinct Precondition keys (BANNED_PROPERTY, BANNED_PROPERTY_CALL,
+    // BANNED_PROPERTY_READ) that all trigger on the same `arguments.callee` GETPROP node,
+    // verifying both category key order and within-category rule order follow configuration order
+    // (visited in reverse index order by CheckConformance.visit).
+    configuration =
+        """
+        requirement: {
+          type: BANNED_PROPERTY
+          value: 'Arguments.prototype.callee'
+          error_message: 'prop1'
+        }
+        requirement: {
+          type: BANNED_PROPERTY_CALL
+          value: 'Arguments.prototype.callee'
+          error_message: 'call1'
+        }
+        requirement: {
+          type: BANNED_PROPERTY_READ
+          value: 'Arguments.prototype.callee'
+          error_message: 'read1'
+        }
+        requirement: {
+          type: BANNED_PROPERTY
+          value: 'Arguments.prototype.callee'
+          error_message: 'prop2'
+        }
+        requirement: {
+          type: BANNED_PROPERTY_CALL
+          value: 'Arguments.prototype.callee'
+          error_message: 'call2'
+        }
+        """;
+
+    String code = "function f() { arguments.callee(); }";
+    test(
+        srcs(code),
+        expected(code),
+        warning(CheckConformance.CONFORMANCE_VIOLATION).withMessage("Violation: read1"),
+        warning(CheckConformance.CONFORMANCE_VIOLATION).withMessage("Violation: call2"),
+        warning(CheckConformance.CONFORMANCE_VIOLATION).withMessage("Violation: call1"),
+        warning(CheckConformance.CONFORMANCE_VIOLATION).withMessage("Violation: prop2"),
+        warning(CheckConformance.CONFORMANCE_VIOLATION).withMessage("Violation: prop1"));
+
+    // Reverse the category insertion order to ensure key order reflects config order rather than
+    // a fixed hash order.
+    configuration =
+        """
+        requirement: {
+          type: BANNED_PROPERTY_READ
+          value: 'Arguments.prototype.callee'
+          error_message: 'read1'
+        }
+        requirement: {
+          type: BANNED_PROPERTY_CALL
+          value: 'Arguments.prototype.callee'
+          error_message: 'call1'
+        }
+        requirement: {
+          type: BANNED_PROPERTY
+          value: 'Arguments.prototype.callee'
+          error_message: 'prop1'
+        }
+        """;
+
+    test(
+        srcs(code),
+        expected(code),
+        warning(CheckConformance.CONFORMANCE_VIOLATION).withMessage("Violation: prop1"),
+        warning(CheckConformance.CONFORMANCE_VIOLATION).withMessage("Violation: call1"),
+        warning(CheckConformance.CONFORMANCE_VIOLATION).withMessage("Violation: read1"));
+  }
 }
