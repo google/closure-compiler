@@ -619,19 +619,12 @@ class CoalesceVariableNames extends NodeTraversal.AbstractCfgCallback implements
     }
 
     void check(Node n) {
-      // For most AST nodes, traverse the subtree in postorder because that's how the expressions
-      // are evaluated.
+      // Traverse the subtree in postorder, visiting children in the order they are evaluated.
       if (n == root || !ControlFlowGraph.isEnteringNewCfgNode(n)) {
-        if ((n.isDestructuringLhs() && n.hasTwoChildren())
-            || (n.isAssign() && n.getFirstChild().isDestructuringPattern())
-            || n.isDefaultValue()) {
-          // Evaluate the rhs of a destructuring assignment/declaration before the lhs.
-          check(n.getSecondChild());
-          check(n.getFirstChild());
-        } else {
-          for (Node c = n.getFirstChild(); c != null; c = c.getNext()) {
-            check(c);
-          }
+        for (Node c = EvaluationOrder.getFirstEvaluatedChild(n);
+            c != null;
+            c = EvaluationOrder.getNextEvaluatedSibling(c)) {
+          check(c);
         }
         if (shouldVisit(n)) {
           visit(n, n.getParent());

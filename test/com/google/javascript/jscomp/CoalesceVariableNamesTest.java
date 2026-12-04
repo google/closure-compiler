@@ -1182,21 +1182,16 @@ public final class CoalesceVariableNamesTest extends CompilerTestCase {
   public void testDestructuringDefaultValueWithPropertyTarget_targetEvaluatedBeforeDefault() {
     // In `[o.p = (x = 1)]`, `o` is evaluated before the default value writes `x`, and `o` is dead
     // afterwards, so `o` and `x` can share a name.
-    // TODO(b/586571469): `o` and `x` could be coalesced here. Not a misoptimization today, but
-    // we could do better.
-    testSame("function f(o) { var x; [o.p = (x = 1)] = []; x = 2; return x; }");
+    test(
+        "function f(o) { var x; [o.p = (x = 1)] = []; x = 2; return x; }",
+        "function f(o) { [o.p = (o = 1)] = []; o = 2; return o; }");
   }
 
   @Test
-  public void testDestructuringDefaultValueWithPropertyTarget_targetLiveAfterDefault_knownBug() {
+  public void testDestructuringDefaultValueWithPropertyTarget_targetLiveAfterDefault() {
     // `o` is read again after `x` is written, so they can't share a name.
     testSame("function f(o) { var x; [o.p = (x = 1)] = []; x = 2; return o.p + x; }");
-
-    // TODO(b/586571469): stop coalescing `x` and `o` here - `o = getObj()` is evaluated *before*
-    // the default value, not after.
-    test(
-        "function f(o) { var x; [(x = getObj()).p = o] = []; return x; }",
-        "function f(o) {         [(o = getObj()).p = o] = []; return o; }");
+    testSame("function f(o) { var x; [(x = getObj()).p = o] = []; return x; }");
   }
 
   // We would normally coalesce 'key' with 'collidesWithKey', but in doing so we'd change the 'let'
