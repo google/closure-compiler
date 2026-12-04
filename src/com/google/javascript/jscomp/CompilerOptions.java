@@ -783,9 +783,6 @@ public class CompilerOptions {
   /** Processes Polymer code */
   private boolean polymerPass;
 
-  /** Processes cr.* functions */
-  private boolean chromePass;
-
   /** Processes the output of J2CL */
   private J2clPassMode j2clPassMode;
 
@@ -1940,14 +1937,6 @@ public class CompilerOptions {
 
   boolean isPolymerPassEnabled() {
     return polymerPass;
-  }
-
-  public void setChromePass(boolean chromePass) {
-    this.chromePass = chromePass;
-  }
-
-  public boolean isChromePassEnabled() {
-    return chromePass;
   }
 
   public void setJ2clPass(J2clPassMode j2clPassMode) {

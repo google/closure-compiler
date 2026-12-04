@@ -624,13 +624,6 @@ public class CommandLineRunner extends AbstractCommandLineRunner<Compiler, Compi
     private @Nullable Integer polymerVersion = null;
 
     @Option(
-        name = "--chrome_pass",
-        handler = BooleanOptionHandler.class,
-        usage = "Enable Chrome-specific options for handling cr.* functions.",
-        hidden = true)
-    private boolean chromePass = false;
-
-    @Option(
         name = "--j2cl_pass",
         hidden = true,
         usage =
@@ -1723,8 +1716,6 @@ public class CommandLineRunner extends AbstractCommandLineRunner<Compiler, Compi
     CodingConvention conv;
     if (flags.thirdParty) {
       conv = CodingConventions.getDefault();
-    } else if (flags.chromePass) {
-      conv = new ChromeCodingConvention();
     } else {
       conv = new ClosureCodingConvention();
     }
@@ -1926,8 +1917,6 @@ public class CommandLineRunner extends AbstractCommandLineRunner<Compiler, Compi
     options.setAngularPass(flags.angularPass);
 
     options.setPolymerVersion(flags.polymerVersion);
-
-    options.setChromePass(flags.chromePass);
 
     if (!flags.j2clPassMode.isEmpty()) {
       try {

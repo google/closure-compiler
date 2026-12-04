@@ -282,12 +282,6 @@ public final class DefaultPassConfig extends PassConfig {
       checks.maybeAdd(rewriteCommonJsModules);
     }
 
-    // Note: ChromePass can rewrite invalid @type annotations into valid ones, so should run before
-    // JsDoc checks.
-    if (options.isChromePassEnabled()) {
-      checks.maybeAdd(chromePass);
-    }
-
     // Verify JsDoc annotations and check ES modules
     checks.maybeAdd(checkJsDocAndEs6Modules);
 
@@ -348,7 +342,7 @@ public final class DefaultPassConfig extends PassConfig {
       addModuleRewritingPasses(checks, options);
     }
 
-    // It's important that the PolymerPass run *after* the ClosurePrimitives and ChromePass rewrites
+    // It's important that the PolymerPass run *after* the ClosurePrimitives rewrites
     // and *before* the suspicious code checks. This is enforced in the assertValidOrder method.
     if (options.isPolymerPassEnabled()) {
       checks.maybeAdd(polymerPass);
@@ -1214,17 +1208,11 @@ public final class DefaultPassConfig extends PassConfig {
         checkVars,
         "declaredGlobalExternsOnWindow must happen before VarCheck, which adds synthetic externs");
     checks.assertPassOrder(
-        chromePass,
-        checkJsDocAndEs6Modules,
-        "The ChromePass must run before after JsDoc and Es6 module checking.");
-    checks.assertPassOrder(
         closureRewriteModule,
         processDefinesCheck,
         "Must rewrite goog.module before processing @define's, so that @defines in modules work.");
     checks.assertPassOrder(
         closurePrimitives, polymerPass, "The Polymer pass must run after goog.provide processing.");
-    checks.assertPassOrder(
-        chromePass, polymerPass, "The Polymer pass must run after ChromePass processing.");
     checks.assertPassOrder(
         polymerPass, suspiciousCode, "The Polymer pass must run before suspiciousCode processing.");
     checks.assertPassOrder(
@@ -2785,9 +2773,6 @@ public final class DefaultPassConfig extends PassConfig {
   /** Rewrites Polymer({}) */
   private final PassFactory polymerPass =
       PassFactory.builder().setName("polymerPass").setInternalFactory(PolymerPass::new).build();
-
-  private final PassFactory chromePass =
-      PassFactory.builder().setName("chromePass").setInternalFactory(ChromePass::new).build();
 
   /** Rewrites J2CL constructs to be more optimizable. */
   private final PassFactory j2clConstantHoisterPass =

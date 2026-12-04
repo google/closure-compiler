@@ -452,45 +452,6 @@ public final class IntegrationTest extends IntegrationTestCase {
   }
 
   @Test
-  public void testChromePass_noTranspile() {
-    CompilerOptions options = createCompilerOptions();
-    CompilationLevel.SIMPLE_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
-    options.setChromePass(true);
-    options.setLanguageOut(LanguageMode.ECMASCRIPT_2017);
-    test(
-        options,
-        "var cr = {}; cr.define('my.namespace', function() { class X {} return {X: X}; });",
-        """
-        var cr = {},
-            my = my || {};
-        my.namespace = my.namespace || {};
-        cr.define('my.namespace', function() {
-          my.namespace.X = class {};
-          return { X: my.namespace.X };
-        });
-        """);
-  }
-
-  @Test
-  public void testChromePass_transpile() {
-    CompilerOptions options = createCompilerOptions();
-    options.setChromePass(true);
-    options.setLanguageOut(LanguageMode.ECMASCRIPT5);
-    test(
-        options,
-        "cr.define('my.namespace', function() { class X {} return {X: X}; });",
-        """
-        var my = my || {};
-        my.namespace = my.namespace || {};
-        cr.define('my.namespace', function() {
-          /** @constructor */
-          my.namespace.X = function() {};
-          return { X: my.namespace.X };
-        });
-        """);
-  }
-
-  @Test
   public void testCheckStrictMode() {
     CompilerOptions options = createCompilerOptions();
     WarningLevel.VERBOSE.setOptionsForWarningLevel(options);
