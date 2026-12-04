@@ -533,6 +533,36 @@ public final class LiveVariablesAnalysisTest {
     // Nested assignments in default values are conditional and should not kill the variable
     assertNotLiveBeforeX("var a, x, obj; a = 1; X: [x = (a = 2)] = obj; a();", "a");
     assertNotLiveBeforeX("var a, x, obj; a = 1; X: ({x = (a = 2)} = obj); a();", "a");
+    assertNotLiveBeforeX("var a, obj; a = 1; X: var [x = (a = 2)] = obj; a();", "a");
+    assertNotLiveBeforeX("var a, obj; a = 1; X: var {x = (a = 2)} = obj; a();", "a");
+    assertNotLiveBeforeX("var a, x, obj; a = 1; X: [[x] = (a = 2)] = obj; a();", "a");
+    assertNotLiveBeforeX("var a, x, arr; a = 1; X: for ([x = (a = 2)] of arr); a();", "a");
+
+    // The destructuring targets themselves are always assigned, even when they have a default.
+    assertNotLiveBeforeX("var a, obj; a = 1; X: [a = 2] = obj; a();", "a");
+    assertNotLiveBeforeX("var a, obj; a = 1; X: ({a = 2} = obj); a();", "a");
+    assertNotLiveBeforeX("var obj; X: var [a = 2] = obj; a();", "a");
+  }
+
+  @Test
+  public void testLogicalAssignmentRhsIsConditional_knownBug() {
+    // TODO(b/586571469): This is wrong: the rhs of a logical assignment is conditional, so `a` is
+    // live.
+    assertNotLiveBeforeX("var a, b; a = 1; X: b ||= (a = 2); a();", "a");
+    assertNotLiveBeforeX("var a, b; a = 1; X: b &&= (a = 2); a();", "a");
+    assertNotLiveBeforeX("var a, b; a = 1; X: b ??= (a = 2); a();", "a");
+  }
+
+  @Test
+  public void testShortCircuitAndHookAreConditional() {
+    assertLiveBeforeX("var a, b; a = 1; X: b && (a = 2); a();", "a");
+    assertLiveBeforeX("var a, b; a = 1; X: b || (a = 2); a();", "a");
+    assertLiveBeforeX("var a, b; a = 1; X: b ?? (a = 2); a();", "a");
+    assertLiveBeforeX("var a, b; a = 1; X: b ? (a = 2) : (a = 3); a();", "a");
+    assertLiveBeforeX("var a, b; a = 1; X: b?.(a = 2); a();", "a");
+    assertLiveBeforeX("var a, b; a = 1; X: b?.[a = 2]; a();", "a");
+    assertNotLiveBeforeX("var a, b; a = 1; X: (a = 2) ? b : b; a();", "a");
+    assertNotLiveBeforeX("var a, b; a = 1; X: (a = 2) || b; a();", "a");
   }
 
   @Test

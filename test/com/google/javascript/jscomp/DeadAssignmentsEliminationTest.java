@@ -1433,6 +1433,54 @@ public final class DeadAssignmentsEliminationTest extends CompilerTestCase {
   }
 
   @Test
+  public void testDestructuringPatternEvaluatedAfterRhs_knownBug() {
+    enableNormalizeExpectedOutput();
+    // // TODO(b/586571469): This is wrong: the pattern is evaluated after the right-hand side, so
+    // it
+    // // reads `a = 1`.
+    inFunction(
+        "var a, x; [x = String(a)] = (a = 1, o); return x;",
+        "var a, x; [x = String(a)] = (1, o); return x;");
+    inFunction(
+        "var a, x; ({[a]: x} = (a = 1, o)); return x;", "var a, x; ({[a]: x} = (1, o)); return x;");
+    inFunction(
+        "var a; let [x = String(a)] = (a = 1, o); return x;",
+        "var a; let [x = String(a)] = (1, o); return x;");
+    inFunction(
+        "var a, x; a = 1, ({[a = 2]: x} = (use(a), o)), a = 3, use(a);",
+        "var a, x; 1, {[a = 2]:x} = (use(a), o), a = 3, use(a);");
+  }
+
+  @Test
+  public void testLogicalAssignmentRhsIsConditional() {
+    // Normalize rewrites `b ||= x` to `b || (b = x)`, so DAE never sees logical assignments. These
+    // just guard that the rewritten form is handled.
+    enableNormalizeExpectedOutput();
+    inFunction("var a, b; a = 1, b ||= (a = 2), use(a, b);");
+    inFunction("var a, b; a = 1, b &&= (a = 2), use(a, b);");
+    inFunction("var a, b; a = 1, b ??= (a = 2), use(a, b);");
+  }
+
+  @Test
+  public void testHookBranchesBothKill() {
+    inFunction(
+        "var a; a = 1, c ? a = 2 : a = 3, use(a);", //
+        "var a; 1, c ? a = 2 : a = 3, use(a);");
+    inFunction("var a; a = 1, c ? a = 2 : 0, use(a);");
+  }
+
+  @Test
+  public void testOptionalCallArgumentsShareCondition() {
+    // The arguments of an optional call are either all evaluated or all skipped, so the read of `a`
+    // in the second argument always sees `a = 1`, never `a = 0`.
+    inFunction(
+        "var a; a = 0, f?.(a = 1, a);", //
+        "var a; 0, f?.(a = 1, a);");
+    // But the read after the call may see `a = 0` if `f` is null.
+    inFunction("var a; a = 0, f?.(a = 1, a), use(a);");
+  }
+
+  @Test
   public void testOptionalChaining() {
     testSame(
         """
