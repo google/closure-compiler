@@ -50,12 +50,6 @@ public class CheckExtraRequires extends NodeTraversal.AbstractPostOrderCallback
   // that shadows an unused require in that file will cause the extra require warning to be missed.
   private final Set<String> usages = new LinkedHashSet<>();
 
-  /**
-   * This is only relevant for the standalone CheckExtraRequires run. This is used to restrict the
-   * linter rule only for the modules listed in this set
-   */
-  private final @Nullable ImmutableSet<String> requiresToRemove;
-
   public static final DiagnosticType EXTRA_REQUIRE_WARNING =
       DiagnosticType.disabled(
           "JSC_EXTRA_REQUIRE_WARNING",
@@ -67,15 +61,8 @@ public class CheckExtraRequires extends NodeTraversal.AbstractPostOrderCallback
   private static final ImmutableSet<String> DEFAULT_EXTRA_NAMESPACES =
       ImmutableSet.of("goog.testing.asserts", "goog.testing.jsunit");
 
-  /**
-   * @param requiresToRemove providing a non-null set to this parameter will result in only removing
-   *     the goog.requires that are in this set. If this is null, it will attempt to remove all the
-   *     unnecessary requires.
-   */
-  public CheckExtraRequires(
-      AbstractCompiler compiler, @Nullable ImmutableSet<String> requiresToRemove) {
+  public CheckExtraRequires(AbstractCompiler compiler) {
     this.compiler = compiler;
-    this.requiresToRemove = requiresToRemove;
   }
 
   @Override
@@ -143,8 +130,7 @@ public class CheckExtraRequires extends NodeTraversal.AbstractPostOrderCallback
     for (Map.Entry<String, Node> entry : requires.entrySet()) {
       String require = entry.getKey();
       Node call = entry.getValue();
-      if (!usages.contains(require)
-          && (requiresToRemove == null || requiresToRemove.contains(require))) {
+      if (!usages.contains(require)) {
         reportExtraRequireWarning(call, require);
       }
     }

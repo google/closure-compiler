@@ -933,12 +933,6 @@ public class CompilerOptions {
   private boolean assumeForwardDeclaredForMissingTypes = false;
 
   /**
-   * A Set of goog.requires to be removed. If null, ALL of the unused goog.requires will be counted
-   * as a candidate to be removed.
-   */
-  private @Nullable ImmutableSet<String> unusedImportsToRemove;
-
-  /**
    * If {@code true}, considers all missing types to be forward declared (useful for partial
    * compilation).
    */
@@ -3310,14 +3304,6 @@ public class CompilerOptions {
     return this.runtimeLibraryMode;
   }
 
-  public void setUnusedImportsToRemove(@Nullable ImmutableSet<String> unusedImportsToRemove) {
-    this.unusedImportsToRemove = unusedImportsToRemove;
-  }
-
-  public @Nullable ImmutableSet<String> getUnusedImportsToRemove() {
-    return this.unusedImportsToRemove;
-  }
-
   public void setInstrumentForCoverageOption(InstrumentOption instrumentForCoverageOption) {
     this.instrumentForCoverageOption = checkNotNull(instrumentForCoverageOption);
   }
@@ -3617,7 +3603,6 @@ public class CompilerOptions {
         .add("tracer", tracer)
         .add("trustedStrings", trustedStrings)
         .add("tweakProcessing", getTweakProcessing())
-        .add("unusedImportsToRemove", unusedImportsToRemove)
         .add("useTypesForLocalOptimization", useTypesForLocalOptimization)
         .add("variableRenaming", variableRenaming)
         .add("warningsGuard", getWarningsGuard())

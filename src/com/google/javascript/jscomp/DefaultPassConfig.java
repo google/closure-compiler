@@ -1346,8 +1346,7 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory extraRequires =
       PassFactory.builder()
           .setName("checkExtraRequires")
-          .setInternalFactory(
-              (compiler) -> new CheckExtraRequires(compiler, options.getUnusedImportsToRemove()))
+          .setInternalFactory(CheckExtraRequires::new)
           .build();
 
   private final PassFactory checkMissingRequires =

@@ -81,34 +81,33 @@ class LintPassConfig extends PassConfig.PassConfigDelegate {
   private final PassFactory earlyLintChecks =
       PassFactory.builder()
           .setName("earlyLintChecks")
-          .setInternalFactory(
-              (compiler) ->
-                  new CombinedCompilerPass(
-                      compiler,
-                      ImmutableList.of(
-                          new CheckConstPrivateProperties(compiler),
-                          new CheckConstantCaseNames(compiler),
-                          new CheckDuplicateCase(compiler),
-                          new CheckEmptyStatements(compiler),
-                          new CheckEnums(compiler),
-                          new CheckExtraRequires(compiler, options.getUnusedImportsToRemove()),
-                          new CheckGoogModuleTypeScriptName(compiler),
-                          new CheckJSDocStyle(compiler),
-                          new CheckJSDoc(compiler),
-                          new CheckMissingSemicolon(compiler),
-                          new CheckSuper(compiler),
-                          new CheckPrimitiveAsObject(compiler),
-                          new ClosureCheckModule(compiler, compiler.getModuleMetadataMap()),
-                          new CheckNullabilityModifiers(compiler),
-                          new CheckProvidesSorted(CheckProvidesSorted.Mode.COLLECT_AND_REPORT),
-                          new CheckRequiresSorted(CheckRequiresSorted.Mode.COLLECT_AND_REPORT),
-                          new CheckSideEffects(
-                              compiler, /* report= */ true, /* protectSideEffectFreeCode= */ false),
-                          new CheckTypeImportCodeReferences(compiler),
-                          new CheckUnusedLabels(compiler),
-                          new CheckUnusedPrivateProperties(compiler),
-                          new CheckUselessBlocks(compiler),
-                          new CheckVar(compiler))))
+          .setInternalFactory(compiler ->
+              new CombinedCompilerPass(
+                  compiler,
+                  ImmutableList.of(
+                      new CheckConstPrivateProperties(compiler),
+                      new CheckConstantCaseNames(compiler),
+                      new CheckDuplicateCase(compiler),
+                      new CheckEmptyStatements(compiler),
+                      new CheckEnums(compiler),
+                      new CheckExtraRequires(compiler),
+                      new CheckGoogModuleTypeScriptName(compiler),
+                      new CheckJSDocStyle(compiler),
+                      new CheckJSDoc(compiler),
+                      new CheckMissingSemicolon(compiler),
+                      new CheckSuper(compiler),
+                      new CheckPrimitiveAsObject(compiler),
+                      new ClosureCheckModule(compiler, compiler.getModuleMetadataMap()),
+                      new CheckNullabilityModifiers(compiler),
+                      new CheckProvidesSorted(CheckProvidesSorted.Mode.COLLECT_AND_REPORT),
+                      new CheckRequiresSorted(CheckRequiresSorted.Mode.COLLECT_AND_REPORT),
+                      new CheckSideEffects(
+                          compiler, /* report= */ true, /* protectSideEffectFreeCode= */ false),
+                      new CheckTypeImportCodeReferences(compiler),
+                      new CheckUnusedLabels(compiler),
+                      new CheckUnusedPrivateProperties(compiler),
+                      new CheckUselessBlocks(compiler),
+                      new CheckVar(compiler))))
           .build();
 
   private final PassFactory variableReferenceCheck =

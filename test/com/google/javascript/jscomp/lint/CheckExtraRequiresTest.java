@@ -47,7 +47,7 @@ public final class CheckExtraRequiresTest extends CompilerTestCase {
 
   @Override
   protected CompilerPass getProcessor(Compiler compiler) {
-    return new CheckExtraRequires(compiler, null);
+    return new CheckExtraRequires(compiler);
   }
 
   @Test
