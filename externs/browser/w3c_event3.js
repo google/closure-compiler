@@ -35,6 +35,7 @@
  * @param {boolean=} shiftKey
  * @param {boolean=} metaKey
  * @return {undefined}
+ * @see https://developer.mozilla.org/en-US/docs/Web/API/KeyboardEvent/initKeyboardEvent
  */
 KeyboardEvent.prototype.initKeyboardEvent = function(
     typeArg, canBubbleArg, cancelableArg, viewArg, keyArg, locationArg, ctrlKey,
