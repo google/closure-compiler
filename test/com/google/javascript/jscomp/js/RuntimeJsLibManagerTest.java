@@ -26,6 +26,8 @@ import com.google.javascript.jscomp.ChangeTracker;
 import com.google.javascript.jscomp.Compiler;
 import com.google.javascript.jscomp.SourceFile;
 import com.google.javascript.jscomp.js.RuntimeJsLibManager.RuntimeLibraryMode;
+import com.google.javascript.jscomp.parsing.parser.FeatureSet;
+import com.google.javascript.jscomp.parsing.parser.FeatureSet.Feature;
 import com.google.javascript.rhino.IR;
 import com.google.javascript.rhino.Node;
 import com.google.javascript.rhino.StaticSourceFile.SourceKind;
@@ -501,6 +503,45 @@ public class RuntimeJsLibManagerTest {
     RuntimeJsLibManager.JsLibField field = manager.getJsLibField("$jscomp.inherits");
 
     assertThrows(IllegalStateException.class, field::assertInjected);
+  }
+
+  @Test
+  public void injectMode_propagatesFeatureSetWhenTargetScriptFeatureSetInitiallyNull() {
+    Node script = IR.script();
+    assertThat(script.getFeatureSet()).isNull();
+    RuntimeJsLibManager manager =
+        RuntimeJsLibManager.create(
+            RuntimeLibraryMode.INJECT,
+            new StubResourceLoader(ImmutableMap.of("lib", "const x = `tpl-${/a/g}`;")),
+            new ChangeTracker(),
+            () -> script);
+
+    manager.ensureLibraryInjected("lib", /* force= */ false);
+
+    FeatureSet features = (FeatureSet) script.getFeatureSet();
+    assertThat(features).isNotNull();
+    assertThat(features.has(Feature.CONST_DECLARATIONS)).isTrue();
+    assertThat(features.has(Feature.TEMPLATE_LITERALS)).isTrue();
+    assertThat(features.has(Feature.REGEXP_SYNTAX)).isTrue();
+  }
+
+  @Test
+  public void injectMode_unionsFeatureSetWhenTargetScriptAlreadyHasFeatures() {
+    Node script = js("class Existing {}");
+    assertThat(((FeatureSet) script.getFeatureSet()).has(Feature.CLASSES)).isTrue();
+    RuntimeJsLibManager manager =
+        RuntimeJsLibManager.create(
+            RuntimeLibraryMode.INJECT,
+            new StubResourceLoader(ImmutableMap.of("lib", "const x = `tpl`;")),
+            new ChangeTracker(),
+            () -> script);
+
+    manager.ensureLibraryInjected("lib", /* force= */ false);
+
+    FeatureSet features = (FeatureSet) script.getFeatureSet();
+    assertThat(features.has(Feature.CLASSES)).isTrue();
+    assertThat(features.has(Feature.CONST_DECLARATIONS)).isTrue();
+    assertThat(features.has(Feature.TEMPLATE_LITERALS)).isTrue();
   }
 
   private static Node js(String code) {

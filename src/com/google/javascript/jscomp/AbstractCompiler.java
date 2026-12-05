@@ -131,6 +131,12 @@ public abstract class AbstractCompiler implements SourceExcerptProvider, Compile
   /** Gets whether any file needed to transpile any feature */
   public abstract boolean getTranspiledFiles();
 
+  /** Returns whether transpilation passes have finished for this compilation. */
+  abstract boolean hasFinishedTranspilation();
+
+  /** Records that transpilation passes have finished for this compilation. */
+  abstract void markTranspilationFinished();
+
   /** Gets the id generator for cross-chunk motion. */
   public abstract IdGenerator getCrossChunkIdGenerator();
 

@@ -25,9 +25,7 @@ import com.google.javascript.rhino.IR;
 import com.google.javascript.rhino.JSDocInfo;
 import com.google.javascript.rhino.Node;
 import com.google.javascript.rhino.Token;
-import java.util.ArrayList;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
@@ -175,7 +173,7 @@ final class Normalize implements CompilerPass {
     @Override
     public void visit(NodeTraversal t, Node n, Node parent) {
       // Note: Constant properties annotations are not propagated.
-      if (!n.isName() || n.getString().isEmpty()) {
+      if (!n.isName() || n.getString().isEmpty() || NodeUtil.isNonlocalModuleExportName(n)) {
         return;
       }
 
@@ -304,7 +302,8 @@ final class Normalize implements CompilerPass {
 
       // Need to check that variables have not been renamed, to determine whether
       // coding conventions still apply.
-      if (compiler.getLifeCycleStage().isNormalizedObfuscated()) {
+      if (compiler.getLifeCycleStage().isNormalizedObfuscated()
+          || NodeUtil.isNonlocalModuleExportName(n)) {
         return;
       }
 
@@ -323,12 +322,21 @@ final class Normalize implements CompilerPass {
       }
     }
 
-    /** Splits ES6 export combined with a variable or function declaration. */
+    /** Splits ES6 exports combined with variable, class, or function declarations. */
+    private void splitExportDeclarations(Node moduleBody) {
+      for (Node next, c = moduleBody.getFirstChild(); c != null; c = next) {
+        next = c.getNext();
+        if (c.isExport()) {
+          splitExportDeclaration(c);
+        }
+      }
+    }
+
+    /** Splits an ES6 export combined with a variable, class, or function declaration. */
     private void splitExportDeclaration(Node n) {
       if (n.getBooleanProp(Node.EXPORT_DEFAULT)) {
         return;
       }
-      List<Node> destructuringLhsNodes = new ArrayList<>();
       Node c = n.getFirstChild();
       if (NodeUtil.isDeclaration(c)) {
         c.detach();
@@ -347,18 +355,8 @@ final class Normalize implements CompilerPass {
             child.detach();
             Node newDeclaration = new Node(c.getToken(), child).srcref(n);
             newDeclaration.insertBefore(n);
-            if (child.isDestructuringLhs()) {
-              // `export {a, b} = ...` changed to `var {a,b} = ...; export {a, b};`
-              // Hence we must normalize the destructuring declaration.
-              destructuringLhsNodes.add(child);
-            }
             child = next;
           }
-        }
-
-        // normalize the newly added destructuring var declarations
-        for (Node destructuringLhsNode : destructuringLhsNodes) {
-          normalizeDestructuringLhs(destructuringLhsNode);
         }
 
         reportCodeChange("combined export and declaration", n.getParent());
@@ -418,10 +416,11 @@ final class Normalize implements CompilerPass {
         moveNamedFunctions(n);
       }
 
-      if (n.isExport()) {
-        // Perform the split in pre-order traversal to accurately normalize destructuring
-        // declarations.
-        splitExportDeclaration(n);
+      if (n.isModuleBody()) {
+        // Split combined export declarations before traversing the module body's children so
+        // extracted declarations are visited and normalized (e.g., blockless arrow functions,
+        // while loops, and destructuring declarations).
+        splitExportDeclarations(n);
       }
 
       if (NodeUtil.isCompoundAssignmentOp(n) && !NodeUtil.isLogicalAssignmentOp(n)) {

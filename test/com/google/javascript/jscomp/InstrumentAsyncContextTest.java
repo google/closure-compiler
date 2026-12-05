@@ -171,6 +171,39 @@ public final class InstrumentAsyncContextTest extends CompilerTestCase {
         """);
   }
 
+  @Test
+  public void testAsyncFunction_withNestedFunction_becomesBlockScoped() {
+    // Regression test: wrapping an async function body in try-finally turns a function-scoped
+    // nested function declaration into a block-scoped function declaration, so the script's
+    // FeatureSet must include Feature.BLOCK_SCOPED_FUNCTION_DECLARATION.
+    test(
+        """
+        const v = new AsyncContext.Variable();
+        v.run(100, () => {});
+        async function f() {
+          function inner() {}
+          await 1;
+          inner();
+        }
+        """,
+        """
+        const v = new AsyncContext.Variable();
+        v.run(100, () => {});
+        async function f() {
+          var ᵃᶜfactory$0 = $jscomp.asyncContextStart();
+          var ᵃᶜsuspend$0 = ᵃᶜfactory$0();
+          var ᵃᶜresume$0 = ᵃᶜfactory$0(1);
+          try {
+            function inner() {}
+            ᵃᶜresume$0(await ᵃᶜsuspend$0(1));
+            inner();
+          } finally {
+            ᵃᶜsuspend$0();
+          }
+        }
+        """);
+  }
+
   // BEFORE: for await (const x of EXPR) { BODY }
   //  AFTER: for await (const x of suspend(EXPR)) {
   //           resume(); try { BODY } finally { suspend() }

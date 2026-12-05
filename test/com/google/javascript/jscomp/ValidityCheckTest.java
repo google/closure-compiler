@@ -18,8 +18,11 @@ package com.google.javascript.jscomp;
 
 import static com.google.common.truth.Truth.assertThat;
 import static com.google.common.truth.Truth.assertWithMessage;
+import static org.junit.Assert.assertThrows;
 
 import com.google.javascript.jscomp.AbstractCompiler.LifeCycleStage;
+import com.google.javascript.jscomp.parsing.parser.FeatureSet;
+import com.google.javascript.rhino.IR;
 import com.google.javascript.rhino.Node;
 import com.google.javascript.rhino.Token;
 import org.jspecify.annotations.Nullable;
@@ -35,12 +38,15 @@ import org.junit.runners.JUnit4;
 public final class ValidityCheckTest extends CompilerTestCase {
 
   private @Nullable CompilerPass otherPass = null;
+  private boolean checkTypeInformation = false;
 
   @Before
   @Override
   public void setUp() throws Exception {
     super.setUp();
+    disableAstValidation();
     otherPass = null;
+    checkTypeInformation = false;
   }
 
   @Override
@@ -49,7 +55,7 @@ public final class ValidityCheckTest extends CompilerTestCase {
       @Override
       public void process(Node externs, Node root) {
         otherPass.process(externs, root);
-        (new ValidityCheck(compiler)).process(externs, root);
+        (new ValidityCheck(compiler, checkTypeInformation)).process(externs, root);
       }
     };
   }
@@ -147,5 +153,186 @@ public final class ValidityCheckTest extends CompilerTestCase {
     pass.process(null, script);
     assertThat(compiler.getErrors()).hasSize(1);
     assertThat(compiler.getErrors().get(0).type()).isEqualTo(testError);
+  }
+
+  @Test
+  public void testMissingColorFailsWhenOptimizationColorsActive() {
+    checkTypeInformation = true;
+    enableTypeCheck();
+    replaceTypesWithColors();
+    otherPass =
+        new CompilerPass() {
+          @Override
+          public void process(Node externs, Node root) {
+            AbstractCompiler compiler = getLastCompiler();
+            Node script = root.getFirstChild();
+            Node untypedExpr = IR.exprResult(IR.number(42)).srcrefTree(script);
+            script.addChildToBack(untypedExpr);
+            compiler.reportChangeToEnclosingScope(script);
+          }
+        };
+
+    IllegalStateException e =
+        assertThrows(IllegalStateException.class, () -> testSame("var x = 1;"));
+    assertThat(e).hasMessageThat().contains("Color information missing");
+  }
+
+  @Test
+  public void testMissingJSTypeFailsBeforeColors() {
+    checkTypeInformation = true;
+    enableTypeCheck();
+    otherPass =
+        new CompilerPass() {
+          @Override
+          public void process(Node externs, Node root) {
+            AbstractCompiler compiler = getLastCompiler();
+            Node script = root.getFirstChild();
+            Node untypedExpr = IR.exprResult(IR.number(42)).srcrefTree(script);
+            script.addChildToBack(untypedExpr);
+            compiler.reportChangeToEnclosingScope(script);
+          }
+        };
+
+    IllegalStateException e =
+        assertThrows(IllegalStateException.class, () -> testSame("var x = 1;"));
+    assertThat(e).hasMessageThat().contains("Type information missing");
+  }
+
+  @Test
+  public void testUnallowableScriptFeatureFails() {
+    otherPass =
+        new CompilerPass() {
+          @Override
+          public void process(Node externs, Node root) {
+            AbstractCompiler compiler = getLastCompiler();
+            Node script = root.getFirstChild();
+            NodeUtil.addFeatureToScript(script, FeatureSet.Feature.LET_DECLARATIONS, compiler);
+            compiler.setAllowableFeatures(FeatureSet.ES5);
+          }
+        };
+
+    IllegalStateException e =
+        assertThrows(IllegalStateException.class, () -> testSame("var x = 1;"));
+    assertThat(e).hasMessageThat().contains("SCRIPT node contains these unallowable features");
+  }
+
+  @Test
+  public void testMissingScriptFeatureForAstNodeFails() {
+    otherPass =
+        new CompilerPass() {
+          @Override
+          public void process(Node externs, Node root) {
+            AbstractCompiler compiler = getLastCompiler();
+            Node script = root.getFirstChild();
+            Node letDecl = IR.let(IR.name("y"), IR.number(2)).srcrefTree(script);
+            script.addChildToBack(letDecl);
+            compiler.reportChangeToEnclosingScope(script);
+          }
+        };
+
+    IllegalStateException e =
+        assertThrows(IllegalStateException.class, () -> testSame("var x = 1;"));
+    assertThat(e)
+        .hasMessageThat()
+        .contains("SCRIPT node should be marked as containing feature let declaration");
+  }
+
+  @Test
+  public void testPostTranspilationSkipsScriptFeatureValidation() {
+    otherPass =
+        new CompilerPass() {
+          @Override
+          public void process(Node externs, Node root) {
+            AbstractCompiler compiler = getLastCompiler();
+            compiler.markTranspilationFinished();
+            Node script = root.getFirstChild();
+            Node letDecl = IR.let(IR.name("y"), IR.number(2)).srcrefTree(script);
+            script.addChildToBack(letDecl);
+            compiler.reportChangeToEnclosingScope(script);
+          }
+        };
+
+    test("var x = 1;", "var x = 1; let y = 2;");
+  }
+
+  @Test
+  public void testPostTranspilationStillChecksCompilerAllowableFeatures() {
+    otherPass =
+        new CompilerPass() {
+          @Override
+          public void process(Node externs, Node root) {
+            AbstractCompiler compiler = getLastCompiler();
+            compiler.setAllowableFeatures(FeatureSet.ES5);
+            compiler.markTranspilationFinished();
+            Node script = root.getFirstChild();
+            Node letDecl = IR.let(IR.name("y"), IR.number(2)).srcrefTree(script);
+            script.addChildToBack(letDecl);
+            compiler.reportChangeToEnclosingScope(script);
+          }
+        };
+
+    IllegalStateException e =
+        assertThrows(IllegalStateException.class, () -> testSame("var x = 1;"));
+    assertThat(e).hasMessageThat().contains("AST should not contain let declaration");
+  }
+
+  @Test
+  public void testHaltingErrorSkipsTypeAndFeatureValidation() {
+    checkTypeInformation = true;
+    enableTypeCheck();
+    replaceTypesWithColors();
+    DiagnosticType haltingError = DiagnosticType.error("JSC_TEST_HALTING", "Halting test error");
+    otherPass =
+        new CompilerPass() {
+          @Override
+          public void process(Node externs, Node root) {
+            AbstractCompiler compiler = getLastCompiler();
+            Node script = root.getFirstChild();
+            script.addChildToBack(IR.exprResult(IR.number(42)).srcrefTree(script));
+            NodeUtil.addFeatureToScript(script, FeatureSet.Feature.LET_DECLARATIONS, compiler);
+            compiler.setAllowableFeatures(FeatureSet.ES5);
+            compiler.report(JSError.make(script, haltingError));
+            compiler.reportChangeToEnclosingScope(script);
+          }
+        };
+
+    testError("var x = 1;", haltingError);
+  }
+
+  @Test
+  public void testSkipNonTranspilationPassesAllowsUndeclaredJscompInVarCheck() {
+    otherPass =
+        new CompilerPass() {
+          @Override
+          public void process(Node externs, Node root) {
+            Compiler compiler = getLastCompiler();
+            compiler.getOptions().setSkipNonTranspilationPasses(true);
+            compiler.setLifeCycleStage(LifeCycleStage.NORMALIZED);
+          }
+        };
+    testSame("$jscomp;");
+
+    RuntimeException e = assertThrows(RuntimeException.class, () -> testSame("undeclaredVar;"));
+    assertThat(e).hasMessageThat().contains("Unexpected variable undeclaredVar");
+  }
+
+  @Test
+  public void testSkipNonTranspilationPassesAllowsMixedJscompConstness() {
+    otherPass =
+        new CompilerPass() {
+          @Override
+          public void process(Node externs, Node root) {
+            Compiler compiler = getLastCompiler();
+            compiler.getOptions().setSkipNonTranspilationPasses(true);
+            Node script = root.getFirstChild();
+            Node constJscomp = IR.name("$jscomp");
+            constJscomp.putBooleanProp(Node.IS_CONSTANT_NAME, true);
+            script.addChildToBack(IR.exprResult(constJscomp).srcrefTree(script));
+            compiler.reportChangeToEnclosingScope(script);
+            compiler.setLifeCycleStage(LifeCycleStage.NORMALIZED);
+          }
+        };
+
+    test("$jscomp;", "$jscomp; $jscomp;");
   }
 }

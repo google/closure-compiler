@@ -19,6 +19,7 @@ import static com.google.common.base.Preconditions.checkState;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.collect.ImmutableSet;
+import com.google.javascript.jscomp.AstValidator.TypeInfoValidation;
 import com.google.javascript.jscomp.NodeTraversal.AbstractPostOrderCallback;
 import com.google.javascript.rhino.JSDocInfo;
 import com.google.javascript.rhino.Node;
@@ -38,12 +39,24 @@ class ValidityCheck implements CompilerPass {
 
   private final AbstractCompiler compiler;
   private final ChangeTracker changeTracker;
-  private final AstValidator astValidator;
+  private final boolean checkTypeInformation;
 
   ValidityCheck(AbstractCompiler compiler) {
+    this(compiler, /* checkTypeInformation= */ false);
+  }
+
+  /**
+   * Package-private constructor allowing tests to opt into {@link TypeInfoValidation} checks.
+   *
+   * <p>{@code checkTypeInformation} defaults to {@code false} until {@code inferTypes} vs. {@code
+   * checkTypes} phase tracking is separated and the remaining optimization passes that construct
+   * raw {@code IR.*} expression nodes are migrated to {@link AstFactory}.
+   */
+  @VisibleForTesting
+  ValidityCheck(AbstractCompiler compiler, boolean checkTypeInformation) {
     this.compiler = compiler;
     this.changeTracker = compiler.getChangeTracker();
-    this.astValidator = new AstValidator(compiler);
+    this.checkTypeInformation = checkTypeInformation;
   }
 
   @Override
@@ -54,8 +67,20 @@ class ValidityCheck implements CompilerPass {
     checkExternProperties(externs);
   }
 
-  /** Check that the AST is structurally accurate. */
+  /** Check that the AST is structurally accurate and satisfies active phase type/feature checks. */
   private void checkAst(Node externs, Node root) {
+    AstValidator astValidator =
+        new AstValidator(
+            compiler,
+            /* validateScriptFeatures= */ !compiler.hasHaltingErrors()
+                && !compiler.hasFinishedTranspilation());
+    if (checkTypeInformation && !compiler.hasHaltingErrors()) {
+      if (compiler.hasOptimizationColors()) {
+        astValidator.setTypeValidationMode(TypeInfoValidation.COLOR);
+      } else if (compiler.hasTypeCheckingRun() && compiler.hasJsTypeRegistry()) {
+        astValidator.setTypeValidationMode(TypeInfoValidation.JSTYPE);
+      }
+    }
     astValidator.validateCodeRoot(externs);
     astValidator.validateCodeRoot(root);
   }
@@ -137,7 +162,14 @@ class ValidityCheck implements CompilerPass {
     public void visit(NodeTraversal t, Node n, Node parent) {
       if (n.isName()) {
         String name = n.getString();
-        if (n.getString().isEmpty()) {
+        if (name.isEmpty() || NodeUtil.isNonlocalModuleExportName(n)) {
+          return;
+        }
+        // In transpile-only mode, Compiler.initOptions forces RuntimeLibraryMode.NO_OP so
+        // `/** @const */ var $jscomp` from js/base.js is not injected. Pre-normalization passes
+        // (e.g. Es6RewriteModulesToCommonJsModules) emit `$jscomp` with IS_CONSTANT_NAME == false
+        // while post-normalization AstFactory.createJscomp() sets IS_CONSTANT_NAME == true.
+        if (name.equals("$jscomp") && compiler.getOptions().getSkipNonTranspilationPasses()) {
           return;
         }
 

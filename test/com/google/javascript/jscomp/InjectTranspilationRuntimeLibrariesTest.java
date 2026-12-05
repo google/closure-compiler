@@ -171,6 +171,22 @@ public class InjectTranspilationRuntimeLibrariesTest {
   }
 
   @Test
+  public void testPublicClassFields_protoFieldInjectsGlobal_ordinaryFieldDoesNot() {
+    ImmutableSet<String> injectedForProto =
+        parseAndRunInjectionPass("class A { __proto__ = 1; }");
+    assertThat(injectedForProto).contains("util/global");
+
+    setup();
+    ImmutableSet<String> injectedForComputedProto =
+        parseAndRunInjectionPass("class A { ['__proto__'] = 1; }");
+    assertThat(injectedForComputedProto).contains("util/global");
+
+    setup();
+    ImmutableSet<String> injectedForOrdinary = parseAndRunInjectionPass("class A { x = 1; }");
+    assertThat(injectedForOrdinary).isEmpty();
+  }
+
+  @Test
   public void testInjectRuntimeLibraries_forceInject() {
     Compiler compiler = new Compiler();
     CompilerOptions options = new CompilerOptions();

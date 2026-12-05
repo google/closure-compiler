@@ -39,6 +39,7 @@ import com.google.debugging.sourcemap.SourceMapGeneratorV3;
 import com.google.debugging.sourcemap.proto.Mapping.OriginalMapping;
 import com.google.debugging.sourcemap.proto.Mapping.OriginalMapping.Precision;
 import com.google.javascript.jscomp.Compiler.ScriptNodeLicensesOnlyTracker;
+import com.google.javascript.jscomp.CompilerOptions.DevMode;
 import com.google.javascript.jscomp.CompilerOptions.LanguageMode;
 import com.google.javascript.jscomp.CompilerOptions.SegmentOfCompilationToRun;
 import com.google.javascript.jscomp.base.Tri;
@@ -50,6 +51,7 @@ import com.google.javascript.jscomp.serialization.SourceFilePool;
 import com.google.javascript.jscomp.serialization.StringPool;
 import com.google.javascript.jscomp.serialization.TypedAst;
 import com.google.javascript.jscomp.testing.TestExternsBuilder;
+import com.google.javascript.rhino.IR;
 import com.google.javascript.rhino.InputId;
 import com.google.javascript.rhino.Node;
 import com.google.javascript.rhino.StaticSourceFile;
@@ -3795,7 +3797,6 @@ public final class CompilerTest {
             "Precondition for pass renameProperties failed: "
                 + "requires assumePropertiesAreStaticallyAnalyzable to be enabled");
   }
-
   @Test
   public void jsTypeRegistryState_cannotInitTypeRegistryMultipleTimes() {
     Compiler compiler = new Compiler();
@@ -3980,5 +3981,117 @@ public final class CompilerTest {
     assertThat(compiler.buildKnownSymbolTable()).isNotNull();
     assertThat(compiler.getJsTypeRegistryState())
         .isEqualTo(AbstractCompiler.JsTypeRegistryState.CLEARED);
+  }
+
+  private static PassFactory createUnrecordedLetInjectorPass() {
+    return PassFactory.builder()
+        .setName("injectUnrecordedLet")
+        .setInternalFactory(compiler ->
+            (externs, root) -> {
+              Node script = root.getFirstChild();
+              script.addChildToBack(IR.let(IR.name("y"), IR.number(2)).srcrefTree(script));
+              compiler.reportChangeToEnclosingScope(script);
+            })
+        .build();
+  }
+
+  @Test
+  public void testWhitespaceOnlyPassesRunsValidityCheckUnderDevModeEveryPass() {
+    for (DevMode devMode : ImmutableList.of(DevMode.OFF, DevMode.EVERY_PASS)) {
+      CompilerOptions options = new CompilerOptions();
+      options.setDevMode(devMode);
+      Compiler compiler = new Compiler();
+      compiler.setPassConfig(
+          new PassConfig.PassConfigDelegate(new DefaultPassConfig(options)) {
+            @Override
+            protected PassListBuilder getWhitespaceOnlyPasses() {
+              PassListBuilder passes = new PassListBuilder(options);
+              passes.maybeAdd(createUnrecordedLetInjectorPass());
+              return passes;
+            }
+          });
+      compiler.init(
+          ImmutableList.of(SourceFile.fromCode("externs.js", "")),
+          ImmutableList.of(SourceFile.fromCode("input.js", "var x = 1;")),
+          options);
+      compiler.parse();
+
+      if (devMode == DevMode.OFF) {
+        compiler.whitespaceOnlyPasses();
+      } else {
+        RuntimeException ex = assertThrows(RuntimeException.class, compiler::whitespaceOnlyPasses);
+        assertThat(ex)
+            .hasMessageThat()
+            .contains("SCRIPT node should be marked as containing feature let declaration");
+      }
+    }
+  }
+
+  @Test
+  public void testTranspileAndDontCheckRunsValidityCheckUnderDevModeEveryPass() {
+    for (DevMode devMode : ImmutableList.of(DevMode.OFF, DevMode.EVERY_PASS)) {
+      CompilerOptions options = new CompilerOptions();
+      options.setSkipNonTranspilationPasses(true);
+      options.setDevMode(devMode);
+      Compiler compiler = new Compiler();
+      compiler.setPassConfig(
+          new PassConfig.PassConfigDelegate(new DefaultPassConfig(options)) {
+            @Override
+            protected PassListBuilder getTranspileOnlyPasses() {
+              PassListBuilder passes = new PassListBuilder(options);
+              passes.maybeAdd(createUnrecordedLetInjectorPass());
+              return passes;
+            }
+          });
+      compiler.init(
+          ImmutableList.of(SourceFile.fromCode("externs.js", "")),
+          ImmutableList.of(SourceFile.fromCode("input.js", "var x = 1;")),
+          options);
+      compiler.parse();
+
+      if (devMode == DevMode.OFF) {
+        compiler.transpileAndDontCheck();
+      } else {
+        RuntimeException ex = assertThrows(RuntimeException.class, compiler::transpileAndDontCheck);
+        assertThat(ex)
+            .hasMessageThat()
+            .contains("SCRIPT node should be marked as containing feature let declaration");
+      }
+    }
+  }
+
+  @Test
+  public void testRunCustomPassesRunsValidityCheckUnderDevModeEveryPass() {
+    for (DevMode devMode : ImmutableList.of(DevMode.OFF, DevMode.EVERY_PASS)) {
+      CompilerOptions options = new CompilerOptions();
+      CompilationLevel.WHITESPACE_ONLY.setOptionsForCompilationLevel(options);
+      options.setDevMode(devMode);
+      options.addCustomPass(
+          CustomPassExecutionTime.BEFORE_CHECKS,
+          (externs, root) -> {
+            Node script = root.getFirstChild();
+            script.addChildToBack(IR.let(IR.name("y"), IR.number(2)).srcrefTree(script));
+          });
+      Compiler compiler = new Compiler();
+      compiler.setPassConfig(
+          new PassConfig.PassConfigDelegate(new DefaultPassConfig(options)) {
+            @Override
+            protected PassListBuilder getWhitespaceOnlyPasses() {
+              return new PassListBuilder(options);
+            }
+          });
+      SourceFile externs = SourceFile.fromCode("externs.js", "");
+      SourceFile input = SourceFile.fromCode("input.js", "var x = 1;");
+
+      if (devMode == DevMode.OFF) {
+        compiler.compile(externs, input, options);
+      } else {
+        RuntimeException ex =
+            assertThrows(RuntimeException.class, () -> compiler.compile(externs, input, options));
+        assertThat(ex)
+            .hasMessageThat()
+            .contains("SCRIPT node should be marked as containing feature let declaration");
+      }
+    }
   }
 }

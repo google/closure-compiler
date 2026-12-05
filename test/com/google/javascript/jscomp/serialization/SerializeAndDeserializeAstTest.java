@@ -888,6 +888,44 @@ public final class SerializeAndDeserializeAstTest extends CompilerTestCase {
   }
 
   @Test
+  public void shadowAsts_preservesContextStackForFollowingFeatures() throws IOException {
+    Result result =
+        runWithoutExpected(
+            externs(new TestExternsBuilder().addClosureExterns().build()),
+            srcs(
+                """
+                /** @closureUnaware @fileoverview */
+                goog.module('test');
+
+                /** @closureUnaware */
+                (function() {
+                  const x = 5;
+                })();
+
+                const a = 1;
+                exports.obj = {a};
+                """));
+
+    Node mainScript = result.sourceRoot.getOnlyChild();
+    checkState(mainScript.isScript(), mainScript);
+    assertThat(mainScript.getFeatureSet())
+        .isEqualTo(
+            FeatureSet.BARE_MINIMUM.with(
+                Feature.CONST_DECLARATIONS, Feature.SHORTHAND_OBJECT_PROPERTIES));
+  }
+
+  @Test
+  public void serializesImportMetaFeature() throws IOException {
+    Result result =
+        testAndReturnResult(
+            srcs("export const u = import.meta;"), expected("export const u = import.meta;"));
+
+    Node script = result.sourceRoot.getOnlyChild();
+    checkState(script.isScript(), script);
+    assertThat(((FeatureSet) script.getFeatureSet()).contains(Feature.IMPORT_META)).isTrue();
+  }
+
+  @Test
   public void includesRuntimeLibraryPaths() throws IOException {
     enableGatherExternProperties();
     this.runtimeLibraries = ImmutableList.of("base", "es6/string");

@@ -572,6 +572,27 @@ use(closure.legacy.destructured.module.a, closure.legacy.destructured.module.a.d
   }
 
   @Test
+  public void testGoogRequireDestructuringWithVarForDeclareModuleId() {
+    test(
+        srcs(
+            CLOSURE_BASE,
+            SourceFile.fromCode("es6.js", "export var x; goog.declareModuleId('my.es6');"),
+            SourceFile.fromCode(
+                "goog.js",
+                "goog.module('closure.module'); var {x} = goog.require('my.es6'); use(x);")),
+        expected(
+            CLOSURE_BASE,
+            SourceFile.fromCode(
+                "es6.js",
+                """
+                var x$$module$es6;/** @const */ var module$es6={};
+                /** @const */ module$es6.x=x$$module$es6;
+                """),
+            SourceFile.fromCode(
+                "goog.js", "goog.module('closure.module'); const x = module$es6.x; use(x);")));
+  }
+
+  @Test
   public void testGoogRequireForDeclareModuleId_inGoogLoadModule() {
     test(
         srcs(

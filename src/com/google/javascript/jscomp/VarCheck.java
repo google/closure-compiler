@@ -221,6 +221,14 @@ class VarCheck implements ScopedCallback, CompilerPass {
         return;
       }
 
+      if (validityCheck
+          && varName.equals("$jscomp")
+          && compiler.getOptions().getSkipNonTranspilationPasses()) {
+        // In transpile-only mode, Compiler.initOptions forces RuntimeLibraryMode.NO_OP (no
+        // js/base.js injection), while transpilation passes still emit `$jscomp.*` references.
+        return;
+      }
+
       this.handleUndeclaredVariableRef(t, n);
       scope.getGlobalScope().declare(varName, n, compiler.getSynthesizedExternsInput());
 

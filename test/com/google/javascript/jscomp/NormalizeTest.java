@@ -1888,6 +1888,7 @@ public final class NormalizeTest extends CompilerTestCase {
   @Test
   public void testSplitExportDeclarationWithConst() {
     test("export const a = 17;", "const a = 17; export {a as a};");
+    test("export const fn = () => 1;", "const fn = () => { return 1; }; export {fn as fn};");
   }
 
   @Test

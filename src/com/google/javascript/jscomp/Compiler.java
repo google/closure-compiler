@@ -1321,7 +1321,12 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
     Tracer t = newTracer("runWhitespaceOnlyPasses");
     try {
       for (PassFactory pf : getPassConfig().getWhitespaceOnlyPasses().build()) {
+        pf.validatePreconditions(this.options);
+        pf.validateStatePreconditions(this);
         pf.create(this).process(externsRoot, jsRoot);
+        if (options.getDevMode() == DevMode.EVERY_PASS) {
+          runValidityCheck();
+        }
       }
     } finally {
       stopTracer(t, "runWhitespaceOnlyPasses");
@@ -1348,9 +1353,14 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
         if (hasErrors()) {
           return;
         }
+        pf.validatePreconditions(this.options);
+        pf.validateStatePreconditions(this);
         beforePass(pf.getName());
         pf.create(this).process(externsRoot, jsRoot);
         afterPass(pf.getName());
+        if (options.getDevMode() == DevMode.EVERY_PASS) {
+          runValidityCheck();
+        }
       }
     } finally {
       stopTracer(t, "runTranspileOnlyPasses");
@@ -1418,6 +1428,9 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
     try {
       for (CompilerPass p : customPasses) {
         process(p);
+        if (options.getDevMode() == DevMode.EVERY_PASS) {
+          runValidityCheck();
+        }
       }
     } finally {
       stopTracer(t, "runCustomPasses");
@@ -3257,6 +3270,11 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
         getOptimizationPassesToRunInCurrentSegment(
             segmentOfCompilationToRun, allOptimizationPassesToRun);
 
+    if (segmentOfCompilationToRun == SegmentOfCompilationToRun.OPTIMIZATIONS_SECOND_HALF) {
+      // Transpilation already ran during OPTIMIZATIONS_FIRST_HALF before state was saved.
+      markTranspilationFinished();
+    }
+
     // note whether any script gets transpiled
     markTranspiledFiles();
 
@@ -3267,6 +3285,8 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
   }
 
   void performFinalizations() {
+    // Stage 3 finalizations always run after Stage 2 transpilation has completed.
+    markTranspilationFinished();
     ImmutableList<PassFactory> finalizations = getPassConfig().getFinalizations().build();
     if (finalizations.isEmpty()) {
       return;
@@ -3820,6 +3840,9 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
   /** Did any source file need any feature transpiled */
   private boolean transpiledFiles = false;
 
+  /** Whether transpilation passes have finished for this compilation. */
+  private boolean transpilationFinished = false;
+
   /** Names exported by goog.exportSymbol. */
   private final LinkedHashSet<String> exportedNames = new LinkedHashSet<>();
 
@@ -3862,6 +3885,16 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
   @Override
   public boolean getTranspiledFiles() {
     return this.transpiledFiles;
+  }
+
+  @Override
+  boolean hasFinishedTranspilation() {
+    return this.transpilationFinished;
+  }
+
+  @Override
+  void markTranspilationFinished() {
+    this.transpilationFinished = true;
   }
 
   public void setTranspiledFiles(boolean transpiledFiles) {
@@ -4099,6 +4132,15 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
       checkNotNull(next, "Must provide at least one source");
       checkNotModule(
           next, "Cannot remove synthetic code input until modules are rewritten: %s", next);
+      FeatureSet syntheticFeatures = NodeUtil.getFeatureSetOfScript(astRoot);
+      if (syntheticFeatures != null) {
+        FeatureSet nextFeatures = NodeUtil.getFeatureSetOfScript(next);
+        if (nextFeatures == null) {
+          next.setFeatureSet(syntheticFeatures);
+        } else if (!nextFeatures.contains(syntheticFeatures)) {
+          next.setFeatureSet(nextFeatures.union(syntheticFeatures));
+        }
+      }
       next.addChildrenToFront(astRoot.removeChildren());
       reportChangeToChangeScope(next);
     }

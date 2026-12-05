@@ -468,17 +468,15 @@ public class TranspilationPasses {
   }
 
   static void postTranspileCheckUnsupportedFeaturesRemoved(AbstractCompiler compiler) {
+    // Per-SCRIPT FeatureSet tracking is only required up through transpilation; post-transpilation
+    // optimization passes may move or inline code across scripts without updating SCRIPT
+    // FeatureSets.
+    compiler.markTranspilationFinished();
     FeatureSet outputFeatures = compiler.getOptions().getOutputFeatureSet();
     FeatureSet currentFeatures = compiler.getAllowableFeatures();
     // features modules, importMeta and Dynamic module import may exist in the output even though
     // unsupported
-    if (compiler.getOptions().getChunkOutputType() == ChunkOutputType.ES_MODULES) {
-      currentFeatures =
-          currentFeatures
-              .without(Feature.MODULES)
-              .without(Feature.IMPORT_META)
-              .without(Feature.DYNAMIC_IMPORT);
-    }
+    currentFeatures = currentFeatures.without(getPreservedEsModuleFeatures(compiler.getOptions()));
 
     if (outputFeatures.getFeatures().isEmpty()) {
       // In some cases (e.g. targets built using `gen_closurized_js`), the outputFeatures is not
@@ -553,17 +551,14 @@ public class TranspilationPasses {
       // The only thing we need to do is mark them as not present in the AST.
       featuresToMarkRemoved = featuresToMarkRemoved.with(Feature.NUMERIC_SEPARATOR);
     }
-    if (options.getChunkOutputType() != ChunkOutputType.ES_MODULES) {
-      // Default output mode of JSCompiler is a script, unless chunkOutputType is set to
-      // `ES_MODULES` where each output chunk is an ES module.
-      featuresToMarkRemoved = featuresToMarkRemoved.with(Feature.MODULES);
-      // Since import.meta cannot be transpiled, it is passed-through when the output format
-      // is a module. Otherwise it must be marked removed.
-      featuresToMarkRemoved = featuresToMarkRemoved.with(Feature.IMPORT_META);
-      // Dynamic imports are preserved for open source output only when the chunk output type is
-      // ES_MODULES
-      featuresToMarkRemoved = featuresToMarkRemoved.with(Feature.DYNAMIC_IMPORT);
-    }
+    // Default output mode of JSCompiler is a script, unless chunkOutputType is set to
+    // `ES_MODULES` where each output chunk is an ES module, or transpile-only mode preserves
+    // ES module features.
+    FeatureSet moduleFeaturesToRemove =
+        FeatureSet.BARE_MINIMUM
+            .with(Feature.MODULES, Feature.IMPORT_META, Feature.DYNAMIC_IMPORT)
+            .without(getPreservedEsModuleFeatures(options));
+    featuresToMarkRemoved = featuresToMarkRemoved.with(moduleFeaturesToRemove);
 
     if (options.needsTranspilationFrom(
         FeatureSet.BARE_MINIMUM.with(
@@ -609,5 +604,25 @@ public class TranspilationPasses {
         featuresToMarkRemoved.with(Feature.ES_NEXT_RUNTIME, Feature.ES_UNSTABLE_RUNTIME);
 
     return createFeatureRemovalPass(passName, featuresToMarkRemoved);
+  }
+
+  private static FeatureSet getPreservedEsModuleFeatures(CompilerOptions options) {
+    if (options.getChunkOutputType() == ChunkOutputType.ES_MODULES) {
+      return FeatureSet.BARE_MINIMUM.with(
+          Feature.MODULES, Feature.IMPORT_META, Feature.DYNAMIC_IMPORT);
+    }
+    if (!options.getSkipNonTranspilationPasses()) {
+      return FeatureSet.BARE_MINIMUM;
+    }
+    // Transpile-only mode omits forbidDynamicImportUsage / rewriteDynamicImport, so dynamic
+    // import nodes remain in the AST regardless of Es6ModuleTranspilation.
+    return switch (options.getEs6ModuleTranspilation()) {
+      case NONE, RELATIVIZE_IMPORT_PATHS ->
+          FeatureSet.BARE_MINIMUM.with(
+              Feature.MODULES, Feature.IMPORT_META, Feature.DYNAMIC_IMPORT);
+      case TO_COMMON_JS_LIKE_MODULES ->
+          FeatureSet.BARE_MINIMUM.with(Feature.IMPORT_META, Feature.DYNAMIC_IMPORT);
+      case COMPILE -> FeatureSet.BARE_MINIMUM.with(Feature.DYNAMIC_IMPORT);
+    };
   }
 }

@@ -154,7 +154,7 @@ public class InstrumentAsyncContext implements CompilerPass, NodeTraversal.Callb
         instrumentGeneratorFunction(t, n, context);
       } else {
         checkState(n.isAsyncFunction());
-        instrumentAsyncFunction(n, t.getInput(), context);
+        instrumentAsyncFunction(t, n, context);
       }
     }
   }
@@ -438,7 +438,7 @@ public class InstrumentAsyncContext implements CompilerPass, NodeTraversal.Callb
     }
     inner.getLastChild().replaceWith(generatorBody);
 
-    generatorBody = addFinallySuspend(generatorBody, functionContext);
+    generatorBody = addFinallySuspend(t, generatorBody, functionContext);
     generatorBody.addChildToFront(IR.exprResult(functionContext.resume()));
     Node newOuterBody =
         IR.block(
@@ -460,9 +460,6 @@ public class InstrumentAsyncContext implements CompilerPass, NodeTraversal.Callb
 
     compiler.reportChangeToChangeScope(f);
     compiler.reportChangeToChangeScope(inner);
-    // Instrumentation may move functions into a new nested scope.
-    NodeUtil.addFeatureToScript(
-        t.getCurrentScript(), Feature.BLOCK_SCOPED_FUNCTION_DECLARATION, compiler);
   }
 
   void instrumentGeneratorMethod(NodeTraversal t, Node f, FunctionContext functionContext) {
@@ -503,7 +500,7 @@ public class InstrumentAsyncContext implements CompilerPass, NodeTraversal.Callb
 
     // Add a finally-suspend wrapper and an initial resume call around the original generator body
     // (which has already had its yields/awaits instrumented).
-    Node generatorBody = addFinallySuspend(f.getLastChild(), functionContext);
+    Node generatorBody = addFinallySuspend(t, f.getLastChild(), functionContext);
     generatorBody.addChildToFront(IR.exprResult(functionContext.resume()));
 
     // Look for references to `arguments`.  If found, add an extra parameter to the inner method.
@@ -591,9 +588,6 @@ public class InstrumentAsyncContext implements CompilerPass, NodeTraversal.Callb
     compiler.reportChangeToChangeScope(f);
     compiler.reportChangeToChangeScope(newInnerMethod);
     compiler.reportChangeToEnclosingScope(f.getParent());
-    // Instrumentation may move functions into a new nested scope.
-    NodeUtil.addFeatureToScript(
-        t.getCurrentScript(), Feature.BLOCK_SCOPED_FUNCTION_DECLARATION, compiler);
   }
 
   private ArgParamPair simplifyParameter(Node param, NodeTraversal t) {
@@ -675,10 +669,10 @@ public class InstrumentAsyncContext implements CompilerPass, NodeTraversal.Callb
    * Given an async function node, instrument it by wrapping the body in a try-finally and adding an
    * "start" call to the front.
    */
-  void instrumentAsyncFunction(Node f, CompilerInput input, FunctionContext functionContext) {
+  void instrumentAsyncFunction(NodeTraversal t, Node f, FunctionContext functionContext) {
     // Add a variable to the front of the body
     Node block = f.getLastChild();
-    Node newBlock = addFinallySuspend(block, functionContext);
+    Node newBlock = addFinallySuspend(t, block, functionContext);
     newBlock.addChildToFront(
         createFactoryCall(functionContext.factoryName).srcrefTreeIfMissing(newBlock));
     addSuspendResumeVarsAfter(newBlock.getFirstChild(), functionContext);
@@ -693,12 +687,15 @@ public class InstrumentAsyncContext implements CompilerPass, NodeTraversal.Callb
   /**
    * Replace a function body with a new body containing only try (original body) finally (suspend).
    */
-  Node addFinallySuspend(Node block, FunctionContext functionContext) {
+  Node addFinallySuspend(NodeTraversal t, Node block, FunctionContext functionContext) {
     Node placeholder = IR.empty();
     block.replaceWith(placeholder);
     Node finallyBlock = IR.block(IR.exprResult(functionContext.suspend()));
     Node newBlock = IR.block(IR.tryFinally(block, finallyBlock)).srcrefTreeIfMissing(block);
     placeholder.replaceWith(newBlock);
+    // Wrapping a function body in try-finally may move function declarations into a nested block.
+    NodeUtil.addFeatureToScript(
+        t.getCurrentScript(), Feature.BLOCK_SCOPED_FUNCTION_DECLARATION, compiler);
     return newBlock;
   }
 

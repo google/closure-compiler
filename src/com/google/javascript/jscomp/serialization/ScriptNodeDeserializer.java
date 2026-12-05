@@ -156,6 +156,7 @@ final class ScriptNodeDeserializer {
         shadowRoot.getFirstFirstChild().clonePropsFrom(closureUnawareSubtreeTemplateNode);
 
         n.setClosureUnawareShadow(shadowRoot);
+        contextStack.removeLast();
         return n;
       }
       int children = astNode.getChildCount();

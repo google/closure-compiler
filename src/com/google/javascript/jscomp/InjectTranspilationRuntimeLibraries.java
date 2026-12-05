@@ -20,6 +20,7 @@ import com.google.javascript.jscomp.js.RuntimeJsLibManager;
 import com.google.javascript.jscomp.parsing.parser.FeatureSet;
 import com.google.javascript.jscomp.parsing.parser.FeatureSet.Feature;
 import com.google.javascript.rhino.Node;
+import java.util.Objects;
 
 /**
  * Injects JS library code that may be needed by the transpiled form of the input source code.
@@ -37,6 +38,7 @@ public final class InjectTranspilationRuntimeLibraries implements CompilerPass {
 
   private final RuntimeJsLibManager runtimeLibs;
   private boolean injectedClassExtendsLibraries;
+  private boolean injectedGlobalForProtoField;
   private final boolean shouldInstrumentAsyncContext;
 
   public InjectTranspilationRuntimeLibraries(AbstractCompiler compiler) {
@@ -49,6 +51,7 @@ public final class InjectTranspilationRuntimeLibraries implements CompilerPass {
     this.compiler = compiler;
     this.runtimeLibs = compiler.getRuntimeJsLibManager();
     this.injectedClassExtendsLibraries = false;
+    this.injectedGlobalForProtoField = false;
     this.shouldInstrumentAsyncContext = shouldInstrumentAsyncContext;
   }
 
@@ -110,6 +113,12 @@ public final class InjectTranspilationRuntimeLibraries implements CompilerPass {
 
     if (mustBeCompiledAway.contains(Feature.CLASS_GETTER_SETTER)) {
       runtimeLibs.injectLibForField("$jscomp.global");
+    } else if (used.contains(Feature.PUBLIC_CLASS_FIELDS)) {
+      boolean transpilePublicClassFields = mustBeCompiledAway.contains(Feature.PUBLIC_CLASS_FIELDS);
+      NodeUtil.visitPostOrder(
+          root,
+          (n) -> checkForClassProtoField(n, transpilePublicClassFields),
+          (unused) -> !this.injectedGlobalForProtoField);
     }
 
     if (mustBeCompiledAway.contains(Feature.GENERATORS)) {
@@ -183,6 +192,25 @@ public final class InjectTranspilationRuntimeLibraries implements CompilerPass {
       // expressions for such cases.
       runtimeLibs.injectLibForField("$jscomp.arrayFromIterable");
       injectedClassExtendsLibraries = true;
+    }
+  }
+
+  private void checkForClassProtoField(Node n, boolean transpilePublicClassFields) {
+    if (injectedGlobalForProtoField) {
+      return;
+    }
+    // Match Es6NormalizeClasses.createObjectDotDefineProperty(), which only emits
+    // `$jscomp.global.Object.defineProperty` when rewriting a "__proto__" class field.
+    boolean needsDefineProperty =
+        (n.isMemberFieldDef()
+                && n.getString().equals("__proto__")
+                && (transpilePublicClassFields || (n.isStaticMember() && n.hasChildren())))
+            || (n.isComputedFieldDef()
+                && Objects.equals(NodeUtil.getStringValue(n.getFirstChild()), "__proto__")
+                && (transpilePublicClassFields || (n.isStaticMember() && n.hasTwoChildren())));
+    if (needsDefineProperty) {
+      runtimeLibs.injectLibForField("$jscomp.global");
+      injectedGlobalForProtoField = true;
     }
   }
 }

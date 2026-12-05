@@ -27,6 +27,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.errorprone.annotations.CanIgnoreReturnValue;
 import com.google.javascript.jscomp.ChangeTracker;
+import com.google.javascript.jscomp.parsing.parser.FeatureSet;
 import com.google.javascript.jscomp.resources.ResourceLoader;
 import com.google.javascript.rhino.IR;
 import com.google.javascript.rhino.Node;
@@ -397,6 +398,14 @@ public final class RuntimeJsLibManager {
 
     // Insert the code immediately after the last-inserted runtime library, if any.
     Node parent = nodeForCodeInsertion.get();
+    checkState(parent.isScript(), parent);
+    FeatureSet injectedFeatures = (FeatureSet) checkNotNull(ast.getFeatureSet(), ast);
+    FeatureSet parentFeatures = (FeatureSet) parent.getFeatureSet();
+    if (parentFeatures == null) {
+      parent.setFeatureSet(injectedFeatures);
+    } else if (!parentFeatures.contains(injectedFeatures)) {
+      parent.setFeatureSet(parentFeatures.union(injectedFeatures));
+    }
     if (lastInjectedLibrary == null) {
       parent.addChildrenToFront(firstChild);
     } else {

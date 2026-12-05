@@ -161,6 +161,7 @@ public final class FeatureCollector {
           addScriptFeature(Feature.OPTIONAL_CHAINING);
       case COALESCE -> addScriptFeature(Feature.NULL_COALESCE_OP);
       case DYNAMIC_IMPORT -> addScriptFeature(Feature.DYNAMIC_IMPORT);
+      case IMPORT_META -> addScriptFeature(Feature.IMPORT_META);
       case ASSIGN_OR, ASSIGN_AND -> addScriptFeature(Feature.LOGICAL_ASSIGNMENT);
       case ASSIGN_COALESCE -> {
         addScriptFeature(Feature.NULL_COALESCE_OP);

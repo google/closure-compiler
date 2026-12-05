@@ -23,6 +23,8 @@ import com.google.javascript.jscomp.AstValidator;
 import com.google.javascript.jscomp.CompilationLevel;
 import com.google.javascript.jscomp.Compiler;
 import com.google.javascript.jscomp.CompilerOptions;
+import com.google.javascript.jscomp.CompilerOptions.DevMode;
+import com.google.javascript.jscomp.CompilerOptions.Es6ModuleTranspilation;
 import com.google.javascript.jscomp.CompilerOptions.LanguageMode;
 import com.google.javascript.jscomp.js.RuntimeJsLibManager.RuntimeLibraryMode;
 import org.jspecify.annotations.Nullable;
@@ -174,5 +176,72 @@ public final class TranspileOnlyIntegrationTest extends IntegrationTestCase {
           })();
         }
         """);
+  }
+
+  @Test
+  public void testDevModeEveryPass_es6ModuleToCommonJsWithClassExtends() {
+    options.setDevMode(DevMode.EVERY_PASS);
+    options.setEs6ModuleTranspilation(Es6ModuleTranspilation.TO_COMMON_JS_LIKE_MODULES);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT5);
+
+    Compiler compiler = compile(options, "export class A {} class B extends A {}");
+
+    assertThat(compiler.getErrors()).isEmpty();
+    assertThat(compiler.getWarnings()).isEmpty();
+  }
+
+  @Test
+  public void testDevModeEveryPass_es6ModuleNonePreservesModules() {
+    options.setDevMode(DevMode.EVERY_PASS);
+    options.setEs6ModuleTranspilation(Es6ModuleTranspilation.NONE);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT5);
+
+    Compiler compiler =
+        compile(
+            options,
+            new String[] {
+              "export const x = 1;", "import {x} from './i0.js'; export const y = () => x;",
+            });
+
+    assertThat(compiler.getErrors()).isEmpty();
+    assertThat(compiler.getWarnings()).isEmpty();
+    assertThat(compiler.toSource(compiler.getRoot().getLastChild().getLastChild()))
+        .isEqualTo(
+            "import{x as x$jscomp$0}from\"./i0.js\";var y=function(){return x$jscomp$0};export{y as"
+                + " y}");
+  }
+
+  @Test
+  public void testDevModeEveryPass_es6ModuleRelativizeImportPathsPreservesModules() {
+    options.setDevMode(DevMode.EVERY_PASS);
+    options.setEs6ModuleTranspilation(Es6ModuleTranspilation.RELATIVIZE_IMPORT_PATHS);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT5);
+
+    Compiler compiler =
+        compile(
+            options,
+            new String[] {
+              "export const x = 1;", "import {x} from './i0.js'; export const y = () => x;",
+            });
+
+    assertThat(compiler.getErrors()).isEmpty();
+    assertThat(compiler.getWarnings()).isEmpty();
+    assertThat(compiler.toSource(compiler.getRoot().getLastChild().getLastChild()))
+        .isEqualTo(
+            "import{x as x$jscomp$0}from\"./i0.js\";var y=function(){return x$jscomp$0};export{y as"
+                + " y}");
+  }
+
+  @Test
+  public void testDevModeEveryPass_toCommonJsPreservesDynamicImportAndImportMeta() {
+    options.setDevMode(DevMode.EVERY_PASS);
+    options.setEs6ModuleTranspilation(Es6ModuleTranspilation.TO_COMMON_JS_LIKE_MODULES);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT_2020);
+
+    Compiler compiler =
+        compile(options, "export const load = () => import(import.meta.url);");
+
+    assertThat(compiler.getErrors()).isEmpty();
+    assertThat(compiler.getWarnings()).isEmpty();
   }
 }

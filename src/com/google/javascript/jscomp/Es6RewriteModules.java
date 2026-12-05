@@ -313,7 +313,12 @@ public final class Es6RewriteModules implements CompilerPass, NodeTraversal.Call
             // const {a, c:b} = goog.require('an.es6.namespace');
             // const a = module$es6.a;
             // const b = module$es6.c;
-            for (Node child = statementNode.getFirstFirstChild().getFirstChild();
+            Node objPattern = statementNode.getFirstFirstChild();
+            if (objPattern.hasChildren()) {
+              NodeUtil.addFeatureToScript(
+                  t.getCurrentScript(), Feature.CONST_DECLARATIONS, compiler);
+            }
+            for (Node child = objPattern.getFirstChild();
                 child != null;
                 child = child.getNext()) {
               checkState(child.isStringKey());
