@@ -794,12 +794,12 @@ public final class SourceFileTest {
         DiagnosticType.warning(
             "JSC_INSUFFICIENT_OUTPUT_VERSION", "feature {0} requires newer language_out");
     JSError err = JSError.make(node, diag, "Reflect.setPrototypeOf");
-    assertThat(err.getSourceName())
+    assertThat(err.sourceName())
         .isEqualTo(
             "third_party/java_src/jscomp/java/com/google/javascript/jscomp/js/es6/util/construct.js");
     assertThat(err.getLineNumber()).isEqualTo(57);
-    assertThat(err.getCharno()).isEqualTo(25);
-    assertThat(err.getLength()).isEqualTo(7);
+    assertThat(err.charno()).isEqualTo(25);
+    assertThat(err.length()).isEqualTo(7);
     assertThrows(IllegalArgumentException.class, err::getNodeSourceOffset);
   }
 
