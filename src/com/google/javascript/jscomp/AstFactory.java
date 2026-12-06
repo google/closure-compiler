@@ -1147,6 +1147,20 @@ final class AstFactory {
     return call;
   }
 
+  /**
+   * Creates a call to {@code $jscomp.createDataProperty(obj, key, value)}, which defines a computed
+   * property on an object literal under construction as an own data property, the way the object
+   * literal itself would, instead of assigning through any inherited setter such as {@code
+   * __proto__}.
+   */
+  Node createJscompCreateDataPropertyCall(
+      StaticScope scope, Type returnType, Node obj, Node key, Node value) {
+    var createDataProperty = runtimeJsLibManager.getJsLibField("$jscomp.createDataProperty");
+    var call = createCall(createQName(scope, createDataProperty), returnType, obj, key, value);
+    call.putBooleanProp(Node.FREE_CALL, true);
+    return call;
+  }
+
   Node createNewNode(Node target, Node... args) {
     Node result = IR.newNode(target, args);
     switch (this.typeMode) {

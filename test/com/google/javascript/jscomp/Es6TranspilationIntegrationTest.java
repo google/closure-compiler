@@ -2186,7 +2186,8 @@ $jscomp.inherits(FooPromise, Promise);
         "var x = {[Symbol.iterator]: function() { return this; }};",
         """
         var COMP_PROP$0 = {};
-        var x = (COMP_PROP$0[Symbol.iterator] = function() {return this;},
+        var x = ((0, $jscomp.createDataProperty)(
+            COMP_PROP$0, Symbol.iterator, function() {return this;}),
                  COMP_PROP$0)
         """);
   }
@@ -2383,9 +2384,9 @@ $jscomp.inherits(FooPromise, Promise);
         "var obj = { ['f' + 1]: 1, m() {}, ['g' + 1]: 1, };",
         """
         var COMP_PROP$0 = {};
-        var obj = (COMP_PROP$0['f' + 1] = 1,
+        var obj = ((0, $jscomp.createDataProperty)(COMP_PROP$0, 'f' + 1, 1),
           (COMP_PROP$0.m = function() {},
-             (COMP_PROP$0['g' + 1] = 1, COMP_PROP$0)));
+             ((0, $jscomp.createDataProperty)(COMP_PROP$0, 'g' + 1, 1), COMP_PROP$0)));
         """);
   }
 
@@ -2395,15 +2396,15 @@ $jscomp.inherits(FooPromise, Promise);
         "var obj = { ['f' + 1] : 1, ['g' + 1] : 1 };",
         """
         var COMP_PROP$0 = {};
-        var obj = (COMP_PROP$0['f' + 1] = 1,
-          (COMP_PROP$0['g' + 1] = 1, COMP_PROP$0));
+        var obj = ((0, $jscomp.createDataProperty)(COMP_PROP$0, 'f' + 1, 1),
+          ((0, $jscomp.createDataProperty)(COMP_PROP$0, 'g' + 1, 1), COMP_PROP$0));
         """);
 
     test(
         "var obj = { ['f'] : 1};",
         """
         var COMP_PROP$0 = {};
-        var obj = (COMP_PROP$0['f'] = 1,
+        var obj = ((0, $jscomp.createDataProperty)(COMP_PROP$0, 'f', 1),
           COMP_PROP$0);
         """);
 
@@ -2411,10 +2412,10 @@ $jscomp.inherits(FooPromise, Promise);
         "var o = { ['f'] : 1}; var p = { ['g'] : 1};",
         """
         var COMP_PROP$0 = {};
-        var o = (COMP_PROP$0['f'] = 1,
+        var o = ((0, $jscomp.createDataProperty)(COMP_PROP$0, 'f', 1),
           COMP_PROP$0);
         var COMP_PROP$1 = {};
-        var p = (COMP_PROP$1['g'] = 1,
+        var p = ((0, $jscomp.createDataProperty)(COMP_PROP$1, 'g', 1),
           COMP_PROP$1);
         """);
 
@@ -2422,7 +2423,7 @@ $jscomp.inherits(FooPromise, Promise);
         "({['f' + 1] : 1})",
         """
         var COMP_PROP$0 = {};
-        (COMP_PROP$0['f' + 1] = 1,
+        ((0, $jscomp.createDataProperty)(COMP_PROP$0, 'f' + 1, 1),
           COMP_PROP$0)
         """);
 
@@ -2431,14 +2432,14 @@ $jscomp.inherits(FooPromise, Promise);
         """
         var COMP_PROP$0 = {};
         (COMP_PROP$0['a'] = 2,
-          (COMP_PROP$0['f' + 1] = 1, COMP_PROP$0));
+          ((0, $jscomp.createDataProperty)(COMP_PROP$0, 'f' + 1, 1), COMP_PROP$0));
         """);
 
     test(
         "({['f' + 1] : 1, 'a' : 2})",
         """
         var COMP_PROP$0 = {};
-        (COMP_PROP$0['f' + 1] = 1,
+        ((0, $jscomp.createDataProperty)(COMP_PROP$0, 'f' + 1, 1),
           (COMP_PROP$0['a'] = 2, COMP_PROP$0));
         """);
 
@@ -2447,7 +2448,7 @@ $jscomp.inherits(FooPromise, Promise);
         """
         var COMP_PROP$0 = {};
         (COMP_PROP$0['a'] = 1,
-          (COMP_PROP$0['f' + 1] = 1,
+          ((0, $jscomp.createDataProperty)(COMP_PROP$0, 'f' + 1, 1),
             (COMP_PROP$0['b'] = 1,
               COMP_PROP$0)));
         """);
@@ -2456,7 +2457,7 @@ $jscomp.inherits(FooPromise, Promise);
         "({'a' : x++, ['f' + x++] : 1, 'b' : x++})",
         """
         var COMP_PROP$0 = {};
-        (COMP_PROP$0['a'] = x++, (COMP_PROP$0['f' + x++] = 1,
+        (COMP_PROP$0['a'] = x++, ((0, $jscomp.createDataProperty)(COMP_PROP$0, 'f' + x++, 1),
           (COMP_PROP$0['b'] = x++, COMP_PROP$0)))
         """);
 
@@ -2464,7 +2465,7 @@ $jscomp.inherits(FooPromise, Promise);
         "({a : x++, ['f' + x++] : 1, b : x++})",
         """
         var COMP_PROP$0 = {};
-        (COMP_PROP$0.a = x++, (COMP_PROP$0['f' + x++] = 1,
+        (COMP_PROP$0.a = x++, ((0, $jscomp.createDataProperty)(COMP_PROP$0, 'f' + x++, 1),
           (COMP_PROP$0.b = x++, COMP_PROP$0)))
         """);
 
@@ -2472,21 +2473,34 @@ $jscomp.inherits(FooPromise, Promise);
         "({a, ['f' + 1] : 1})",
         """
         var COMP_PROP$0 = {};
-          (COMP_PROP$0.a = a, (COMP_PROP$0['f' + 1] = 1, COMP_PROP$0))
+          (COMP_PROP$0.a = a, ((0, $jscomp.createDataProperty)(
+              COMP_PROP$0, 'f' + 1, 1), COMP_PROP$0))
         """);
 
     test(
         "({['f' + 1] : 1, a})",
         """
         var COMP_PROP$0 = {};
-          (COMP_PROP$0['f' + 1] = 1, (COMP_PROP$0.a = a, COMP_PROP$0))
+          ((0, $jscomp.createDataProperty)(
+              COMP_PROP$0, 'f' + 1, 1), (COMP_PROP$0.a = a, COMP_PROP$0))
         """);
 
     test(
         "var obj = { [foo]() {}}",
         """
         var COMP_PROP$0 = {};
-        var obj = (COMP_PROP$0[foo] = function(){}, COMP_PROP$0)
+        var obj = ((0, $jscomp.createDataProperty)(COMP_PROP$0, foo, function(){}), COMP_PROP$0)
+        """);
+  }
+
+  @Test
+  public void testComputedPropertyProtoKey() {
+    test(
+        "var obj = {['__proto__']: proto, [key]: value};",
+        """
+        var COMP_PROP$0 = {};
+        var obj = ((0, $jscomp.createDataProperty)(COMP_PROP$0, '__proto__', proto),
+          ((0, $jscomp.createDataProperty)(COMP_PROP$0, key, value), COMP_PROP$0));
         """);
   }
 
@@ -2501,13 +2515,13 @@ $jscomp.inherits(FooPromise, Promise);
         """
         var COMP_PROP$0 = {get l () {return null;}};
         var obj = (COMP_PROP$0['a'] = 2,
-          (COMP_PROP$0['f' + 1] = 1, COMP_PROP$0));
+          ((0, $jscomp.createDataProperty)(COMP_PROP$0, 'f' + 1, 1), COMP_PROP$0));
         """);
     test(
         "var obj = {['a' + 'b'] : 2, set l (str) {}}",
         """
         var COMP_PROP$0 = {set l (str) {}};
-        var obj = (COMP_PROP$0['a' + 'b'] = 2, COMP_PROP$0);
+        var obj = ((0, $jscomp.createDataProperty)(COMP_PROP$0, 'a' + 'b', 2), COMP_PROP$0);
         """);
   }
 

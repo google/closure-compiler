@@ -2178,7 +2178,9 @@ public final class CrossChunkCodeMotionTest extends CompilerTestCase {
             // an `ASSIGN` node which we don't want to do.
             """
             var $jscomp$compprop98447280$0 = {};
-            var a = ($jscomp$compprop98447280$0[Symbol.iterator] = 1, $jscomp$compprop98447280$0);
+            var a = (
+                (0, $jscomp.createDataProperty)($jscomp$compprop98447280$0, Symbol.iterator, 1),
+                $jscomp$compprop98447280$0);
             """,
             // m2
             "a;"));

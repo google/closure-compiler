@@ -39,6 +39,7 @@ public final class InjectTranspilationRuntimeLibraries implements CompilerPass {
   private final RuntimeJsLibManager runtimeLibs;
   private boolean injectedClassExtendsLibraries;
   private boolean injectedGlobalForProtoField;
+  private boolean injectedCreateDataProperty;
   private final boolean shouldInstrumentAsyncContext;
 
   public InjectTranspilationRuntimeLibraries(AbstractCompiler compiler) {
@@ -52,6 +53,7 @@ public final class InjectTranspilationRuntimeLibraries implements CompilerPass {
     this.runtimeLibs = compiler.getRuntimeJsLibManager();
     this.injectedClassExtendsLibraries = false;
     this.injectedGlobalForProtoField = false;
+    this.injectedCreateDataProperty = false;
     this.shouldInstrumentAsyncContext = shouldInstrumentAsyncContext;
   }
 
@@ -78,6 +80,13 @@ public final class InjectTranspilationRuntimeLibraries implements CompilerPass {
     if (mustBeCompiledAway.contains(Feature.TEMPLATE_LITERALS)) {
       runtimeLibs.injectLibForField("$jscomp.createTemplateTagFirstArg");
       runtimeLibs.injectLibForField("$jscomp.createTemplateTagFirstArgWithRaw");
+    }
+
+    if (mustBeCompiledAway.contains(Feature.COMPUTED_PROPERTIES)) {
+      NodeUtil.visitPostOrder(
+          root,
+          this::checkForComputedPropertyInObjectLit,
+          (unused) -> !this.injectedCreateDataProperty);
     }
 
     if (mustBeCompiledAway.contains(Feature.FOR_OF)
@@ -193,6 +202,22 @@ public final class InjectTranspilationRuntimeLibraries implements CompilerPass {
       runtimeLibs.injectLibForField("$jscomp.arrayFromIterable");
       injectedClassExtendsLibraries = true;
     }
+  }
+
+  private void checkForComputedPropertyInObjectLit(Node n) {
+    if (injectedCreateDataProperty || !n.isComputedProp() || !n.getParent().isObjectLit()) {
+      return;
+    }
+    // Match LateEs6ToEs3Converter.visitObjectWithComputedProperty(), which lowers computed data
+    // properties and methods in object literals through `$jscomp.createDataProperty`. Computed
+    // getters and setters are reported as untranspilable and computed class members are rewritten
+    // by Es6RewriteClass, so neither needs the helper.
+    if (n.getBooleanProp(Node.COMPUTED_PROP_GETTER)
+        || n.getBooleanProp(Node.COMPUTED_PROP_SETTER)) {
+      return;
+    }
+    runtimeLibs.injectLibForField("$jscomp.createDataProperty");
+    injectedCreateDataProperty = true;
   }
 
   private void checkForClassProtoField(Node n, boolean transpilePublicClassFields) {
