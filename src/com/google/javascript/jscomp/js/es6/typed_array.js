@@ -23,6 +23,12 @@
 'require es6/typedarray/fill';
 'require es6/typedarray/findlast';
 'require es6/typedarray/findlastindex';
+'require es6/typedarray/frombase64';
+'require es6/typedarray/fromhex';
+'require es6/typedarray/setfrombase64';
+'require es6/typedarray/setfromhex';
+'require es6/typedarray/tobase64';
+'require es6/typedarray/tohex';
 'require es6/typedarray/toreversed';
 'require es6/typedarray/tosorted';
 'require es6/typedarray/with';
