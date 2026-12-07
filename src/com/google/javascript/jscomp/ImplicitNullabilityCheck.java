@@ -28,7 +28,23 @@ import com.google.javascript.rhino.Token;
 import com.google.javascript.rhino.jstype.JSType;
 import com.google.javascript.rhino.jstype.JSTypeRegistry;
 
-/** Warn about types in JSDoc that are implicitly nullable. */
+/**
+ * Warn about types in JSDoc that are implicitly nullable.
+ *
+ * <p>This is a type-aware check that runs as part of the {@code analyzerChecks} diagnostic group.
+ * It resolves each JSDoc type name in the type registry to decide whether the name is already
+ * nullable (e.g. a class or interface name, which is nullable by default) or non-nullable (e.g. an
+ * enum or a typedef whose type is not nullable), and suggests adding a '?' or '!' that makes the
+ * existing meaning explicit without changing it. It was originally intended to support a
+ * large-scale change that would make all implicitly nullable types explicit before changing the
+ * default nullability of reference types.
+ *
+ * <p>Compare with {@link com.google.javascript.jscomp.lint.CheckNullabilityModifiers}, a purely
+ * syntactic lint check in the {@code lintChecks} group that runs without type information and
+ * enforces the style guide rule that reference types have an explicit '?' or '!' and primitive
+ * types do not have a redundant '!'. That check is faster and suggests the modifier most authors
+ * want (usually '!'), but its suggestions may change the meaning of the type.
+ */
 public final class ImplicitNullabilityCheck extends AbstractPostOrderCallback
     implements CompilerPass {
 
