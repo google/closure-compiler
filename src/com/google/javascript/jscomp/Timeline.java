@@ -17,6 +17,7 @@ package com.google.javascript.jscomp;
 
 import static com.google.common.base.Preconditions.checkNotNull;
 
+import com.google.common.annotations.VisibleForTesting;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -28,7 +29,6 @@ import org.jspecify.annotations.Nullable;
  * allows for the marking of named points in time in the series from which point an accumulation of
  * all following values can be (efficiently) requested.
  */
-// TODO(stalcup): save memory by unlinking events older than the oldest marked time.
 final class Timeline<T> {
 
   private static class Event<T> {
@@ -66,10 +66,17 @@ final class Timeline<T> {
 
   private final Map<Time, Event<Time>> eventsByTime = new LinkedHashMap<>();
   private final Map<T, Event<T>> eventsByValue = new LinkedHashMap<>();
+  // The oldest end of the list. It is never removed, so every Event in the list has a
+  // previousEvent. sentinel.nextEvent is the oldest Event, or null if the list is empty.
+  private final Event<?> sentinel = new Event<>(new Time("-beginning-"));
   // In practice headEvent is Event<Time> or Event<T>
-  private Event<?> headEvent = new Event<>(new Time("-beginning-"));
+  private Event<?> headEvent = sentinel;
 
   void add(T value) {
+    // No getSince() call can return values added before the first mark(), so don't keep them.
+    if (eventsByTime.isEmpty()) {
+      return;
+    }
     addEvent(value, eventsByValue);
   }
 
@@ -78,23 +85,57 @@ final class Timeline<T> {
 
     // If the event already exists somewhere else in the history then...
     if (event != null) {
-      // make the rest of the list not reference it...
-      if (event.nextEvent != null) {
-        event.nextEvent.previousEvent = event.previousEvent;
-      } else {
-        // if it was the head element then back the head reference up one node.
-        headEvent = event.previousEvent;
-      }
-      event.previousEvent.nextEvent = event.nextEvent;
-
-      // make it not reference the rest of the list.
-      event.nextEvent = null;
-      event.previousEvent = null;
+      unlink(event);
     }
   }
 
   void mark(String timeName) {
     addEvent(new Time(timeName), eventsByTime);
+    pruneUnobservableValues();
+  }
+
+  /**
+   * Removes the named marker. Until the next mark(timeName), getSince(timeName) returns null. Also
+   * drops any values that no remaining marker can return.
+   */
+  void unmark(String timeName) {
+    Event<Time> event = eventsByTime.remove(new Time(timeName));
+    if (event == null) {
+      return;
+    }
+    unlink(event);
+    pruneUnobservableValues();
+  }
+
+  /** Unlinks the given event, which must currently be in the list. */
+  private void unlink(Event<?> event) {
+    // make the rest of the list not reference it...
+    if (event.nextEvent != null) {
+      event.nextEvent.previousEvent = event.previousEvent;
+    } else {
+      // if it was the head element then back the head reference up one node.
+      headEvent = event.previousEvent;
+    }
+    event.previousEvent.nextEvent = event.nextEvent;
+
+    // make it not reference the rest of the list.
+    event.nextEvent = null;
+    event.previousEvent = null;
+  }
+
+  /** Drops values older than the oldest marker. No getSince() call can return them. */
+  private void pruneUnobservableValues() {
+    while (sentinel.nextEvent != null && !(sentinel.nextEvent.value instanceof Time)) {
+      Event<?> oldest = sentinel.nextEvent;
+      eventsByValue.remove(oldest.value);
+      unlink(oldest);
+    }
+  }
+
+  /** Returns the number of value events currently retained. */
+  @VisibleForTesting
+  int getRetainedValueCount() {
+    return eventsByValue.size();
   }
 
   @SuppressWarnings("unchecked")

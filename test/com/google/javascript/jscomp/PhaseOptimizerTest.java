@@ -256,6 +256,62 @@ public final class PhaseOptimizerTest {
         PassNames.PEEPHOLE_OPTIMIZATIONS);
   }
 
+  @Test
+  public void testForgetsChangesForPassThatDoesNotRunAgain() {
+    List<List<Node>> changesSeen = new ArrayList<>();
+    optimizer.addOneTimePass(createChangeReadingPassFactory("reader", changesSeen, true));
+    optimizer.addOneTimePass(createChangerCheckingPassFactory("changer", "reader", changesSeen));
+
+    assertPasses("reader", "changer");
+
+    assertThat(changesSeen).containsExactly(null, null);
+  }
+
+  @Test
+  public void testKeepsChangesForPassThatRunsAgainLater() {
+    List<List<Node>> changesSeen = new ArrayList<>();
+    optimizer.addOneTimePass(createChangeReadingPassFactory("reader", changesSeen, true));
+    addOneTimePass("changer", 1);
+    optimizer.addOneTimePass(createChangeReadingPassFactory("reader", changesSeen, true));
+
+    assertPasses("reader", "changer", "reader");
+
+    assertThat(changesSeen).containsExactly(null, ImmutableList.of(dummyScript)).inOrder();
+  }
+
+  @Test
+  public void testForgetsChangesForLoopedPassAfterItsLoop() {
+    List<List<Node>> changesSeen = new ArrayList<>();
+    Loop loop = optimizer.addFixedPointLoop();
+    loop.addLoopedPass(createChangeReadingPassFactory("reader", changesSeen, false));
+    addLoopedPass(loop, "loopChanger", 1);
+    optimizer.addOneTimePass(createChangerCheckingPassFactory("changer", "reader", changesSeen));
+
+    assertPasses("reader", "loopChanger", "loopChanger", "reader", "changer");
+
+    // The loop still sees changes made during the loop, and "reader" is forgotten before
+    // "changer" runs.
+    assertThat(changesSeen).containsExactly(null, ImmutableList.of(dummyScript), null).inOrder();
+  }
+
+  @Test
+  public void testKeepsChangesForLoopedPassThatRunsAgainInLaterLoop() {
+    List<List<Node>> changesSeen = new ArrayList<>();
+    Loop firstLoop = optimizer.addFixedPointLoop();
+    firstLoop.addLoopedPass(createChangeReadingPassFactory("reader", changesSeen, false));
+    addLoopedPass(firstLoop, "loopChanger", 1);
+    addOneTimePass("changer", 1);
+    Loop secondLoop = optimizer.addFixedPointLoop();
+    secondLoop.addLoopedPass(createChangeReadingPassFactory("reader", changesSeen, false));
+
+    assertPasses("reader", "loopChanger", "loopChanger", "reader", "changer", "reader");
+
+    // The second loop sees the change made between the loops, not null.
+    assertThat(changesSeen)
+        .containsExactly(null, ImmutableList.of(dummyScript), ImmutableList.of(dummyScript))
+        .inOrder();
+  }
+
   public void assertPasses(String... names) {
     optimizer.process(null, dummyRoot);
     assertThat(passesRun).isEqualTo(ImmutableList.copyOf(names));
@@ -263,6 +319,37 @@ public final class PhaseOptimizerTest {
 
   private void addOneTimePass(String name) {
     optimizer.addOneTimePass(createPassFactory(name, 0, true));
+  }
+
+  private void addOneTimePass(String name, int numChanges) {
+    optimizer.addOneTimePass(createPassFactory(name, numChanges, true));
+  }
+
+  /** Creates a pass that records what getChangedScopeNodesForPass returns each time it runs. */
+  private PassFactory createChangeReadingPassFactory(
+      String name, List<List<Node>> changesSeen, boolean isOneTime) {
+    CompilerPass pass =
+        (externs, root) -> {
+          passesRun.add(name);
+          changesSeen.add(compiler.getChangeTracker().getChangedScopeNodesForPass(name));
+        };
+    return createPassFactory(name, pass, isOneTime);
+  }
+
+  /**
+   * Creates a one-time pass that reports a change and then records what getChangedScopeNodesForPass
+   * returns for {@code forgottenPassName}.
+   */
+  private PassFactory createChangerCheckingPassFactory(
+      String name, String forgottenPassName, List<List<Node>> changesSeen) {
+    CompilerPass pass =
+        (externs, root) -> {
+          passesRun.add(name);
+          compiler.reportChangeToEnclosingScope(dummyScript);
+          changesSeen.add(
+              compiler.getChangeTracker().getChangedScopeNodesForPass(forgottenPassName));
+        };
+    return createPassFactory(name, pass, true);
   }
 
   private void addLoopedPass(Loop loop, String name, int numChanges) {

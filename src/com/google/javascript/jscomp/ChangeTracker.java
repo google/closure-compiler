@@ -95,6 +95,17 @@ public final class ChangeTracker {
     return changedScopeNodes;
   }
 
+  /**
+   * Forgets when the given pass last ran. Call this when the pass will not ask for changed scope
+   * nodes again.
+   *
+   * <p>The timeline can then drop changes that only this pass could still ask for. If the pass does
+   * ask again, it gets null, as it did on its first run.
+   */
+  void forgetPass(String passName) {
+    changeTimeline.unmark(passName);
+  }
+
   /** Returns a monotonically increasing value to identify a change */
   int getChangeStamp() {
     return changeStamp;

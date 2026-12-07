@@ -175,6 +175,126 @@ public class TimelineTest {
   }
 
   @Test
+  public void testAddBeforeFirstMark_isNotRetained() {
+    timeline.add(ATE_GREEN_EGGS);
+
+    assertThat(timeline.getRetainedValueCount()).isEqualTo(0);
+    timeline.mark("Monday");
+    assertThat(timeline.getSince("Monday")).isEmpty();
+  }
+
+  @Test
+  public void testMark_prunesValuesOlderThanOldestMark() {
+    timeline.mark("Monday");
+    timeline.add(ATE_GREEN_EGGS);
+    timeline.add(ATE_HAM);
+
+    // The only mark is now newer than both values, so both are pruned.
+    timeline.mark("Monday");
+
+    assertThat(timeline.getRetainedValueCount()).isEqualTo(0);
+    assertThat(timeline.getSince("Monday")).isEmpty();
+  }
+
+  @Test
+  public void testMark_keepsValuesNewerThanAnotherMark() {
+    timeline.mark("Monday");
+    timeline.add(ATE_GREEN_EGGS);
+    timeline.mark("Thursday");
+    timeline.add(ATE_HAM);
+
+    // Thursday is now the oldest mark. Only values older than it are pruned.
+    timeline.mark("Monday");
+
+    assertThat(timeline.getRetainedValueCount()).isEqualTo(1);
+    assertThat(timeline.getSince("Thursday")).containsExactly(ATE_HAM);
+    assertThat(timeline.getSince("Monday")).isEmpty();
+  }
+
+  @Test
+  public void testAddAfterPrune_isReturnedAgain() {
+    timeline.mark("Monday");
+    timeline.add(ATE_GREEN_EGGS);
+    timeline.mark("Monday");
+
+    timeline.add(ATE_GREEN_EGGS);
+
+    assertThat(timeline.getSince("Monday")).containsExactly(ATE_GREEN_EGGS);
+  }
+
+  @Test
+  public void testRemoveAfterPrune_isNoOp() {
+    timeline.mark("Monday");
+    timeline.add(ATE_GREEN_EGGS);
+    timeline.mark("Monday");
+    timeline.add(ATE_HAM);
+
+    timeline.remove(ATE_GREEN_EGGS);
+
+    assertThat(timeline.getSince("Monday")).containsExactly(ATE_HAM);
+  }
+
+  @Test
+  public void testUnmark_getSinceReturnsNull() {
+    timeline.mark("Monday");
+    timeline.add(ATE_GREEN_EGGS);
+
+    timeline.unmark("Monday");
+
+    assertThat(timeline.getSince("Monday")).isNull();
+  }
+
+  @Test
+  public void testUnmark_unknownTime_isNoOp() {
+    timeline.mark("Monday");
+    timeline.add(ATE_GREEN_EGGS);
+
+    timeline.unmark("Tuesday");
+
+    assertThat(timeline.getSince("Monday")).containsExactly(ATE_GREEN_EGGS);
+  }
+
+  @Test
+  public void testUnmark_oldestTime_prunesValuesOnlyItCouldObserve() {
+    timeline.mark("Monday");
+    timeline.add(ATE_GREEN_EGGS);
+    timeline.mark("Tuesday");
+    timeline.add(ATE_HAM);
+
+    timeline.unmark("Monday");
+
+    assertThat(timeline.getRetainedValueCount()).isEqualTo(1);
+    assertThat(timeline.getSince("Tuesday")).containsExactly(ATE_HAM);
+  }
+
+  @Test
+  public void testUnmark_newestTime_keepsOlderValues() {
+    timeline.mark("Monday");
+    timeline.add(ATE_GREEN_EGGS);
+    timeline.mark("Tuesday");
+
+    timeline.unmark("Tuesday");
+    timeline.add(ATE_HAM);
+
+    assertThat(timeline.getRetainedValueCount()).isEqualTo(2);
+    assertThat(timeline.getSince("Monday")).containsExactly(ATE_GREEN_EGGS, ATE_HAM).inOrder();
+  }
+
+  @Test
+  public void testUnmark_lastTime_dropsAllValues() {
+    timeline.mark("Monday");
+    timeline.add(ATE_GREEN_EGGS);
+
+    timeline.unmark("Monday");
+    timeline.add(ATE_HAM);
+
+    assertThat(timeline.getRetainedValueCount()).isEqualTo(0);
+    timeline.mark("Monday");
+    timeline.add(ATE_HASHBROWNS);
+    assertThat(timeline.getSince("Monday")).containsExactly(ATE_HASHBROWNS);
+  }
+
+  @Test
   public void testChangeTrackerDeletedFunctionRemovedFromTimeline() {
     ChangeTracker changeTracker = new ChangeTracker();
     Node function = IR.function(IR.name("foo"), IR.paramList(), IR.block());

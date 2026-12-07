@@ -37,7 +37,7 @@ class PhaseOptimizer implements CompilerPass {
   private final AbstractCompiler compiler;
   private final ChangeTracker changeTracker;
   private final PerformanceTracker tracker;
-  private final List<CompilerPass> passes;
+  private final List<PhaseOptimizerPass> passes;
   private boolean inLoop;
   private PassFactory validityCheck;
   private boolean printAstHashcodes = false;
@@ -175,15 +175,46 @@ class PhaseOptimizer implements CompilerPass {
     // NamedPass#process, the actual pass is created and immediately executed, and no
     // reference to it is retained in PhaseOptimizer:
     //   factory.create(compiler).process(externs, root);
-    for (CompilerPass pass : passes) {
+    List<List<String>> passNamesToForgetAfter = getPassNamesToForgetAfter();
+    for (int i = 0; i < passes.size(); i++) {
       if (Platform.isThreadInterrupted()) {
         throw new RuntimeException(new InterruptedException());
       }
-      pass.process(externs, root);
+      passes.get(i).process(externs, root);
       if (hasHaltingErrors()) {
         return;
       }
+      // Passes that will not run again in this optimizer no longer need the changes recorded
+      // since their last run.
+      for (String name : passNamesToForgetAfter.get(i)) {
+        changeTracker.forgetPass(name);
+      }
     }
+  }
+
+  /**
+   * Returns a list parallel to {@link #passes}. Element i holds the names of the passes that entry
+   * i runs and no later entry runs.
+   */
+  private List<List<String>> getPassNamesToForgetAfter() {
+    List<List<String>> namesToForgetAfter = new ArrayList<>(passes.size());
+    Set<String> namesRunLater = new LinkedHashSet<>();
+    // Walk backwards, so that a name is only forgotten after its last entry.
+    for (PhaseOptimizerPass pass : passes.reversed()) {
+      List<NamedPass> namedPasses =
+          switch (pass) {
+            case NamedPass namedPass -> ImmutableList.of(namedPass);
+            case Loop loop -> loop.myPasses;
+          };
+      List<String> namesToForget = new ArrayList<>();
+      for (NamedPass namedPass : namedPasses) {
+        if (namesRunLater.add(namedPass.name)) {
+          namesToForget.add(namedPass.name);
+        }
+      }
+      namesToForgetAfter.add(namesToForget);
+    }
+    return namesToForgetAfter.reversed();
   }
 
   private void maybePrintAstHashcodes(String passName, Node root) {
@@ -211,8 +242,11 @@ class PhaseOptimizer implements CompilerPass {
     return compiler.hasHaltingErrors();
   }
 
+  /** Internal abstraction for a pass in the PhaseOptimizer. */
+  sealed interface PhaseOptimizerPass extends CompilerPass {}
+
   /** A single compiler pass. */
-  class NamedPass implements CompilerPass {
+  final class NamedPass implements PhaseOptimizerPass {
     final String name;
     private final PassFactory factory;
     private Tracer tracer;
@@ -307,7 +341,7 @@ class PhaseOptimizer implements CompilerPass {
    * <p>Notice that this is a non-static class, because it includes the closure of PhaseOptimizer.
    */
   @VisibleForTesting
-  class Loop implements CompilerPass {
+  final class Loop implements PhaseOptimizerPass {
     private final List<NamedPass> myPasses = new ArrayList<>();
     private final Set<String> myNames = new LinkedHashSet<>();
     private ScopedChangeHandler scopeHandler;
