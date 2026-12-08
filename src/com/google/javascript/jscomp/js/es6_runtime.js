@@ -26,6 +26,7 @@
 'require es6/iterator';
 'require es6/iterator_helpers';
 'require es6/map';
+'require es6/map_upsert';
 'require es6/math';
 'require es6/number';
 'require es6/object';
