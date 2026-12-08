@@ -330,6 +330,13 @@ Math.fround = function(value) {};
  */
 Math.f16round = function(x) {};
 
+/**
+ * @param {!Iterable<number>} items
+ * @return {number}
+ * @see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Math/sumPrecise
+ */
+Math.sumPrecise = function(items) {};
+
 
 /**
  * @param {string} string
