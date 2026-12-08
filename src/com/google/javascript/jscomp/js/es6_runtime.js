@@ -31,6 +31,7 @@
 'require es6/object';
 'require es6/promise';
 'require es6/reflect';
+'require es6/regexp/escape';
 'require es6/set';
 'require es6/set_extensions'
 'require es6/string';
