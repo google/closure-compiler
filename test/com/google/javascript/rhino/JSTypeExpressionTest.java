@@ -140,5 +140,18 @@ public final class JSTypeExpressionTest {
     assertThat(expr.getRoot().getParent()).isNull();
     assertThat(child.getParent()).isSameInstanceAs(parent);
   }
+
+  @Test
+  public void testGetRecordPropertyNamesPreservesOrder() {
+    Node lb = new Node(Token.LB);
+    lb.addChildToBack(Node.newString(Token.STRING_KEY, "sectionName"));
+    lb.addChildToBack(Node.newString(Token.STRING_KEY, "keyboardShortcuts"));
+    lb.addChildToBack(Node.newString(Token.STRING_KEY, "sectionName"));
+    JSTypeExpression expr = new JSTypeExpression(lb, "source.js");
+
+    assertThat(expr.getRecordPropertyNames())
+        .containsExactly("sectionName", "keyboardShortcuts")
+        .inOrder();
+  }
 }
 

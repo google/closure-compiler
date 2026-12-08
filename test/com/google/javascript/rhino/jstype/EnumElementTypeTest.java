@@ -41,7 +41,9 @@ package com.google.javascript.rhino.jstype;
 import static com.google.common.truth.Truth.assertThat;
 import static com.google.javascript.rhino.testing.TypeSubject.assertType;
 
+import com.google.common.collect.ImmutableSet;
 import com.google.javascript.rhino.testing.BaseJSTypeTestCase;
+import com.google.javascript.rhino.testing.MapBasedScope;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
@@ -162,5 +164,88 @@ public class EnumElementTypeTest extends BaseJSTypeTestCase {
 
     JSType meetDisjoint = enumElem.getGreatestSubtype(NUMBER_TYPE);
     assertThat(meetDisjoint.isNoType()).isTrue();
+  }
+
+  @Test
+  public void testResolveAllResolvesEnumElementWrappingUnresolvedNamedTypeInUnions() {
+    JSTypeRegistry reg = new JSTypeRegistry(errorReporter, ImmutableSet.of("Missing.T"));
+    JSType nullType = reg.getNativeType(JSTypeNative.NULL_TYPE);
+    JSType voidType = reg.getNativeType(JSTypeNative.VOID_TYPE);
+    JSType numType = reg.getNativeType(JSTypeNative.NUMBER_TYPE);
+    JSType strType = reg.getNativeType(JSTypeNative.STRING_TYPE);
+    StaticTypedScope emptyScope = MapBasedScope.emptyScope();
+
+    EnumType enumQ;
+    EnumElementType elemQ;
+    EnumType enumB;
+    EnumElementType elemB;
+    JSType uQVoid;
+    JSType uQNull;
+    JSType uBVoid;
+    JSType uBNum;
+    JSType uBStr;
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      NamedType missingNamed = reg.createNamedType(emptyScope, "Missing.T", "logger.js", 1, 0);
+      JSType nullableMissing = reg.createUnionType(missingNamed, nullType);
+
+      enumQ = EnumType.builder(reg).setName("MissQ").setElementType(nullableMissing).build();
+      elemQ = enumQ.getElementsType();
+
+      enumB = EnumType.builder(reg).setName("MissB").setElementType(missingNamed).build();
+      elemB = enumB.getElementsType();
+
+      uQVoid = reg.createUnionType(elemQ, voidType);
+      uQNull = reg.createUnionType(elemQ, nullType);
+      uBVoid = reg.createUnionType(elemB, voidType);
+      uBNum = reg.createUnionType(elemB, numType);
+      uBStr = reg.createUnionType(elemB, strType);
+    }
+
+    assertThat(elemQ.isResolved()).isTrue();
+    assertThat(elemB.isResolved()).isTrue();
+    assertThat(enumQ.isResolved()).isTrue();
+    assertThat(enumB.isResolved()).isTrue();
+
+    // Every union must preserve its EnumElementType alternate rather than collapsing to
+    // undefined/null/number/string.
+    assertThat(uQVoid.resolve(errorReporter).toMaybeUnionType().getAlternates())
+        .containsExactly(elemQ, voidType);
+    assertThat(uQNull.resolve(errorReporter).toMaybeUnionType().getAlternates())
+        .containsExactly(elemQ, nullType);
+    assertThat(uBVoid.resolve(errorReporter).toMaybeUnionType().getAlternates())
+        .containsExactly(elemB, voidType);
+    assertThat(uBNum.resolve(errorReporter).toMaybeUnionType().getAlternates())
+        .containsExactly(elemB, numType);
+    assertThat(uBStr.resolve(errorReporter).toMaybeUnionType().getAlternates())
+        .containsExactly(elemB, strType);
+
+    // Constructing an EnumType under a closed resolver with a UnionType element resolves cleanly.
+    JSType closedUnion = reg.createUnionType(numType, strType, nullType);
+    EnumType closedEnum =
+        EnumType.builder(reg).setName("ClosedUnionEnum").setElementType(closedUnion).build();
+    EnumElementType closedElem = closedEnum.getElementsType();
+    assertThat(closedElem.isResolved()).isTrue();
+    assertThat(closedElem.getPrimitiveType().toString()).isEqualTo("(null|number|string)");
+  }
+
+  @Test
+  public void testEnumElementImplicitPrototypeAndSubtyping() {
+    EnumElementType en = createEnumType("EN", NUMBER_TYPE).getElementsType();
+    EnumElementType eo = createEnumType("EO", OBJECT_TYPE).getElementsType();
+
+    // EnumElementType is not a ProxyObjectType and has null implicit prototype, so Object is not
+    // on the implicit prototype chain of either EN<number> or EO<Object>, and EO<Object> is not
+    // on the implicit prototype chain of Object.
+    assertThat(en.getImplicitPrototype()).isNull();
+    assertThat(eo.getImplicitPrototype()).isNull();
+    assertThat(OBJECT_TYPE.isImplicitPrototypeOf(en)).isFalse();
+    assertThat(OBJECT_TYPE.isImplicitPrototypeOf(eo)).isFalse();
+    assertThat(eo.isImplicitPrototypeOf(OBJECT_TYPE)).isFalse();
+
+    assertType(en).isNotSubtypeOf(OBJECT_TYPE);
+    // EO<Object> <: Object still holds via primitiveType <: Object, while non-structural Object
+    // is not a subtype of EO<Object>.
+    assertType(eo).isSubtypeOf(OBJECT_TYPE);
+    assertType(OBJECT_TYPE).isNotSubtypeOf(eo);
   }
 }

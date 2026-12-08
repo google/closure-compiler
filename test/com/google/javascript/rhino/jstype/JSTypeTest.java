@@ -6759,4 +6759,337 @@ public class JSTypeTest extends BaseJSTypeTestCase {
     assertThat(retUnion).isNotNull();
     assertThat(retUnion.getAlternates()).containsExactly(errB, errA).inOrder();
   }
+
+  @Test
+  public void testSubclassOfNoResolvedTypeNotSubtypeOfObjectAndPreservedInUnion() {
+    JSTypeRegistry reg =
+        new JSTypeRegistry(errorReporter, ImmutableSet.of("app.diagnostics.UserActionType"));
+
+    ObjectType userAction;
+    ObjectType normalCls;
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      NamedType fwdBase =
+          NamedType.builder(reg, "app.diagnostics.UserActionType")
+              .setScope(EMPTY_SCOPE)
+              .setResolutionKind(ResolutionKind.TYPE_NAME)
+              .setErrorReportingLocation("source", 1, 0)
+              .build();
+
+      FunctionType subCtor =
+          FunctionType.builder(reg)
+              .forConstructor()
+              .withName("UserActionType")
+              .withPrototypeBasedOn(fwdBase)
+              .build();
+      userAction = subCtor.getInstanceType();
+
+      normalCls =
+          FunctionType.builder(reg)
+              .forConstructor()
+              .withName("NormalClass")
+              .build()
+              .getInstanceType();
+    }
+
+    ObjectType objType = reg.getNativeObjectType(JSTypeNative.OBJECT_TYPE);
+    JSType nullType = reg.getNativeType(JSTypeNative.NULL_TYPE);
+    JSType voidType = reg.getNativeType(JSTypeNative.VOID_TYPE);
+    JSType iterType = reg.getNativeType(JSTypeNative.ITERABLE_TYPE);
+    JSType iobjType = reg.getNativeType(JSTypeNative.I_OBJECT_TYPE);
+
+    // Subclass extending unresolved NoResolvedType does not have Object on its implicit prototype
+    // chain, so it is not a subtype of Object.
+    assertType(userAction).isNotSubtypeOf(objType);
+
+    // Positive controls: normal classes and native interfaces inherit from Object via prototype.
+    assertType(normalCls).isSubtypeOf(objType);
+    assertType(iterType).isSubtypeOf(objType);
+    assertType(iobjType).isSubtypeOf(objType);
+
+    // Union (!Object|?UserActionType|undefined) must preserve UserActionType.
+    JSType union = reg.createUnionType(objType, userAction, nullType, voidType);
+    assertThat(union.isUnionType()).isTrue();
+    assertThat(union.toMaybeUnionType().getAlternates())
+        .containsExactly(objType, userAction, nullType, voidType);
+  }
+
+  @Test
+  public void testStructuralSubtypingPreservesUninternedSubstitutedGenerics() {
+    TemplatizedType recNum;
+    TemplatizedType recStr;
+    TemplatizedType implNum;
+    try (JSTypeResolver.Closer closer = registry.getResolver().openForDefinition()) {
+      // Generic result box Res<R>.
+      TemplateType keyR = registry.createTemplateType("R");
+      ObjectType resInst =
+          FunctionType.builder(registry)
+              .forConstructor()
+              .withName("Res")
+              .withTemplateKeys(ImmutableList.of(keyR))
+              .build()
+              .getInstanceType();
+
+      // @record Rec<T> with get(): !Res<T> and opt(): null|!Res<T>.
+      TemplateType keyT = registry.createTemplateType("T");
+      FunctionType recCtor =
+          FunctionType.builder(registry)
+              .forInterface()
+              .withName("Rec")
+              .withTemplateKeys(ImmutableList.of(keyT))
+              .build();
+      recCtor.setImplicitMatch(true);
+      ObjectType recInst = recCtor.getInstanceType();
+      ObjectType recProto = recCtor.getPrototype();
+
+      TemplatizedType resOfT = registry.createTemplatizedType(resInst, keyT);
+      JSType optResOfT = registry.createUnionType(resOfT, NULL_TYPE);
+      assertThat(
+              recProto.defineDeclaredProperty(
+                  "get", FunctionType.builder(registry).withReturnType(resOfT).build(), null))
+          .isTrue();
+      assertThat(
+              recProto.defineDeclaredProperty(
+                  "opt", FunctionType.builder(registry).withReturnType(optResOfT).build(), null))
+          .isTrue();
+
+      // Concrete class Impl<U> with get(): !Res<U> and opt(): null|!Res<U>.
+      TemplateType keyU = registry.createTemplateType("U");
+      FunctionType implCtor =
+          FunctionType.builder(registry)
+              .forConstructor()
+              .withName("Impl")
+              .withTemplateKeys(ImmutableList.of(keyU))
+              .build();
+      ObjectType implInst = implCtor.getInstanceType();
+      ObjectType implProto = implCtor.getPrototype();
+
+      TemplatizedType resOfU = registry.createTemplatizedType(resInst, keyU);
+      JSType optResOfU = registry.createUnionType(resOfU, NULL_TYPE);
+      assertThat(
+              implProto.defineDeclaredProperty(
+                  "get", FunctionType.builder(registry).withReturnType(resOfU).build(), null))
+          .isTrue();
+      assertThat(
+              implProto.defineDeclaredProperty(
+                  "opt", FunctionType.builder(registry).withReturnType(optResOfU).build(), null))
+          .isTrue();
+
+      recNum = registry.createTemplatizedType(recInst, NUMBER_TYPE);
+      recStr = registry.createTemplatizedType(recInst, STRING_TYPE);
+      implNum = registry.createTemplatizedType(implInst, NUMBER_TYPE);
+    }
+
+    assertType(implNum).isSubtypeOf(recNum);
+    assertType(implNum).isNotSubtypeOf(recStr);
+  }
+
+  @Test
+  public void testStructuralSubtypingOnlySubstitutesTemplatesOnTemplatizedType() {
+    ObjectType specInst;
+    TemplatizedType baseNum;
+    ObjectType subInst;
+    TemplatizedType boxStr;
+    ObjectType strBoxInst;
+    JSType recNum;
+    try (JSTypeResolver.Closer closer = registry.getResolver().openForDefinition()) {
+      // 1. Subtype side: @record Spec requires get(): string. Base<C> declares get(): C.
+      // Non-templatized Sub extends Base<number> inherits TemplateTypeMap {C -> number} on its
+      // InstanceObjectType, whereas Base<number> is a TemplatizedType.
+      FunctionType specCtor =
+          FunctionType.builder(registry).forInterface().withName("Spec").build();
+      specCtor.setImplicitMatch(true);
+      specInst = specCtor.getInstanceType();
+      assertThat(
+              specCtor
+                  .getPrototype()
+                  .defineDeclaredProperty(
+                      "get",
+                      FunctionType.builder(registry).withReturnType(STRING_TYPE).build(),
+                      null))
+          .isTrue();
+
+      TemplateType keyC = registry.createTemplateType("C");
+      FunctionType baseCtor =
+          FunctionType.builder(registry)
+              .forConstructor()
+              .withName("Base")
+              .withTemplateKeys(ImmutableList.of(keyC))
+              .build();
+      ObjectType baseInst = baseCtor.getInstanceType();
+      assertThat(
+              baseCtor
+                  .getPrototype()
+                  .defineDeclaredProperty(
+                      "get", FunctionType.builder(registry).withReturnType(keyC).build(), null))
+          .isTrue();
+
+      baseNum = registry.createTemplatizedType(baseInst, NUMBER_TYPE);
+      FunctionType subCtor =
+          FunctionType.builder(registry)
+              .forConstructor()
+              .withName("Sub")
+              .withPrototypeBasedOn(baseNum)
+              .build();
+      subInst = subCtor.getInstanceType();
+      subInst.mergeSupertypeTemplateTypes(baseNum);
+
+      // 2. Supertype side: @record StringBox extends Box<string>.
+      TemplateType keyT = registry.createTemplateType("T");
+      FunctionType boxCtor =
+          FunctionType.builder(registry)
+              .forInterface()
+              .withName("Box")
+              .withTemplateKeys(ImmutableList.of(keyT))
+              .build();
+      boxCtor.setImplicitMatch(true);
+      ObjectType boxInst = boxCtor.getInstanceType();
+      assertThat(boxCtor.getPrototype().defineDeclaredProperty("x", keyT, null)).isTrue();
+
+      boxStr = registry.createTemplatizedType(boxInst, STRING_TYPE);
+      FunctionType strBoxCtor =
+          FunctionType.builder(registry).forInterface().withName("StringBox").build();
+      strBoxCtor.setImplicitMatch(true);
+      strBoxCtor.setExtendedInterfaces(ImmutableList.of(boxStr));
+      strBoxInst = strBoxCtor.getInstanceType();
+
+      recNum = new RecordTypeBuilder(registry).addProperty("x", NUMBER_TYPE, null).build();
+    }
+
+    assertThat(subInst.getTemplateTypeMap().isEmpty()).isFalse();
+    // Non-templatized Sub returns raw C via ObjectType.getPropertyType -> matches.
+    assertType(subInst).isSubtypeOf(specInst);
+    // TemplatizedType Base<number> substitutes C -> number -> fails vs string.
+    assertType(baseNum).isNotSubtypeOf(specInst);
+    // Non-templatized @record StringBox extends Box<string> returns raw T -> matches.
+    assertType(recNum).isSubtypeOf(strBoxInst);
+    // TemplatizedType Box<string> substitutes T -> string -> rejects {x: number}.
+    assertType(recNum).isNotSubtypeOf(boxStr);
+  }
+
+  @Test
+  public void testRecordExtendingFunctionInheritsLazyFunctionApplyAndBindShadowing() {
+    JSTypeRegistry reg = new JSTypeRegistry(errorReporter);
+    FunctionType fnType = reg.getNativeFunctionType(JSTypeNative.FUNCTION_TYPE);
+    JSType numType = reg.getNativeType(JSTypeNative.NUMBER_TYPE);
+    JSType strType = reg.getNativeType(JSTypeNative.STRING_TYPE);
+
+    ObjectType actionTypeInst;
+    ObjectType customApplyInst;
+    FunctionType beforeCtor;
+    FunctionType afterCtor;
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      // Seed Function.prototype.apply (returning number) and Function.prototype.bind (returning
+      // Function) so that MyActionBefore.apply (returning string) fails against
+      // Function.prototype.apply before Function.apply is lazily accessed, whereas after
+      // Function.apply is accessed it returns unknown and advances structural checking to bind.
+      ObjectType fnProto = fnType.getImplicitPrototype();
+      FunctionType fnProtoApply =
+          FunctionType.builder(reg).withTypeOfThis(fnType).withReturnType(numType).build();
+      FunctionType fnProtoBind =
+          FunctionType.builder(reg).withTypeOfThis(fnType).withReturnType(fnType).build();
+      assertThat(fnProto.defineDeclaredProperty("apply", fnProtoApply, null)).isTrue();
+      assertThat(fnProto.defineDeclaredProperty("bind", fnProtoBind, null)).isTrue();
+
+      // @record @extends {Function} function ActionType() {}
+      FunctionType actionTypeCtor =
+          FunctionType.builder(reg).forInterface().withName("ActionType").build();
+      actionTypeCtor.setImplicitMatch(true);
+      actionTypeCtor.setExtendedInterfaces(ImmutableList.of(fnType));
+      actionTypeInst = actionTypeCtor.getInstanceType();
+      actionTypeCtor.getPrototype();
+
+      // @record @extends {Function} function CustomApplyActionType() {} with own apply: number
+      FunctionType customApplyCtor =
+          FunctionType.builder(reg).forInterface().withName("CustomApplyActionType").build();
+      customApplyCtor.setImplicitMatch(true);
+      customApplyCtor.setExtendedInterfaces(ImmutableList.of(fnType));
+      customApplyInst = customApplyCtor.getInstanceType();
+      assertThat(customApplyCtor.getPrototype().defineDeclaredProperty("apply", numType, null))
+          .isTrue();
+
+      beforeCtor =
+          FunctionType.builder(reg).withName("MyActionBefore").withReturnType(strType).build();
+      afterCtor =
+          FunctionType.builder(reg).withName("MyActionAfter").withReturnType(strType).build();
+    }
+
+    // Part A: Before Function.apply is lazily accessed, ActionType resolves apply from
+    // Function.prototype (returning number), so MyActionBefore's structural check fails on apply
+    // and falls back to Function.prototype <: ActionType without touching MyActionBefore.bind.
+    assertThat(fnType.hasOwnProperty("apply")).isFalse();
+    JSType actionApplyBefore = actionTypeInst.getPropertyType("apply");
+    assertThat(actionApplyBefore.isFunctionType()).isTrue();
+    assertType(actionApplyBefore.toMaybeFunctionType().getReturnType()).isEqualTo(numType);
+    assertType(beforeCtor).isSubtypeOf(actionTypeInst);
+    assertThat(beforeCtor.hasOwnProperty("apply")).isTrue();
+    assertThat(beforeCtor.hasOwnProperty("bind")).isFalse();
+
+    // Part B: Checking Function <: ActionType accesses Function.apply lazily.
+    assertType(fnType).isSubtypeOf(actionTypeInst);
+    assertThat(fnType.hasOwnProperty("apply")).isTrue();
+    JSType actionApplyAfter = actionTypeInst.getPropertyType("apply");
+    assertThat(actionApplyAfter.isFunctionType()).isTrue();
+    assertType(actionApplyAfter.toMaybeFunctionType().getReturnType()).isNotEqualTo(numType);
+    assertType(afterCtor).isSubtypeOf(actionTypeInst);
+    assertThat(afterCtor.hasOwnProperty("bind")).isTrue();
+
+    // Part C: Explicit own apply: number on CustomApplyActionType shadows Function's lazy apply.
+    assertThat(customApplyInst.getPropertyType("apply").isNumberValueType()).isTrue();
+  }
+
+  @Test
+  public void testNamedTypedefAliasToNoResolvedTypeUnwrapsForSubtypingAndUnionCollapse() {
+    JSTypeRegistry reg =
+        new JSTypeRegistry(
+            errorReporter,
+            ImmutableSet.of("ns.client.Request", "api.client.Request", "other.OtherRequest"));
+
+    NamedType aliasReq;
+    JSType targetReq;
+    JSType otherReq;
+    JSType unionAliasFirst;
+    JSType unionDistinct;
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      aliasReq =
+          NamedType.builder(reg, "ns.client.Request")
+              .setResolutionKind(ResolutionKind.TYPE_NAME)
+              .setScope(EMPTY_SCOPE)
+              .setErrorReportingLocation("source", 1, 0)
+              .build();
+
+      NamedType targetReqRaw =
+          NamedType.builder(reg, "api.client.Request")
+              .setResolutionKind(ResolutionKind.TYPE_NAME)
+              .setScope(EMPTY_SCOPE)
+              .setErrorReportingLocation("source", 1, 0)
+              .build();
+      targetReq = targetReqRaw.getBangType();
+
+      NamedType otherReqRaw =
+          NamedType.builder(reg, "other.OtherRequest")
+              .setResolutionKind(ResolutionKind.TYPE_NAME)
+              .setScope(EMPTY_SCOPE)
+              .setErrorReportingLocation("source", 1, 0)
+              .build();
+      otherReq = otherReqRaw.getBangType();
+
+      // @typedef {!api.client.Request} ns.client.Request
+      reg.declareType(null, "ns.client.Request", targetReq);
+
+      unionAliasFirst =
+          UnionType.builder(reg).addAlternate(aliasReq).addAlternate(targetReq).build();
+      unionDistinct = UnionType.builder(reg).addAlternate(otherReq).addAlternate(targetReq).build();
+    }
+
+    JSType resolvedAliasFirst = unionAliasFirst.resolve(errorReporter);
+    JSType resolvedDistinct = unionDistinct.resolve(errorReporter);
+
+    assertType(targetReq).isSubtypeOf(aliasReq);
+    assertType(aliasReq).isSubtypeOf(targetReq);
+    assertType(otherReq).isNotSubtypeOf(aliasReq);
+    assertType(aliasReq).isNotSubtypeOf(otherReq);
+
+    assertThat(resolvedAliasFirst).isSameInstanceAs(aliasReq);
+    assertThat(resolvedDistinct.isUnionType()).isTrue();
+  }
 }

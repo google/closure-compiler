@@ -255,4 +255,15 @@ public final class SymbolTypeTest extends BaseJSTypeTestCase {
     assertType(stringProp).isSubtypeOf(stringProp);
     assertType(stringProp).isSubtypeOf(OBJECT_TYPE);
   }
+
+  @Test
+  public void testKnownSymbolUnionCastToSymbol() {
+    KnownSymbolType symIter = new KnownSymbolType(registry, "Symbol.iterator");
+    assertThat(symIter.isKnownSymbolValueType()).isTrue();
+
+    JSType union = registry.createUnionType(symIter, BOOLEAN_TYPE);
+    assertType(symIter).isSubtypeOf(SYMBOL_TYPE);
+    assertThat(symIter.canCastTo(SYMBOL_TYPE)).isTrue();
+    assertThat(union.canCastTo(SYMBOL_TYPE)).isTrue();
+  }
 }

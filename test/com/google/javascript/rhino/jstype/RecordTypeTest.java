@@ -325,4 +325,17 @@ public class RecordTypeTest extends BaseJSTypeTestCase {
     // Then
     assertType(recordA).isNotEqualTo(recordB);
   }
+
+  @Test
+  public void testFrozenRecordTypeDefineDeclaredPropertyRegistersOnRegistry() {
+    RecordType rec =
+        (RecordType) new RecordTypeBuilder(registry).addProperty("a", NUMBER_TYPE, null).build();
+
+    assertThat(registry.canPropertyBeDefined(OBJECT_TYPE, "extra"))
+        .isEqualTo(JSTypeRegistry.PropDefinitionKind.UNKNOWN);
+    assertThat(rec.defineDeclaredProperty("extra", NUMBER_TYPE, null)).isFalse();
+    assertThat(rec.hasOwnProperty("extra")).isFalse();
+    assertThat(registry.canPropertyBeDefined(OBJECT_TYPE, "extra"))
+        .isEqualTo(JSTypeRegistry.PropDefinitionKind.LOOSE);
+  }
 }

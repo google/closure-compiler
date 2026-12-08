@@ -49,7 +49,9 @@ import com.google.common.collect.ImmutableSet;
 import com.google.common.testing.EqualsTester;
 import com.google.javascript.rhino.ErrorReporter;
 import com.google.javascript.rhino.IR;
+import com.google.javascript.rhino.JSTypeExpression;
 import com.google.javascript.rhino.Node;
+import com.google.javascript.rhino.Token;
 import com.google.javascript.rhino.jstype.NamedType.ResolutionKind;
 import com.google.javascript.rhino.testing.BaseJSTypeTestCase;
 import com.google.javascript.rhino.testing.MapBasedScope;
@@ -486,5 +488,170 @@ public class NamedTypeTest extends BaseJSTypeTestCase {
     assertThat(propOwner.findPropertyType("noScope")).isSameInstanceAs(noScopeNt);
     assertThat(noScopeNt.getPossibleToBooleanOutcomes()).isEqualTo(BooleanLiteralSet.TRUE);
     assertThat(noneKindNt.resolve(errorReporter)).isSameInstanceAs(noneKindNt);
+  }
+
+  @Test
+  public void testEvaluateAndResolveBangCastOfForwardDeclaredTypePreservesNoResolvedType() {
+    resetRegistryWithForwardDeclaredName("SVGElement");
+
+    Node bangNode = new Node(Token.BANG, IR.string("SVGElement"));
+    JSTypeExpression expr = new JSTypeExpression(bangNode, "svg.js");
+
+    JSType evaluated = expr.evaluate(emptyScope(), registry);
+    JSType resolved = evaluated.resolve(errorReporter);
+    assertThat(resolved.isUnknownType()).isFalse();
+    assertThat(resolved.isNoResolvedType()).isTrue();
+    assertThat(resolved.getDisplayName()).isEqualTo("SVGElement");
+    assertThat(resolved).isInstanceOf(NoResolvedType.class);
+
+    // Direct resolve on an already-resolved forward-declared NamedType also preserves the
+    // NoResolvedType instance rather than collapsing to UnknownType.
+    NamedType named = namedTypeBuilder("SVGElement").setScope(emptyScope()).build();
+    JSType resolvedDirect = named.resolve(errorReporter);
+    assertThat(resolvedDirect.isUnknownType()).isFalse();
+    assertThat(resolvedDirect.isNoResolvedType()).isTrue();
+    assertThat(resolvedDirect.getDisplayName()).isEqualTo("SVGElement");
+    assertThat(resolvedDirect).isInstanceOf(NoResolvedType.class);
+  }
+
+  @Test
+  public void testForwardReferencedTypedefAliasToNoResolvedTypePropagatesIsNoResolved() {
+    JSTypeRegistry reg =
+        new JSTypeRegistry(
+            errorReporter,
+            ImmutableSet.of(
+                "app.view.ViewManager.TimingData", "app.view.NavigationServices.TimingData"));
+
+    JSType paramBang;
+    JSType rhsBang;
+    FunctionType fnType;
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      NamedType paramRaw =
+          NamedType.builder(reg, "app.view.ViewManager.TimingData")
+              .setResolutionKind(ResolutionKind.TYPE_NAME)
+              .setScope(emptyScope())
+              .setErrorReportingLocation("source", 1, 0)
+              .build();
+      paramBang = paramRaw.getBangType();
+
+      NamedType rhsRaw =
+          NamedType.builder(reg, "app.view.NavigationServices.TimingData")
+              .setResolutionKind(ResolutionKind.TYPE_NAME)
+              .setScope(emptyScope())
+              .setErrorReportingLocation("source", 1, 0)
+              .build();
+      rhsBang = rhsRaw.getBangType();
+      reg.declareType(null, "app.view.ViewManager.TimingData", rhsBang);
+
+      fnType = FunctionType.builder(reg).withParameters(reg.createParameters(paramBang)).build();
+    }
+
+    // Parameter slot remains the original NamedType, now marked isNoResolvedType() == true with
+    // its own display name.
+    JSType keptParam = fnType.getParameters().get(0).getJSType();
+    assertThat(keptParam).isSameInstanceAs(paramBang);
+    assertThat(paramBang.isNoResolvedType()).isTrue();
+    assertThat(paramBang.getDisplayName()).isEqualTo("app.view.ViewManager.TimingData");
+    assertThat(rhsBang.isNoResolvedType()).isTrue();
+    assertThat(rhsBang.getDisplayName()).isEqualTo("app.view.NavigationServices.TimingData");
+
+    // Resolving paramBang or reading its referenced type yields the underlying target
+    // NoResolvedType.
+    JSType resolvedTarget = paramBang.resolve(errorReporter);
+    assertThat(resolvedTarget.isNoResolvedType()).isTrue();
+    assertThat(resolvedTarget.getDisplayName()).isEqualTo("app.view.NavigationServices.TimingData");
+
+    JSType referenced = paramBang.toMaybeNamedType().getReferencedType();
+    assertThat(referenced.isNoResolvedType()).isTrue();
+    assertThat(referenced.getDisplayName()).isEqualTo("app.view.NavigationServices.TimingData");
+  }
+
+  @Test
+  public void testForwardReferencedTemplatizedNamedTypeResolvesCompositeTemplateValues() {
+    TemplateType tplO;
+    TemplateType tplT;
+    ObjectType eventInst;
+    ObjectType myEventInst;
+    NamedType directRef;
+    NamedType fwdArgRef;
+    try (JSTypeResolver.Closer closer = registry.getResolver().openForDefinition()) {
+      // class Event<E> {}
+      TemplateType tplE = registry.createTemplateType("E");
+      FunctionType eventCtor =
+          FunctionType.builder(registry)
+              .forConstructor()
+              .withName("Event")
+              .withTemplateKeys(ImmutableList.of(tplE))
+              .build();
+      eventInst = eventCtor.getInstanceType();
+
+      // class Observable<O> {}
+      tplO = registry.createTemplateType("O");
+      FunctionType obsCtor =
+          FunctionType.builder(registry)
+              .forConstructor()
+              .withName("Observable")
+              .withTemplateKeys(ImmutableList.of(tplO))
+              .build();
+      ObjectType obsInst = obsCtor.getInstanceType();
+
+      // class MyEvent {}
+      myEventInst =
+          FunctionType.builder(registry)
+              .forConstructor()
+              .withName("MyEvent")
+              .build()
+              .getInstanceType();
+
+      // Forward reference 1: EventObservable<MyEvent> (concrete type argument).
+      directRef =
+          namedTypeBuilder("EventObservable")
+              .setScope(emptyScope())
+              .setTemplateTypes(ImmutableList.of(myEventInst))
+              .build();
+
+      // Forward reference 2: EventObservable<FwdMyEvent> (forward-referenced type argument).
+      NamedType fwdArg = namedTypeBuilder("FwdMyEvent").setScope(emptyScope()).build();
+      fwdArgRef =
+          namedTypeBuilder("EventObservable")
+              .setScope(emptyScope())
+              .setTemplateTypes(ImmutableList.of(fwdArg))
+              .build();
+
+      // Define class EventObservable<T> extends Observable<Event<T>> {} after both forward
+      // references were created.
+      tplT = registry.createTemplateType("T");
+      TemplatizedType eventOfT = registry.createTemplatizedType(eventInst, tplT);
+      TemplatizedType obsOfEventT = registry.createTemplatizedType(obsInst, eventOfT);
+      TemplateTypeMap eventObsMap =
+          obsOfEventT
+              .getTemplateTypeMap()
+              .copyWithExtension(ImmutableList.of(tplT), ImmutableList.of());
+      FunctionType eventObsCtor =
+          FunctionType.builder(registry)
+              .forConstructor()
+              .withName("EventObservable")
+              .setTemplateTypeMap(eventObsMap)
+              .setTemplateParamCount(1)
+              .build();
+      ObjectType eventObsInst = eventObsCtor.getInstanceType();
+
+      assertThat(registry.declareType(null, "EventObservable", eventObsInst)).isTrue();
+      assertThat(registry.declareType(null, "FwdMyEvent", myEventInst)).isTrue();
+    }
+
+    for (NamedType ref : ImmutableList.of(directRef, fwdArgRef)) {
+      JSType resolved = ref.resolve(errorReporter);
+      assertThat(resolved.isTemplatizedType()).isTrue();
+      TemplateTypeMap map = resolved.getTemplateTypeMap();
+      assertType(map.getResolvedTemplateType(tplT)).isEqualTo(myEventInst);
+
+      JSType resolvedO = map.getResolvedTemplateType(tplO);
+      assertThat(resolvedO.hasAnyTemplateTypes()).isFalse();
+      assertThat(resolvedO.isTemplatizedType()).isTrue();
+      TemplatizedType oTmpl = resolvedO.toMaybeTemplatizedType();
+      assertType(oTmpl.getReferencedType()).isEqualTo(eventInst);
+      assertThat(oTmpl.getTemplateTypes()).containsExactly(myEventInst);
+    }
   }
 }

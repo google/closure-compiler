@@ -608,4 +608,130 @@ public class UnionTypeTest extends BaseJSTypeTestCase {
     assertThat(resolvedFwd.isNoResolvedType()).isTrue();
     assertThat(resolvedFwd.getPossibleToBooleanOutcomes()).isEqualTo(BooleanLiteralSet.BOTH);
   }
+
+  @Test
+  public void testUnionInterningPreservesAlternateOrderAcrossTwoHopMethodCalls() {
+    ObjectType immA;
+    ObjectType mutA;
+    ObjectType immB;
+    ObjectType mutB;
+    try (JSTypeResolver.Closer closer = registry.getResolver().openForDefinition()) {
+      FunctionType immBCtor =
+          FunctionType.builder(registry).withName("ImmB").forConstructor().build();
+      FunctionType mutBCtor =
+          FunctionType.builder(registry).withName("MutB").forConstructor().build();
+      FunctionType immACtor =
+          FunctionType.builder(registry).withName("ImmA").forConstructor().build();
+      FunctionType mutACtor =
+          FunctionType.builder(registry).withName("MutA").forConstructor().build();
+
+      immB = immBCtor.getInstanceType();
+      mutB = mutBCtor.getInstanceType();
+      immA = immACtor.getInstanceType();
+      mutA = mutACtor.getInstanceType();
+
+      JSType retImmB = registry.createUnionType(immB, VOID_TYPE);
+      JSType retMutB = registry.createUnionType(mutB, VOID_TYPE);
+      FunctionType fnImmB =
+          FunctionType.builder(registry)
+              .withTypeOfThis(immA)
+              .withParameters(registry.createParameters())
+              .withReturnType(retImmB)
+              .build();
+      FunctionType fnMutB =
+          FunctionType.builder(registry)
+              .withTypeOfThis(mutA)
+              .withParameters(registry.createParameters())
+              .withReturnType(retMutB)
+              .build();
+
+      assertThat(immACtor.getPrototype().defineDeclaredProperty("getB", fnImmB, null)).isTrue();
+      assertThat(mutACtor.getPrototype().defineDeclaredProperty("getB", fnMutB, null)).isTrue();
+    }
+
+    // Seed 2-alt and 3-alt unions with both alternate orders.
+    JSType u2ImmFirst = registry.createUnionType(immB, mutB);
+    JSType u2MutFirst = registry.createUnionType(mutB, immB);
+    assertThat(u2ImmFirst.toMaybeUnionType().getAlternates()).containsExactly(immB, mutB).inOrder();
+    assertThat(u2MutFirst.toMaybeUnionType().getAlternates()).containsExactly(mutB, immB).inOrder();
+
+    JSType u3ImmFirst = registry.createUnionType(immB, VOID_TYPE, mutB);
+    JSType u3MutFirst = registry.createUnionType(mutB, VOID_TYPE, immB);
+    assertThat(u3ImmFirst.toMaybeUnionType().getAlternates())
+        .containsExactly(immB, VOID_TYPE, mutB)
+        .inOrder();
+    assertThat(u3MutFirst.toMaybeUnionType().getAlternates())
+        .containsExactly(mutB, VOID_TYPE, immB)
+        .inOrder();
+
+    // Looking up getB on (ImmA|MutA) flips return alternates to [MutB, void, ImmB];
+    // looking up getB on (MutA|ImmA) flips return alternates to [ImmB, void, MutB].
+    JSType recvImmFirst = registry.createUnionType(immA, mutA);
+    JSType fnFromImmFirst = recvImmFirst.findPropertyType("getB");
+    assertThat(fnFromImmFirst).isNotNull();
+    assertThat(
+            fnFromImmFirst.toMaybeFunctionType().getReturnType().toMaybeUnionType().getAlternates())
+        .containsExactly(mutB, VOID_TYPE, immB)
+        .inOrder();
+
+    JSType recvMutFirst = registry.createUnionType(mutA, immA);
+    JSType fnFromMutFirst = recvMutFirst.findPropertyType("getB");
+    assertThat(fnFromMutFirst).isNotNull();
+    assertThat(
+            fnFromMutFirst.toMaybeFunctionType().getReturnType().toMaybeUnionType().getAlternates())
+        .containsExactly(immB, VOID_TYPE, mutB)
+        .inOrder();
+
+    // Exercise BuiltinTypeInterner order sensitivity with internable scalar alternates: opposite
+    // insertion orders produce distinct interned unions preserving alternate order, while repeated
+    // lookups reuse the cached union instance.
+    JSType numStr = registry.createUnionType(NUMBER_TYPE, STRING_TYPE);
+    JSType strNum = registry.createUnionType(STRING_TYPE, NUMBER_TYPE);
+    assertThat(numStr).isNotSameInstanceAs(strNum);
+    assertThat(registry.createUnionType(NUMBER_TYPE, STRING_TYPE)).isSameInstanceAs(numStr);
+    assertThat(registry.createUnionType(STRING_TYPE, NUMBER_TYPE)).isSameInstanceAs(strNum);
+    assertThat(numStr.toMaybeUnionType().getAlternates())
+        .containsExactly(NUMBER_TYPE, STRING_TYPE)
+        .inOrder();
+    assertThat(strNum.toMaybeUnionType().getAlternates())
+        .containsExactly(STRING_TYPE, NUMBER_TYPE)
+        .inOrder();
+  }
+
+  @Test
+  public void testLeastSupertypeEqualUnionsWithUnresolvedNamedTypePreservesThis() {
+    NamedType named;
+    UnionType uNamed;
+    UnionType uUnk;
+    try (JSTypeResolver.Closer closer = registry.getResolver().openForDefinition()) {
+      named = registry.createNamedType(null, "tsickle_ts.Node", "t.js", 1, 0);
+      uNamed = (UnionType) registry.createUnionType(VOID_TYPE, named);
+      uUnk = (UnionType) registry.createUnionType(UNKNOWN_TYPE, VOID_TYPE);
+    }
+
+    Correspondence<JSType, JSType> isSameInstance =
+        Correspondence.from(JSCompObjects::identical, "is same instance as");
+
+    // UnionType.getLeastSupertype returns `this` when `this.equals(that)`.
+    JSType joined = uNamed.getLeastSupertype(uUnk);
+    assertThat(joined).isSameInstanceAs(uNamed);
+    ImmutableList<JSType> joinedAlts = joined.toMaybeUnionType().getAlternates();
+    assertThat(joinedAlts).comparingElementsUsing(isSameInstance).contains(named);
+    assertThat(joinedAlts).comparingElementsUsing(isSameInstance).contains(VOID_TYPE);
+    assertThat(joinedAlts).comparingElementsUsing(isSameInstance).doesNotContain(UNKNOWN_TYPE);
+
+    JSType joinedRev = uUnk.getLeastSupertype(uNamed);
+    assertThat(joinedRev).isSameInstanceAs(uUnk);
+    ImmutableList<JSType> joinedRevAlts = joinedRev.toMaybeUnionType().getAlternates();
+    assertThat(joinedRevAlts).comparingElementsUsing(isSameInstance).contains(UNKNOWN_TYPE);
+    assertThat(joinedRevAlts).comparingElementsUsing(isSameInstance).contains(VOID_TYPE);
+
+    UnionType uStrNum = (UnionType) registry.createUnionType(STRING_TYPE, NUMBER_TYPE);
+    UnionType uNumStr = (UnionType) registry.createUnionType(NUMBER_TYPE, STRING_TYPE);
+    JSType joinedOrdered = uStrNum.getLeastSupertype(uNumStr);
+    assertThat(joinedOrdered).isSameInstanceAs(uStrNum);
+    assertThat(joinedOrdered.toMaybeUnionType().getAlternates())
+        .containsExactly(STRING_TYPE, NUMBER_TYPE)
+        .inOrder();
+  }
 }

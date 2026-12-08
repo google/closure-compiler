@@ -44,6 +44,7 @@ import static com.google.javascript.rhino.testing.TypeSubject.assertType;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
+import com.google.javascript.rhino.JSDocInfo;
 import com.google.javascript.rhino.testing.BaseJSTypeTestCase;
 import com.google.javascript.rhino.testing.MapBasedScope;
 import org.junit.Test;
@@ -558,5 +559,126 @@ public class TemplatizedTypeTest extends BaseJSTypeTestCase {
 
     assertThat(hasNextObj.defineDeclaredProperty("lateProp", STRING_TYPE, null)).isTrue();
     assertType(hasNextNum.findPropertyType("lateProp")).isEqualTo(STRING_TYPE);
+  }
+
+  @Test
+  public void testTemplatizedPrototypeIsNotNominalAndEquality() {
+    TemplateType keyT = registry.createTemplateType("T");
+    FunctionType fooCtor;
+    ObjectType fooInst;
+    PrototypeObjectType fooProto;
+    PrototypeObjectType standaloneProto;
+    try (JSTypeResolver.Closer closer = registry.getResolver().openForDefinition()) {
+      fooCtor =
+          registry.createConstructorType("Foo", null, null, null, ImmutableList.of(keyT), false);
+      fooInst = fooCtor.getInstanceType();
+      fooProto =
+          PrototypeObjectType.builder(registry)
+              .setName("Foo.prototype")
+              .setTemplateTypeMap(fooInst.getTemplateTypeMap())
+              .setTemplateParamCount(1)
+              .build();
+      fooCtor.setPrototype(fooProto, null);
+
+      TemplateTypeMap tmap =
+          registry
+              .getEmptyTemplateTypeMap()
+              .copyWithExtension(ImmutableList.of(keyT), ImmutableList.of());
+      standaloneProto =
+          PrototypeObjectType.builder(registry)
+              .setName("Foo.prototype")
+              .setTemplateTypeMap(tmap)
+              .setTemplateParamCount(1)
+              .build();
+    }
+
+    TemplatizedType fooNum = registry.createTemplatizedType(fooInst, NUMBER_TYPE);
+    assertThat(fooNum.isNominalType()).isTrue();
+
+    TemplatizedType fooProtoNum = registry.createTemplatizedType(fooProto, NUMBER_TYPE);
+    TemplatizedType fooProtoStr = registry.createTemplatizedType(fooProto, STRING_TYPE);
+    assertThat(fooProtoNum.isNominalType()).isFalse();
+    assertType(fooProtoNum).isEqualTo(fooProtoNum);
+    assertType(fooProtoNum).isNotEqualTo(fooProtoStr);
+
+    // A named PrototypeObjectType without an owner constructor must also remain non-nominal when
+    // templatized.
+    assertThat(standaloneProto.isNominalType()).isFalse();
+    TemplatizedType tpNum1 =
+        new TemplatizedType(registry, standaloneProto, ImmutableList.of(NUMBER_TYPE));
+    TemplatizedType tpNum2 =
+        new TemplatizedType(registry, standaloneProto, ImmutableList.of(NUMBER_TYPE));
+    TemplatizedType tpStr =
+        new TemplatizedType(registry, standaloneProto, ImmutableList.of(STRING_TYPE));
+    assertThat(tpNum1).isNotSameInstanceAs(tpNum2);
+    assertThat(tpNum1.isNominalType()).isFalse();
+    assertType(tpNum1).isEqualTo(tpNum1);
+    assertType(tpNum1).isNotEqualTo(tpStr);
+    // Distinct non-nominal TemplatizedType wrappers on a PrototypeObjectType compare unequal
+    // because EqualityChecker unwraps the left wrapper to standaloneProto ([T -> ?] != [T ->
+    // number]).
+    assertType(tpNum1).isNotEqualTo(tpNum2);
+  }
+
+  @Test
+  public void testPropertyAndJsDocForwardingForTemplatizedProxyReferents() {
+    // 1. Unbound TemplateType referent (T with UnknownType bound): defining a property is a no-op.
+    TemplateType unboundTpl = registry.createTemplateType("T");
+    TemplatizedType tmplOfUnbound = registry.createTemplatizedType(unboundTpl, ImmutableList.of());
+    assertThat(tmplOfUnbound.defineDeclaredProperty("prop", STRING_TYPE, null)).isTrue();
+    assertThat(tmplOfUnbound.hasOwnProperty("prop")).isFalse();
+
+    // 2. Concrete-object-bounded TemplateType (U extends BaseObj): exposes existing properties and
+    // JSDoc from BaseObj and forwards new property definitions to BaseObj without clobbering.
+    ObjectType baseObj = registry.createAnonymousObjectType(null);
+    baseObj.defineDeclaredProperty("existing", NUMBER_TYPE, null);
+    JSDocInfo.Builder docBuilder = JSDocInfo.builder();
+    docBuilder.recordDeprecated();
+    baseObj.setJSDocInfo(docBuilder.build());
+
+    TemplateType boundedTpl = new TemplateType(registry, "U", baseObj);
+    TemplatizedType tmplOfBounded = registry.createTemplatizedType(boundedTpl, ImmutableList.of());
+    assertThat(tmplOfBounded.hasOwnProperty("existing")).isTrue();
+    assertThat(tmplOfBounded.getJSDocInfo()).isNotNull();
+    assertThat(tmplOfBounded.getJSDocInfo().isDeprecated()).isTrue();
+    assertThat(tmplOfBounded.defineDeclaredProperty("added", STRING_TYPE, null)).isTrue();
+    assertThat(baseObj.hasOwnProperty("existing")).isTrue();
+    assertThat(baseObj.hasOwnProperty("added")).isTrue();
+    assertThat(baseObj.getJSDocInfo().isDeprecated()).isTrue();
+
+    // 3. Non-object (Union) bounded TemplateType (V extends (string|number)): property definition
+    // is a silent no-op (referencedObjType == null).
+    JSType unionBound = registry.createUnionType(STRING_TYPE, NUMBER_TYPE);
+    TemplateType unionTpl = new TemplateType(registry, "V", unionBound);
+    TemplatizedType tmplOfUnion = registry.createTemplatizedType(unionTpl, ImmutableList.of());
+    assertThat(tmplOfUnion.defineDeclaredProperty("ignored", NUMBER_TYPE, null)).isTrue();
+    assertThat(tmplOfUnion.hasOwnProperty("ignored")).isFalse();
+
+    // 4. Nested TemplatizedType -> TemplatizedType -> concrete ObjectType forwards mutations.
+    TemplatizedType innerTmpl = registry.createTemplatizedType(baseObj, ImmutableList.of());
+    TemplatizedType outerTmpl = registry.createTemplatizedType(innerTmpl, ImmutableList.of());
+    assertThat(outerTmpl.defineDeclaredProperty("nestedProp", NUMBER_TYPE, null)).isTrue();
+    assertThat(baseObj.hasOwnProperty("nestedProp")).isTrue();
+
+    // 5. ProxyObjectType referent forwards mutations to its underlying ObjectType.
+    ProxyObjectType proxy = new ProxyObjectType(registry, baseObj);
+    TemplatizedType tmplOfProxy = registry.createTemplatizedType(proxy, ImmutableList.of());
+    assertThat(tmplOfProxy.defineDeclaredProperty("proxyProp", STRING_TYPE, null)).isTrue();
+    assertThat(baseObj.hasOwnProperty("proxyProp")).isTrue();
+
+    // 6. EnumElementType referent: property definition is a no-op and JSDoc forwards to the enum
+    // element type.
+    EnumType enumType =
+        EnumType.builder(registry).setName("MyEnum").setElementType(NUMBER_TYPE).build();
+    EnumElementType elemType = enumType.getElementsType();
+    TemplatizedType tmplOfEnumElem = registry.createTemplatizedType(elemType, ImmutableList.of());
+    assertThat(tmplOfEnumElem.defineDeclaredProperty("ignoredElemProp", NUMBER_TYPE, null))
+        .isTrue();
+    assertThat(elemType.hasOwnProperty("ignoredElemProp")).isFalse();
+    JSDocInfo.Builder elemDocBuilder = JSDocInfo.builder();
+    elemDocBuilder.recordDeprecated();
+    tmplOfEnumElem.setJSDocInfo(elemDocBuilder.build());
+    assertThat(elemType.getJSDocInfo()).isNotNull();
+    assertThat(elemType.getJSDocInfo().isDeprecated()).isTrue();
   }
 }
