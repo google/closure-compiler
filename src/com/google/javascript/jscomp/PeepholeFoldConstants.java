@@ -1564,6 +1564,10 @@ class PeepholeFoldConstants extends AbstractPeepholeOptimization {
     if (leftValueType != ValueType.UNDETERMINED && rightValueType != ValueType.UNDETERMINED) {
       // Strict equality can only be true for values of the same type.
       if (leftValueType != rightValueType) {
+        if (isBigIntAndAssumedNumber(
+            peepholeOptimization, leftValueType, left, rightValueType, right)) {
+          return Tri.UNKNOWN;
+        }
         return Tri.FALSE;
       }
       switch (leftValueType) {
@@ -1628,6 +1632,31 @@ class PeepholeFoldConstants extends AbstractPeepholeOptimization {
       return Tri.FALSE;
     }
     return Tri.UNKNOWN;
+  }
+
+  /**
+   * Whether one operand is a BigInt and the other is only assumed to be a Number.
+   *
+   * <p>{@link NodeUtil#getKnownValueType} reports NUMBER for arithmetic on operands of unknown
+   * type, such as {@code -x} or {@code x * y}, but those operators produce a BigInt when their
+   * operands are BigInts. Such an operand is only known to differ from a BigInt when its value is
+   * known.
+   */
+  private static boolean isBigIntAndAssumedNumber(
+      AbstractPeepholeOptimization peepholeOptimization,
+      ValueType leftValueType,
+      Node left,
+      ValueType rightValueType,
+      Node right) {
+    Node number;
+    if (leftValueType == ValueType.BIGINT && rightValueType == ValueType.NUMBER) {
+      number = right;
+    } else if (leftValueType == ValueType.NUMBER && rightValueType == ValueType.BIGINT) {
+      number = left;
+    } else {
+      return false;
+    }
+    return peepholeOptimization.getSideEffectFreeNumberValue(number) == null;
   }
 
   static Tri evaluateComparison(

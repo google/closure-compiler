@@ -663,6 +663,25 @@ public final class PeepholeFoldConstantsTest extends CompilerTestCase {
   }
 
   @Test
+  public void testBigIntStrictEqualityWithArithmeticOnVariables() {
+    // Arithmetic on operands of unknown type is assumed to produce a Number, but these operators
+    // produce a BigInt when given BigInts, so the comparison can't be folded to false.
+    testSame("x * y === 6n");
+    testSame("x * y !== 6n");
+    testSame("x % y === 0n");
+    testSame("x - y !== 0n");
+    testSame("-x === 1n");
+    testSame("~x !== 0n");
+    testSame("6n === x * y");
+
+    // A Number whose value is known is never strictly equal to a BigInt.
+    test("1 === 1n", "false");
+    test("1 !== 1n", "true");
+    test("-1 === 1n", "false");
+    test("NaN !== 0n", "true");
+  }
+
+  @Test
   public void testNaNComparison() {
     test("NaN < 1", "false");
     test("NaN <= 1", "false");
