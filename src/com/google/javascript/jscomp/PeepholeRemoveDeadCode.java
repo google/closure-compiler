@@ -1524,7 +1524,11 @@ class PeepholeRemoveDeadCode extends AbstractPeepholeOptimization {
   }
 
   private Node tryRemoveOptionalChaining(Node optionalChain) {
-    Node callee = optionalChain.getFirstChild();
+    if (!NodeUtil.isEndOfOptChainSegment(optionalChain)) {
+      return optionalChain;
+    }
+    Node chainStart = NodeUtil.getStartOfOptChainSegment(optionalChain);
+    Node callee = chainStart.getFirstChild();
     if (!NodeUtil.isNullOrUndefined(callee)) {
       return optionalChain;
     }

@@ -18,10 +18,8 @@ package com.google.javascript.jscomp;
 
 import static com.google.common.truth.Truth.assertThat;
 import static com.google.common.truth.Truth.assertWithMessage;
-import static org.junit.Assert.assertThrows;
 
 import com.google.common.base.Joiner;
-import com.google.common.base.Throwables;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
@@ -3134,13 +3132,19 @@ public final class PeepholeFoldConstantsTest extends CompilerTestCase {
 
   @Test
   public void testFoldOptChain_nonNullReceiver_chainContinues() {
-    // TODO(b/571220152): folding an opt-chain segment start orphans the continuation
-    RuntimeException e =
-        assertThrows(RuntimeException.class, () -> testSame("x = [1, 2, 3]?.length.toString()"));
-    Throwable root = Throwables.getRootCause(e);
-    assertThat(root).isInstanceOf(IllegalStateException.class);
-    assertThat(root)
-        .hasMessageThat()
-        .contains("Start of optional chain node OPTCHAIN_GETPROP is not marked as the start");
+    test("x = [1, 2, 3]?.length.toString()", "x = (3).toString()");
+  }
+
+  @Test
+  public void testFoldOptChain_nonNullReceiver_siblingShapes() {
+    test("x = 'ab'?.length.toString()", "x = (2).toString()");
+    test("x = ([10, 20])?.[0].toFixed()", "x = (10).toFixed()");
+    test("x = 'abc'?.[1].toUpperCase()", "x = 'b'.toUpperCase()");
+    test("x = 'ab'?.[5].x", "x = (void 0).x");
+    test("x = [null]?.[0].y", "x = null.y");
+    test("x = [1, 2]?.[5].y", "x = (void 0).y");
+    test("x = [, 1]?.[0].y", "x = (void 0).y");
+    test("x = [a?.b]?.[0].c", "x = (a?.b).c");
+    test("x = [1, 2, 3]?.length.a?.b", "x = (3).a?.b");
   }
 }

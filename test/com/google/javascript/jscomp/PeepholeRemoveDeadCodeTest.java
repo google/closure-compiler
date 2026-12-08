@@ -2455,4 +2455,14 @@ public final class PeepholeRemoveDeadCodeTest extends CompilerTestCase {
     // This is correct - we know `super.toString()` has no side-effects so is safe to remove.
     test("(class extends Object { static x = super.toString(); });", "");
   }
+
+  @Test
+  public void testRemoveUnreachableOptionalChainingContinuation() {
+    fold("x = (null)?.a.b;", "x = void 0;");
+    fold("x = (void 0)?.a.b.c();", "x = void 0;");
+    fold("x = (null)?.a(1 + 2).b;", "x = void 0;");
+    fold("x = (void f())?.a.b;", "x = void f();");
+    fold("x = (void f())?.a.b?.c.d;", "x = void f();");
+    fold("x = ((null)?.a).b;", "x = (void 0).b;");
+  }
 }

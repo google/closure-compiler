@@ -20,6 +20,7 @@ import static com.google.common.base.Preconditions.checkState;
 
 import com.google.common.collect.Lists;
 import com.google.javascript.jscomp.ReferenceCollector.Behavior;
+import com.google.javascript.jscomp.base.Tri;
 import com.google.javascript.jscomp.parsing.parser.FeatureSet.Feature;
 import com.google.javascript.rhino.IR;
 import com.google.javascript.rhino.Node;
@@ -90,7 +91,7 @@ class InlineObjectLiterals implements CompilerPass {
           continue;
         }
 
-        if (isInlinableObject(referenceInfo.references)) {
+        if (isInlinableObject(referenceInfo)) {
           // Skiplist the object itself, as well as any other values
           // that it refers to, since they will have been moved around.
           staleVars.add(v);
@@ -151,9 +152,11 @@ class InlineObjectLiterals implements CompilerPass {
      *   x.fn();
      * </pre>
      */
-    private boolean isInlinableObject(List<Reference> refs) {
+    private boolean isInlinableObject(ReferenceCollection referenceInfo) {
+      List<Reference> refs = referenceInfo.references;
       boolean ret = false;
       Set<String> validProperties = new LinkedHashSet<>();
+      Tri isWellDefined = Tri.UNKNOWN;
       for (Reference ref : refs) {
         Node name = ref.getNode();
         Node parent = ref.getParent();
@@ -164,6 +167,17 @@ class InlineObjectLiterals implements CompilerPass {
         //
         if (NodeUtil.isNormalOrOptChainGetProp(parent)) {
           checkState(parent.getFirstChild() == name);
+          if (parent.isOptChainGetProp()) {
+            // Lazily compute isWellDefined.
+            if (isWellDefined == Tri.UNKNOWN) {
+              isWellDefined = Tri.forBoolean(referenceInfo.isWellDefined());
+            }
+            if (isWellDefined == Tri.FALSE) {
+              // If `a` may still be `undefined` at `a?.x.y`, splitting `a` and demoting `.y` would
+              // throw TypeError instead of short-circuiting to `undefined`.
+              return false;
+            }
+          }
           // A call target may be using the object as a 'this' value.
           if (NodeUtil.isInvocationTarget(parent)) {
             return false;
@@ -485,7 +499,7 @@ class InlineObjectLiterals implements CompilerPass {
           // Replace the GETPROP node with a NAME.
           Node replacement = IR.name(varmap.get(var));
           replacement.srcrefIfMissing(getprop);
-          ref.getParent().replaceWith(replacement);
+          NodeUtil.replaceWithAndRepairOptChain(getprop, replacement);
         }
       }
     }

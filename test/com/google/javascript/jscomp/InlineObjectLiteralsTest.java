@@ -16,10 +16,6 @@
 
 package com.google.javascript.jscomp;
 
-import static com.google.common.truth.Truth.assertThat;
-import static org.junit.Assert.assertThrows;
-
-import com.google.common.base.Throwables;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -1065,16 +1061,13 @@ public final class InlineObjectLiteralsTest extends CompilerTestCase {
 
   @Test
   public void testObject1_optChainContinues() {
-    // TODO(b/571220152): inlining an opt-chain segment start orphans the continuation
-    RuntimeException e =
-        assertThrows(
-            RuntimeException.class,
-            () -> testSame("function local(){var a = {x:x(), y:y()}; f(a?.x.toString(), a?.y);}"));
-    Throwable root = Throwables.getRootCause(e);
-    assertThat(root).isInstanceOf(IllegalStateException.class);
-    assertThat(root)
-        .hasMessageThat()
-        .contains("Start of optional chain node OPTCHAIN_GETPROP is not marked as the start");
+    testLocal(
+        "var a = {x:x(), y:y()}; f(a?.x.toString(), a?.y);",
+        """
+        var JSCompiler_object_inline_x_0 = x();
+        var JSCompiler_object_inline_y_1 = y();
+        f(JSCompiler_object_inline_x_0.toString(), JSCompiler_object_inline_y_1);
+        """);
   }
 
   @Test
@@ -1115,6 +1108,23 @@ public final class InlineObjectLiteralsTest extends CompilerTestCase {
           });
         }
         """);
+  }
+
+  @Test
+  public void testObject_optChainContinues_multiSegmentAndReassigned() {
+    testLocal(
+        "var a = {x: x()}; f(a?.x.b[0]()?.c); a = {x: z()}; f(a?.x.toString());",
+        """
+        var JSCompiler_object_inline_x_0 = x();
+        f(JSCompiler_object_inline_x_0.b[0]()?.c);
+        JSCompiler_object_inline_x_0 = z(), true;
+        f(JSCompiler_object_inline_x_0.toString());
+        """);
+  }
+
+  @Test
+  public void testObject_optChainContinues_conditionallyInitializedNotInlined() {
+    testSameLocal("let a; if (cond) { a = {x: {y: 1}}; } f(a?.x.y);");
   }
 
   @Test

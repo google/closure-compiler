@@ -2174,6 +2174,27 @@ public final class NodeUtil {
     }
   }
 
+  /**
+   * Replaces {@code n} with {@code replacement}, first converting any continuation of {@code n}'s
+   * optional-chain segment into non-optional operations when {@code n} starts that segment.
+   *
+   * <p>Use this when replacing an optional-chain start whose receiver is known to be non-nullish
+   * (so its {@code ?.} never short-circuits), e.g. {@code [1, 2, 3]?.length.toString()} -> {@code
+   * (3).toString()}.
+   */
+  static void replaceWithAndRepairOptChain(Node n, Node replacement) {
+    checkArgument(!isOptChainNode(n) || n.isOptionalChainStart(), n);
+    Node parent = n.getParent();
+    if (n.isOptionalChainStart()
+        && parent != null
+        && isOptChainNode(parent)
+        && n.isFirstChildOf(parent)
+        && !parent.isOptionalChainStart()) {
+      convertToNonOptionalChainSegmentDownTo(getEndOfOptChainSegment(parent), n);
+    }
+    n.replaceWith(replacement);
+  }
+
   private static Token getNonOptChainToken(Token optChainToken) {
     return switch (optChainToken) {
       case OPTCHAIN_CALL -> Token.CALL;

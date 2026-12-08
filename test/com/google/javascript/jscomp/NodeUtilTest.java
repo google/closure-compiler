@@ -5089,6 +5089,41 @@ public final class NodeUtilTest {
       assertThat(innerGetProp.isOptChainGetProp()).isTrue();
     }
 
+    @Test
+    public void replaceWithAndRepairOptChain_demotesCurrentSegmentOnly() {
+      // `expr?.prop1.prop2[0]()?.prop3` -> replace `expr?.prop1` with `3`:
+      // `(3).prop2[0]()?.prop3`
+      Node start = IR.startOptChainGetprop(IR.name("expr"), "prop1");
+      Node getProp2 = IR.continueOptChainGetprop(start, "prop2");
+      Node getElem = IR.continueOptChainGetelem(getProp2, IR.number(0));
+      Node call = IR.continueOptChainCall(getElem);
+      Node nextSegment = IR.startOptChainGetprop(call, "prop3");
+
+      NodeUtil.replaceWithAndRepairOptChain(start, IR.number(3));
+
+      assertThat(getProp2.isGetProp()).isTrue();
+      assertThat(getElem.isGetElem()).isTrue();
+      assertThat(call.isCall()).isTrue();
+      assertThat(nextSegment.isOptChainGetProp()).isTrue();
+      assertThat(nextSegment.isOptionalChainStart()).isTrue();
+      assertThat(getProp2.getFirstChild().isNumber()).isTrue();
+    }
+
+    @Test
+    public void replaceWithAndRepairOptChain_preservesOptChainInReplacement() {
+      // `[a?.b]?.[0].c` -> `(a?.b).c`
+      Node innerOptChain = IR.startOptChainGetprop(IR.name("a"), "b");
+      Node outerStart = IR.startOptChainGetelem(IR.arraylit(innerOptChain), IR.number(0));
+      Node outerCont = IR.continueOptChainGetprop(outerStart, "c");
+
+      innerOptChain.detach();
+      NodeUtil.replaceWithAndRepairOptChain(outerStart, innerOptChain);
+
+      assertThat(outerCont.isGetProp()).isTrue();
+      assertThat(innerOptChain.isOptChainGetProp()).isTrue();
+      assertThat(innerOptChain.isOptionalChainStart()).isTrue();
+    }
+
     // All nodes till the current chain's start are converted to non-optional.
     private static boolean isChainConverted(Node node) {
       if (node == null) {

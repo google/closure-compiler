@@ -1803,7 +1803,7 @@ class PeepholeFoldConstants extends AbstractPeepholeOptimization {
       checkState(knownLength != -1);
       Node lengthNode = IR.number(knownLength);
       reportChangeToEnclosingScope(n);
-      n.replaceWith(lengthNode);
+      NodeUtil.replaceWithAndRepairOptChain(n, lengthNode);
 
       return lengthNode;
     }
@@ -1885,7 +1885,7 @@ class PeepholeFoldConstants extends AbstractPeepholeOptimization {
     }
 
     // Replace the entire GETELEM with the value
-    n.replaceWith(elem);
+    NodeUtil.replaceWithAndRepairOptChain(n, elem);
     reportChangeToEnclosingScope(elem);
     return elem;
   }
@@ -1971,7 +1971,7 @@ class PeepholeFoldConstants extends AbstractPeepholeOptimization {
     String value = left.getString();
     if (intIndex < 0 || intIndex >= value.length()) {
       Node undefined = NodeUtil.newUndefinedNode(left);
-      n.replaceWith(undefined);
+      NodeUtil.replaceWithAndRepairOptChain(n, undefined);
       reportChangeToEnclosingScope(undefined);
       return undefined;
     }
@@ -1989,7 +1989,7 @@ class PeepholeFoldConstants extends AbstractPeepholeOptimization {
     Node elem = IR.string(Character.toString(c));
 
     // Replace the entire GETELEM with the value
-    n.replaceWith(elem);
+    NodeUtil.replaceWithAndRepairOptChain(n, elem);
     reportChangeToEnclosingScope(elem);
     return elem;
   }
@@ -2137,30 +2137,6 @@ class PeepholeFoldConstants extends AbstractPeepholeOptimization {
       value.detach();
     }
 
-    Node parent = n.getParent();
-
-    if (NodeUtil.isOptChainNode(parent)
-        && n.isFirstChildOf(parent)
-        && !parent.isOptionalChainStart()) {
-
-      /*
-       * If the chain continues after `n`, simply doing `n.replaceWith(value)` below would leave the
-       * subsequent nodes in the current chain segment optional, with their start `n` replaced.
-       *
-       * <p>So, we must ensure that all nodes in the chain's current segment are made non-optional.
-       *
-       * <p>This can happen for e.g.
-       *
-       * <ul>
-       *   <li>`({a() { return 1; }})?.a()` ---> `(function() { return 1; })()`. Here, parent
-       *       OPTCHAIN_CALL node must be converted to CALL.
-       *   <li>`({a() { return 1; }})?.a().b.c?.d` ---> `(function() { return 1; })().b.c?.d`. Here,
-       *       all nodes upto `({a() { return 1; }})?.a().b.c` must become non-optional
-       * </ul>
-       */
-      Node endOfCurrentChain = NodeUtil.getEndOfOptChainSegment(parent);
-      NodeUtil.convertToNonOptionalChainSegment(endOfCurrentChain);
-    }
     if (keyIsGetter) {
       value = IR.call(value);
       value.putBooleanProp(Node.FREE_CALL, true);
@@ -2168,7 +2144,7 @@ class PeepholeFoldConstants extends AbstractPeepholeOptimization {
       n.getParent().putBooleanProp(Node.FREE_CALL, true);
     }
 
-    n.replaceWith(value);
+    NodeUtil.replaceWithAndRepairOptChain(n, value);
     reportChangeToEnclosingScope(value);
     markFunctionsDeleted(n);
     return n;
