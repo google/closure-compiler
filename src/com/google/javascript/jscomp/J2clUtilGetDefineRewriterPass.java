@@ -86,7 +86,16 @@ public class J2clUtilGetDefineRewriterPass extends AbstractPostOrderCallback
   }
 
   private static boolean isUtilGetDefineCall(Node n) {
-    return n.isCall() && isUtilGetDefineMethodName(n.getFirstChild().getQualifiedName());
+    if (!n.isCall()) {
+      return false;
+    }
+    Node callee = n.getFirstChild();
+    // Cheap pre-check before building the qualified name string: a qualified name ending in
+    // ".$getDefine" must be a GETPROP whose property name ends with "$getDefine".
+    if (!callee.isGetProp() || !callee.getString().endsWith("$getDefine")) {
+      return false;
+    }
+    return isUtilGetDefineMethodName(callee.getQualifiedName());
   }
 
   private static boolean isUtilGetDefineMethodName(String fnName) {
@@ -175,9 +184,17 @@ public class J2clUtilGetDefineRewriterPass extends AbstractPostOrderCallback
     }
 
     private static boolean isAddSystemPropertyFromGoogDefine(Node n) {
-      return n.isCall()
-          && n.getFirstChild().getQualifiedName() != null
-          && n.getFirstChild().getQualifiedName().endsWith("addSystemPropertyFromGoogDefine");
+      if (!n.isCall()) {
+        return false;
+      }
+      Node callee = n.getFirstChild();
+      // Cheap pre-check before building the qualified name string: a qualified name ending in
+      // "addSystemPropertyFromGoogDefine" must be a NAME or GETPROP whose own string ends with it.
+      if (!(callee.isName() || callee.isGetProp())
+          || !callee.getString().endsWith("addSystemPropertyFromGoogDefine")) {
+        return false;
+      }
+      return callee.isQualifiedName();
     }
   }
 }
