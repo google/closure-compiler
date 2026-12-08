@@ -17,8 +17,11 @@
 package com.google.javascript.jscomp;
 
 import static com.google.common.truth.Truth.assertThat;
+import static com.google.javascript.rhino.testing.NodeSubject.assertNode;
 
 import com.google.javascript.rhino.Node;
+import java.util.ArrayList;
+import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.Before;
 import org.junit.Test;
@@ -811,5 +814,447 @@ public final class GenerateExportsTest extends CompilerTestCase {
     FindExportableNodes pass = new FindExportableNodes(compiler, true);
     NodeTraversal.traverse(compiler, root, pass);
     assertThat(pass.getExports()).isNotEmpty();
+  }
+
+  @Test
+  public void testExportEs6ClassMethodSetsTypes() {
+    enableTypeCheck();
+    test(
+        srcs(
+            """
+            class G {
+              /** @param {number} x @return {string} @export */
+              method(x) { return ''; }
+            }
+            """),
+        expected(
+            """
+            class G {
+              /** @param {number} x @return {string} @export */
+              method(x) { return ''; }
+            }
+            goog.exportProperty(G.prototype, 'method', G.prototype.method);
+            """),
+        postcondition(compiler -> {
+          Node call = findOnlyExportCall(compiler, "goog.exportProperty");
+          Node owner = call.getSecondChild();
+          Node value = call.getLastChild();
+
+          assertNode(owner).matchesQualifiedName("G.prototype");
+          assertNode(owner).hasJSTypeThat().toStringIsEqualTo("G.prototype");
+          assertNode(owner.getFirstChild()).hasJSTypeThat().toStringIsEqualTo("(typeof G)");
+
+          assertNode(value).matchesQualifiedName("G.prototype.method");
+          assertNode(value).hasJSTypeThat().toStringIsEqualTo("function(this:G, number): string");
+          assertNode(value.getFirstChild()).hasJSTypeThat().toStringIsEqualTo("G.prototype");
+          assertNode(value.getFirstChild().getFirstChild())
+              .hasJSTypeThat()
+              .toStringIsEqualTo("(typeof G)");
+        }));
+  }
+
+  @Test
+  public void testExportEs6StaticMethodSetsTypes() {
+    enableTypeCheck();
+    test(
+        srcs(
+            """
+            class G {
+              /** @param {number} x @return {string} @export */
+              static method(x) { return ''; }
+            }
+            """),
+        expected(
+            """
+            class G {
+              /** @param {number} x @return {string} @export */
+              static method(x) { return ''; }
+            }
+            goog.exportProperty(G, 'method', G.method);
+            """),
+        postcondition(compiler -> {
+          Node call = findOnlyExportCall(compiler, "goog.exportProperty");
+          Node owner = call.getSecondChild();
+          Node value = call.getLastChild();
+
+          assertNode(owner).matchesQualifiedName("G");
+          assertNode(owner).hasJSTypeThat().toStringIsEqualTo("(typeof G)");
+
+          assertNode(value).matchesQualifiedName("G.method");
+          assertNode(value)
+              .hasJSTypeThat()
+              .toStringIsEqualTo("function(this:(typeof G), number): string");
+          assertNode(value.getFirstChild()).hasJSTypeThat().toStringIsEqualTo("(typeof G)");
+        }));
+  }
+
+  @Test
+  public void testExportNamespacedEs6ClassMethodsSetTypes() {
+    enableTypeCheck();
+    test(
+        srcs(
+            """
+            /** @const */ var ns = {};
+            ns.G = class {
+              /** @param {number} x @return {string} @export */
+              method(x) { return ''; }
+            };
+            """),
+        expected(
+            """
+            /** @const */ var ns = {};
+            ns.G = class {
+              /** @param {number} x @return {string} @export */
+              method(x) { return ''; }
+            };
+            goog.exportProperty(ns.G.prototype, 'method', ns.G.prototype.method);
+            """),
+        postcondition(compiler -> {
+          Node call = findOnlyExportCall(compiler, "goog.exportProperty");
+          Node owner = call.getSecondChild();
+          Node value = call.getLastChild();
+
+          assertNode(owner).matchesQualifiedName("ns.G.prototype");
+          assertNode(owner).hasJSTypeThat().toStringIsEqualTo("ns.G.prototype");
+          assertNode(owner.getFirstChild()).hasJSTypeThat().toStringIsEqualTo("(typeof ns.G)");
+          assertNode(owner.getFirstChild().getFirstChild())
+              .hasJSTypeThat()
+              .isObjectTypeWithProperty("G");
+
+          assertNode(value).matchesQualifiedName("ns.G.prototype.method");
+          assertNode(value)
+              .hasJSTypeThat()
+              .toStringIsEqualTo("function(this:ns.G, number): string");
+          assertNode(value.getFirstChild()).hasJSTypeThat().toStringIsEqualTo("ns.G.prototype");
+          assertNode(value.getFirstChild().getFirstChild())
+              .hasJSTypeThat()
+              .toStringIsEqualTo("(typeof ns.G)");
+          assertNode(value.getFirstChild().getFirstChild().getFirstChild())
+              .hasJSTypeThat()
+              .isObjectTypeWithProperty("G");
+        }));
+
+    test(
+        srcs(
+            """
+            /** @const */ var ns = {};
+            ns.G = class {
+              /** @param {number} x @return {string} @export */
+              static method(x) { return ''; }
+            };
+            """),
+        expected(
+            """
+            /** @const */ var ns = {};
+            ns.G = class {
+              /** @param {number} x @return {string} @export */
+              static method(x) { return ''; }
+            };
+            goog.exportProperty(ns.G, 'method', ns.G.method);
+            """),
+        postcondition(compiler -> {
+          Node call = findOnlyExportCall(compiler, "goog.exportProperty");
+          Node owner = call.getSecondChild();
+          Node value = call.getLastChild();
+
+          assertNode(owner).matchesQualifiedName("ns.G");
+          assertNode(owner).hasJSTypeThat().toStringIsEqualTo("(typeof ns.G)");
+          assertNode(owner.getFirstChild()).hasJSTypeThat().isObjectTypeWithProperty("G");
+
+          assertNode(value).matchesQualifiedName("ns.G.method");
+          assertNode(value)
+              .hasJSTypeThat()
+              .toStringIsEqualTo("function(this:(typeof ns.G), number): string");
+          assertNode(value.getFirstChild()).hasJSTypeThat().toStringIsEqualTo("(typeof ns.G)");
+          assertNode(value.getFirstChild().getFirstChild())
+              .hasJSTypeThat()
+              .isObjectTypeWithProperty("G");
+        }));
+
+    test(
+        srcs(
+            """
+            /** @const */ var app = {};
+            /** @const */ app.sub = {};
+            app.sub.G = class {
+              /** @param {number} x @return {string} @export */
+              method(x) { return ''; }
+            };
+            """),
+        expected(
+            """
+            /** @const */ var app = {};
+            /** @const */ app.sub = {};
+            app.sub.G = class {
+              /** @param {number} x @return {string} @export */
+              method(x) { return ''; }
+            };
+            goog.exportProperty(app.sub.G.prototype, 'method', app.sub.G.prototype.method);
+            """),
+        postcondition(compiler -> {
+          Node call = findOnlyExportCall(compiler, "goog.exportProperty");
+          Node owner = call.getSecondChild();
+          Node value = call.getLastChild();
+
+          Node ownerClass = owner.getFirstChild();
+          assertNode(ownerClass).hasJSTypeThat().toStringIsEqualTo("(typeof app.sub.G)");
+          assertNode(ownerClass.getFirstChild()).hasJSTypeThat().isObjectTypeWithProperty("G");
+          assertNode(ownerClass.getFirstChild().getFirstChild())
+              .hasJSTypeThat()
+              .isObjectTypeWithProperty("sub");
+
+          Node valueClass = value.getFirstChild().getFirstChild();
+          assertNode(valueClass).hasJSTypeThat().toStringIsEqualTo("(typeof app.sub.G)");
+          assertNode(valueClass.getFirstChild()).hasJSTypeThat().isObjectTypeWithProperty("G");
+          assertNode(valueClass.getFirstChild().getFirstChild())
+              .hasJSTypeThat()
+              .isObjectTypeWithProperty("sub");
+        }));
+
+    // Non-qname lvalue (object literal STRING_KEY) still sets method, prototype, and class types.
+    test(
+        srcs(
+            """
+            const obj = {
+              prop: class G {
+                /** @param {number} x @return {string} @export */
+                method(x) { return ''; }
+              }
+            };
+            """),
+        expected(
+            """
+            const obj = {
+              prop: class G {
+                /** @param {number} x @return {string} @export */
+                method(x) { return ''; }
+              }
+            };
+            goog.exportProperty(obj.prop.prototype, 'method', obj.prop.prototype.method);
+            """),
+        postcondition(compiler -> {
+          Node call = findOnlyExportCall(compiler, "goog.exportProperty");
+          Node owner = call.getSecondChild();
+          Node value = call.getLastChild();
+
+          assertNode(owner).matchesQualifiedName("obj.prop.prototype");
+          assertNode(owner).hasJSTypeThat().toStringIsEqualTo("obj.prop.prototype");
+          assertNode(owner.getFirstChild()).hasJSTypeThat().toStringIsEqualTo("(typeof obj.prop)");
+
+          assertNode(value).matchesQualifiedName("obj.prop.prototype.method");
+          assertNode(value)
+              .hasJSTypeThat()
+              .toStringIsEqualTo("function(this:obj.prop, number): string");
+          assertNode(value.getFirstChild()).hasJSTypeThat().toStringIsEqualTo("obj.prop.prototype");
+          assertNode(value.getFirstChild().getFirstChild())
+              .hasJSTypeThat()
+              .toStringIsEqualTo("(typeof obj.prop)");
+        }));
+  }
+
+  @Test
+  public void testExportEs6InterfaceAndRecordMethodsSetTypes() {
+    enableTypeCheck();
+    test(
+        srcs(
+            """
+            /** @interface */
+            class I {
+              /** @param {number} x @return {string} @export */
+              method(x) {}
+            }
+            """),
+        expected(
+            """
+            /** @interface */
+            class I {
+              /** @param {number} x @return {string} @export */
+              method(x) {}
+            }
+            goog.exportProperty(I.prototype, 'method', I.prototype.method);
+            """),
+        postcondition(compiler -> {
+          Node call = findOnlyExportCall(compiler, "goog.exportProperty");
+          Node owner = call.getSecondChild();
+          Node value = call.getLastChild();
+
+          assertNode(owner).matchesQualifiedName("I.prototype");
+          assertNode(owner).hasJSTypeThat().toStringIsEqualTo("I.prototype");
+          assertNode(owner.getFirstChild()).hasJSTypeThat().toStringIsEqualTo("(typeof I)");
+
+          assertNode(value).matchesQualifiedName("I.prototype.method");
+          assertNode(value).hasJSTypeThat().toStringIsEqualTo("function(this:I, number): string");
+          assertNode(value.getFirstChild()).hasJSTypeThat().toStringIsEqualTo("I.prototype");
+          assertNode(value.getFirstChild().getFirstChild())
+              .hasJSTypeThat()
+              .toStringIsEqualTo("(typeof I)");
+        }));
+
+    test(
+        srcs(
+            """
+            /** @record */
+            class R {
+              /** @param {number} x @return {string} @export */
+              method(x) {}
+            }
+            """),
+        expected(
+            """
+            /** @record */
+            class R {
+              /** @param {number} x @return {string} @export */
+              method(x) {}
+            }
+            goog.exportProperty(R.prototype, 'method', R.prototype.method);
+            """),
+        postcondition(compiler -> {
+          Node call = findOnlyExportCall(compiler, "goog.exportProperty");
+          Node owner = call.getSecondChild();
+          Node value = call.getLastChild();
+
+          assertNode(owner).matchesQualifiedName("R.prototype");
+          assertNode(owner).hasJSTypeThat().toStringIsEqualTo("R.prototype");
+          assertNode(owner.getFirstChild()).hasJSTypeThat().toStringIsEqualTo("(typeof R)");
+
+          assertNode(value).matchesQualifiedName("R.prototype.method");
+          assertNode(value).hasJSTypeThat().toStringIsEqualTo("function(this:R, number): string");
+          assertNode(value.getFirstChild()).hasJSTypeThat().toStringIsEqualTo("R.prototype");
+          assertNode(value.getFirstChild().getFirstChild())
+              .hasJSTypeThat()
+              .toStringIsEqualTo("(typeof R)");
+        }));
+  }
+
+  @Test
+  public void testExportEs5AssignPropertySetsTypes() {
+    enableTypeCheck();
+    test(
+        srcs(
+            """
+            /** @constructor */
+            function Foo() {}
+            /** @param {number} x @return {string} @export */
+            Foo.prototype.bar = function(x) { return ''; };
+            """),
+        expected(
+            """
+            /** @constructor */
+            function Foo() {}
+            /** @param {number} x @return {string} @export */
+            Foo.prototype.bar = function(x) { return ''; };
+            goog.exportProperty(Foo.prototype, 'bar', Foo.prototype.bar);
+            """),
+        postcondition(compiler -> {
+          Node call = findOnlyExportCall(compiler, "goog.exportProperty");
+          Node owner = call.getSecondChild();
+          Node value = call.getLastChild();
+
+          assertNode(owner).matchesQualifiedName("Foo.prototype");
+          assertNode(owner).hasJSTypeThat().toStringIsEqualTo("Foo.prototype");
+          assertNode(owner.getFirstChild()).hasJSTypeThat().toStringIsEqualTo("(typeof Foo)");
+
+          assertNode(value).matchesQualifiedName("Foo.prototype.bar");
+          assertNode(value).hasJSTypeThat().toStringIsEqualTo("function(this:Foo, number): string");
+          assertNode(value.getFirstChild()).hasJSTypeThat().toStringIsEqualTo("Foo.prototype");
+          assertNode(value.getFirstChild().getFirstChild())
+              .hasJSTypeThat()
+              .toStringIsEqualTo("(typeof Foo)");
+        }));
+
+    test(
+        srcs(
+            """
+            /** @constructor @export */
+            function Foo() {}
+            /** @param {number} x @return {string} @export */
+            Foo.bar = function(x) { return ''; };
+            """),
+        expected(
+            """
+            /** @constructor @export */
+            function Foo() {}
+            goog.exportSymbol('Foo', Foo);
+            /** @param {number} x @return {string} @export */
+            Foo.bar = function(x) { return ''; };
+            goog.exportProperty(Foo, 'bar', Foo.bar);
+            """),
+        postcondition(compiler -> {
+          Node call = findOnlyExportCall(compiler, "goog.exportProperty");
+          Node owner = call.getSecondChild();
+          Node value = call.getLastChild();
+
+          assertNode(owner).matchesQualifiedName("Foo");
+          assertNode(owner).hasJSTypeThat().toStringIsEqualTo("(typeof Foo)");
+
+          assertNode(value).matchesQualifiedName("Foo.bar");
+          assertNode(value).hasJSTypeThat().toStringIsEqualTo("function(number): string");
+          assertNode(value.getFirstChild()).hasJSTypeThat().toStringIsEqualTo("(typeof Foo)");
+        }));
+  }
+
+  @Test
+  public void testExportEs5AssignSymbolSetsTypes() {
+    enableTypeCheck();
+    test(
+        srcs(
+            """
+            /** @constructor */
+            function Foo() {}
+            /** @param {number} x @return {string} @export */
+            Foo.bar = function(x) { return ''; };
+            """),
+        expected(
+            """
+            /** @constructor */
+            function Foo() {}
+            /** @param {number} x @return {string} @export */
+            Foo.bar = function(x) { return ''; };
+            goog.exportSymbol('Foo.bar', Foo.bar);
+            """),
+        postcondition(compiler -> {
+          Node call = findOnlyExportCall(compiler, "goog.exportSymbol");
+          Node value = call.getLastChild();
+
+          assertNode(value).matchesQualifiedName("Foo.bar");
+          assertNode(value).hasJSTypeThat().toStringIsEqualTo("function(number): string");
+          assertNode(value.getFirstChild()).hasJSTypeThat().toStringIsEqualTo("(typeof Foo)");
+        }));
+
+    test(
+        srcs(
+            """
+            /** @const */ var ns = {};
+            /** @param {number} x @return {string} @export */
+            ns.bar = function(x) { return ''; };
+            """),
+        expected(
+            """
+            /** @const */ var ns = {};
+            /** @param {number} x @return {string} @export */
+            ns.bar = function(x) { return ''; };
+            goog.exportSymbol('ns.bar', ns.bar);
+            """),
+        postcondition(compiler -> {
+          Node call = findOnlyExportCall(compiler, "goog.exportSymbol");
+          Node value = call.getLastChild();
+
+          assertNode(value).matchesQualifiedName("ns.bar");
+          assertNode(value).hasJSTypeThat().toStringIsEqualTo("function(number): string");
+          assertNode(value.getFirstChild()).hasJSTypeThat().isObjectTypeWithProperty("bar");
+        }));
+  }
+
+  private static Node findOnlyExportCall(Compiler compiler, String calleeQName) {
+    List<Node> matches = new ArrayList<>();
+    NodeUtil.visitPreOrder(
+        compiler.getJsRoot(),
+        node -> {
+          if (node.isCall() && node.getFirstChild().matchesQualifiedName(calleeQName)) {
+            matches.add(node);
+          }
+        });
+    assertThat(matches).hasSize(1);
+    return matches.get(0);
   }
 }
