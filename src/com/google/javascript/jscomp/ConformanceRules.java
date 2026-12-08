@@ -40,6 +40,12 @@ import com.google.javascript.jscomp.CodingConvention.AssertionFunctionLookup;
 import com.google.javascript.jscomp.ConformanceConfig.LibraryLevelNonAllowlistedConformanceViolationsBehavior;
 import com.google.javascript.jscomp.Requirement.Severity;
 import com.google.javascript.jscomp.base.LinkedIdentityHashSet;
+import com.google.javascript.jscomp.deps.DependencyInfo;
+import com.google.javascript.jscomp.deps.ModuleLoader;
+import com.google.javascript.jscomp.modules.Module;
+import com.google.javascript.jscomp.modules.ModuleMap;
+import com.google.javascript.jscomp.modules.ModuleMetadataMap;
+import com.google.javascript.jscomp.modules.ModuleMetadataMap.ModuleMetadata;
 import com.google.javascript.jscomp.parsing.JsDocInfoParser;
 import com.google.javascript.rhino.JSDocInfo;
 import com.google.javascript.rhino.JSTypeExpression;
@@ -53,11 +59,16 @@ import com.google.javascript.rhino.jstype.JSTypeNative;
 import com.google.javascript.rhino.jstype.JSTypeRegistry;
 import com.google.javascript.rhino.jstype.ObjectType;
 import com.google.javascript.rhino.jstype.Property;
+import com.google.javascript.rhino.jstype.TemplateType;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -1512,6 +1523,9 @@ public final class ConformanceRules {
                   BannedCodePattern::new)
               .put("com.google.javascript.jscomp.ConformanceRules$BanForOf", BanForOf::new)
               .put(
+                  "com.google.javascript.jscomp.ConformanceRules$BanReadableStreamAsyncIteration",
+                  BanReadableStreamAsyncIteration::new)
+              .put(
                   "com.google.javascript.jscomp.ConformanceRules$RequireUseStrict",
                   RequireUseStrict::new)
               .put(
@@ -1573,6 +1587,364 @@ public final class ConformanceRules {
         return ConformanceResult.VIOLATION;
       }
       return ConformanceResult.CONFORMANCE;
+    }
+  }
+
+  /**
+   * Bans async iteration over {@code ReadableStream} (via {@code for await...of}, {@code
+   * stream.values()}, or {@code stream[Symbol.asyncIterator]()}) unless the current file
+   * transitively requires one of the dependencies configured in {@code value}.
+   *
+   * <p>Each {@code value} entry may be a Closure namespace (such as a {@code goog.module} or {@code
+   * goog.provide} ID) or a module path. When {@code value} is empty, {@code ReadableStream} async
+   * iteration is banned unconditionally.
+   *
+   * <p>Bare property reads without invocation or {@code call}/{@code apply}/{@code bind} (such as
+   * {@code typeof stream.values === 'function'}) are intentionally allowed to permit feature
+   * detection. In per-library typechecking against {@code .i.js} summaries, transitive requires are
+   * visible only when preserved in those summaries (such as unaliased {@code goog.require} inside a
+   * {@code goog.module} or static ES6 {@code import}). {@code goog.loadModule} bundles are not
+   * resolved per nested module.
+   */
+  public static final class BanReadableStreamAsyncIteration extends AbstractRule {
+    private static final ImmutableSet<String> FUNCTION_INVOKE_PROPS =
+        ImmutableSet.of("call", "apply", "bind");
+    private static final ImmutableSet<String> GLOBAL_OBJECTS =
+        ImmutableSet.of("globalThis", "window", "self");
+
+    private static final Precondition IS_CANDIDATE_NODE =
+        (Node n) ->
+            switch (n.getToken()) {
+              case FOR_AWAIT_OF -> true;
+              case GETPROP, OPTCHAIN_GETPROP ->
+                  n.getString().equals("values") && isInvocationOrFunctionMethodAccess(n);
+              case GETELEM, OPTCHAIN_GETELEM ->
+                  (isSymbolAsyncIterator(n.getSecondChild())
+                          || isStringLiteralValues(n.getSecondChild()))
+                      && isInvocationOrFunctionMethodAccess(n);
+              default -> false;
+            };
+
+    private final ImmutableSet<String> requiredDependencies;
+    private final @Nullable JSType readableStreamType;
+    private final Map<String, Boolean> hasRequiredDependencyBySource = new LinkedHashMap<>();
+
+    public BanReadableStreamAsyncIteration(AbstractCompiler compiler, Requirement requirement)
+        throws InvalidRequirementSpec {
+      super(compiler, requirement);
+      this.requiredDependencies = ImmutableSet.copyOf(requirement.getValueList());
+      this.readableStreamType = compiler.getTypeRegistry().getGlobalType("ReadableStream");
+    }
+
+    @Override
+    public Precondition getPrecondition() {
+      return IS_CANDIDATE_NODE;
+    }
+
+    @Override
+    protected ConformanceResult checkConformance(NodeTraversal t, Node n) {
+      if (readableStreamType == null
+          || readableStreamType.isUnknownType()
+          || readableStreamType.isEmptyType()) {
+        return ConformanceResult.CONFORMANCE;
+      }
+
+      Node target = n.isForAwaitOf() ? n.getSecondChild() : n.getFirstChild();
+      if (!matchesReadableStreamType(target.getJSType(), null)) {
+        return ConformanceResult.CONFORMANCE;
+      }
+
+      if (hasRequiredDependency(t)) {
+        return ConformanceResult.CONFORMANCE;
+      }
+      return ConformanceResult.VIOLATION;
+    }
+
+    private static boolean isInvocationOrFunctionMethodAccess(Node n) {
+      Node parent = n.getParent();
+      if (!n.isFirstChildOf(parent)) {
+        return false;
+      }
+      if (parent.isCall() || parent.isOptChainCall() || parent.isNew()) {
+        return true;
+      }
+      return (parent.isGetProp() || parent.isOptChainGetProp())
+          && FUNCTION_INVOKE_PROPS.contains(parent.getString());
+    }
+
+    private static boolean isStringLiteralValues(Node n) {
+      return n.isStringLit() && n.getString().equals("values");
+    }
+
+    private static boolean isSymbolAsyncIterator(Node n) {
+      if ((!n.isGetProp() && !n.isOptChainGetProp()) || !n.getString().equals("asyncIterator")) {
+        return false;
+      }
+      Node symbolNode = n.getFirstChild();
+      if (symbolNode.isName() && symbolNode.getString().equals("Symbol")) {
+        return true;
+      }
+      return (symbolNode.isGetProp() || symbolNode.isOptChainGetProp())
+          && symbolNode.getString().equals("Symbol")
+          && symbolNode.getFirstChild().isName()
+          && GLOBAL_OBJECTS.contains(symbolNode.getFirstChild().getString());
+    }
+
+    private boolean matchesReadableStreamType(
+        @Nullable JSType type, @Nullable Set<TemplateType> seenTemplates) {
+      if (type == null) {
+        return false;
+      }
+      JSType restricted = type.restrictByNotNullOrUndefined();
+      if (restricted.isEmptyType() || restricted.isUnknownType() || restricted.isAllType()) {
+        return false;
+      }
+      if (restricted.isUnionType()) {
+        for (JSType member : restricted.getUnionMembers()) {
+          if (matchesSingleReadableStreamType(member, seenTemplates)) {
+            return true;
+          }
+        }
+        return false;
+      }
+      return matchesSingleReadableStreamType(restricted, seenTemplates);
+    }
+
+    private boolean matchesSingleReadableStreamType(
+        JSType member, @Nullable Set<TemplateType> seenTemplates) {
+      if (member.isEmptyType()
+          || member.isUnknownType()
+          || member.isAllType()
+          || member.isNullType()
+          || member.isVoidType()) {
+        return false;
+      }
+      if (member.isTemplateType()) {
+        TemplateType templateType = member.toMaybeTemplateType();
+        if (templateType == null) {
+          return false;
+        }
+        if (seenTemplates == null) {
+          seenTemplates = new LinkedHashSet<>();
+        }
+        if (!seenTemplates.add(templateType)) {
+          return false;
+        }
+        return matchesReadableStreamType(templateType.getBound(), seenTemplates);
+      }
+      ObjectType obj = member.toMaybeObjectType();
+      if (obj != null) {
+        if (obj.isFunctionPrototypeType()) {
+          FunctionType ownerFun = obj.getOwnerFunction();
+          if (ownerFun != null && ownerFun.isConstructor()) {
+            member = ownerFun.getInstanceType();
+          }
+        } else if (obj.isTemplatizedType()) {
+          member = obj.getRawType();
+        }
+      }
+      if (member.isEmptyType()
+          || member.isUnknownType()
+          || member.isAllType()
+          || member.isTemplateType()) {
+        return false;
+      }
+      return member.isSubtypeOf(readableStreamType);
+    }
+
+    private boolean hasRequiredDependency(NodeTraversal t) {
+      if (requiredDependencies.isEmpty()) {
+        return false;
+      }
+      String sourceName = t.getSourceName();
+      if (sourceName != null) {
+        Boolean cached = hasRequiredDependencyBySource.get(sourceName);
+        if (cached != null) {
+          return cached;
+        }
+      }
+      boolean result = computeHasRequiredDependency(t);
+      if (sourceName != null) {
+        hasRequiredDependencyBySource.put(sourceName, result);
+      }
+      return result;
+    }
+
+    private boolean computeHasRequiredDependency(NodeTraversal t) {
+      ModuleMetadataMap metadataMap = compiler.getModuleMetadataMap();
+      if (metadataMap != null) {
+        ModuleMetadata start = findModuleMetadata(t, metadataMap);
+        if (start != null) {
+          return hasTransitiveModuleDependency(start, metadataMap);
+        }
+      }
+      CompilerInput input = t.getInput();
+      return input != null && inputDirectlyMatchesOrRequires(input);
+    }
+
+    private static @Nullable ModuleMetadata findModuleMetadata(
+        NodeTraversal t, ModuleMetadataMap metadataMap) {
+      CompilerInput input = t.getInput();
+      if (input != null && input.getPath() != null) {
+        ModuleMetadata byInputPath =
+            findModuleMetadataByPath(metadataMap, input.getPath().toString());
+        if (byInputPath != null) {
+          return byInputPath;
+        }
+      }
+      String sourceName = t.getSourceName();
+      return sourceName != null ? findModuleMetadataByPath(metadataMap, sourceName) : null;
+    }
+
+    private static @Nullable ModuleMetadata findModuleMetadataByPath(
+        ModuleMetadataMap metadataMap, String path) {
+      ModuleMetadata direct = metadataMap.getModulesByPath().get(path);
+      if (direct != null) {
+        return direct;
+      }
+      if (path.startsWith("/")) {
+        ModuleMetadata withoutSlash = metadataMap.getModulesByPath().get(path.substring(1));
+        if (withoutSlash != null) {
+          return withoutSlash;
+        }
+      }
+      if (path.endsWith(".js.i.js")) {
+        String baseJs = path.substring(0, path.length() - ".i.js".length());
+        ModuleMetadata byBaseJs = metadataMap.getModulesByPath().get(baseJs);
+        if (byBaseJs != null) {
+          return byBaseJs;
+        }
+        if (baseJs.startsWith("/")) {
+          return metadataMap.getModulesByPath().get(baseJs.substring(1));
+        }
+      }
+      return null;
+    }
+
+    private boolean hasTransitiveModuleDependency(
+        ModuleMetadata start, ModuleMetadataMap metadataMap) {
+      ModuleMap moduleMap = compiler.getModuleMap();
+      Deque<ModuleMetadata> queue = new ArrayDeque<>();
+      Set<ModuleMetadata> visited = new LinkedHashSet<>();
+      visited.add(start);
+      queue.addLast(start);
+
+      while (!queue.isEmpty()) {
+        ModuleMetadata current = queue.removeFirst();
+        if (moduleMatchesRequiredDependency(current)) {
+          return true;
+        }
+        for (String reqNs : current.stronglyRequiredGoogNamespaces()) {
+          if (requiredDependencies.contains(reqNs)) {
+            return true;
+          }
+          ModuleMetadata dep = metadataMap.getModulesByGoogNamespace().get(reqNs);
+          if (dep != null && visited.add(dep)) {
+            queue.addLast(dep);
+          }
+        }
+        for (String es6Import : current.es6ImportSpecifiers().elementSet()) {
+          if (pathMatchesRequiredDependency(es6Import)) {
+            return true;
+          }
+          if (es6Import.startsWith("goog:")) {
+            String ns = es6Import.substring("goog:".length());
+            if (requiredDependencies.contains(ns)) {
+              return true;
+            }
+            ModuleMetadata dep = metadataMap.getModulesByGoogNamespace().get(ns);
+            if (dep != null && visited.add(dep)) {
+              queue.addLast(dep);
+            }
+            continue;
+          }
+          if (current.path() != null) {
+            ModuleLoader.ModulePath resolved = current.path().resolveJsModuleSilently(es6Import);
+            if (resolved == null) {
+              resolved = current.path().resolveModuleAsPath(es6Import);
+            }
+            if (resolved != null) {
+              String resolvedPath = resolved.toString();
+              if (pathMatchesRequiredDependency(resolvedPath)) {
+                return true;
+              }
+              ModuleMetadata dep = null;
+              if (moduleMap != null) {
+                Module resolvedModule = moduleMap.getModule(resolved);
+                if (resolvedModule != null) {
+                  dep = resolvedModule.metadata();
+                }
+              }
+              if (dep == null) {
+                dep = findModuleMetadataByPath(metadataMap, resolvedPath);
+              }
+              if (dep != null && visited.add(dep)) {
+                queue.addLast(dep);
+              }
+            }
+          }
+        }
+      }
+      return false;
+    }
+
+    private boolean moduleMatchesRequiredDependency(ModuleMetadata module) {
+      for (String ns : module.googNamespaces()) {
+        if (requiredDependencies.contains(ns)) {
+          return true;
+        }
+      }
+      return module.path() != null && pathMatchesRequiredDependency(module.path().toString());
+    }
+
+    private boolean pathMatchesRequiredDependency(String path) {
+      if (matchesNormalizedPath(path)) {
+        return true;
+      }
+      Optional<Pattern> pathRegex = compiler.getOptions().getConformanceRemoveRegexFromPath();
+      if (pathRegex.isPresent()) {
+        String stripped = pathRegex.get().matcher(path).replaceFirst("");
+        if (!stripped.equals(path) && matchesNormalizedPath(stripped)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    private boolean matchesNormalizedPath(String path) {
+      if (requiredDependencies.contains(path)) {
+        return true;
+      }
+      String withoutLeadingSlash = path.startsWith("/") ? path.substring(1) : path;
+      if (!withoutLeadingSlash.equals(path) && requiredDependencies.contains(withoutLeadingSlash)) {
+        return true;
+      }
+      if (withoutLeadingSlash.endsWith(".js.i.js")) {
+        String asJs =
+            withoutLeadingSlash.substring(0, withoutLeadingSlash.length() - ".i.js".length());
+        if (requiredDependencies.contains(asJs)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    private boolean inputDirectlyMatchesOrRequires(CompilerInput input) {
+      if (pathMatchesRequiredDependency(input.getName())) {
+        return true;
+      }
+      for (String provide : input.getProvides()) {
+        if (requiredDependencies.contains(provide)) {
+          return true;
+        }
+      }
+      for (DependencyInfo.Require require : input.getRequires()) {
+        if (requiredDependencies.contains(require.getSymbol())
+            || pathMatchesRequiredDependency(require.getRawText())) {
+          return true;
+        }
+      }
+      return false;
     }
   }
 

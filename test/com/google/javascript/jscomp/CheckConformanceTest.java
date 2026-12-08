@@ -18,11 +18,15 @@ package com.google.javascript.jscomp;
 
 import static com.google.common.truth.Truth.assertThat;
 
+import com.google.common.base.Optional;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import com.google.javascript.jscomp.CompilerOptions.ConformanceReportingMode;
+import com.google.javascript.jscomp.deps.ModuleLoader.ResolutionMode;
 import com.google.protobuf.TextFormat;
 import com.google.protobuf.TextFormat.ParseException;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -37,6 +41,8 @@ public final class CheckConformanceTest extends CompilerTestCase {
   private String extendingConfiguration;
   private ConformanceReportingMode reportingMode =
       ConformanceReportingMode.IGNORE_LIBRARY_LEVEL_BEHAVIOR_SPECIFIED_IN_CONFIG;
+  private ImmutableMap<String, String> browserResolverPrefixReplacements = ImmutableMap.of();
+  private Optional<Pattern> conformanceRemoveRegexFromPath = Optional.absent();
 
   private static final String EXTERNS =
       DEFAULT_EXTERNS
@@ -86,7 +92,21 @@ public final class CheckConformanceTest extends CompilerTestCase {
     enableClosurePassForExpected();
     enableRewriteClosureCode();
     configuration = DEFAULT_CONFORMANCE;
+    browserResolverPrefixReplacements = ImmutableMap.of();
+    conformanceRemoveRegexFromPath = Optional.absent();
     ignoreWarnings(DiagnosticGroups.MISSING_PROPERTIES);
+  }
+
+  @Override
+  protected CompilerOptions getOptions() {
+    CompilerOptions options = super.getOptions();
+    if (!browserResolverPrefixReplacements.isEmpty()) {
+      options.setBrowserResolverPrefixReplacements(browserResolverPrefixReplacements);
+    }
+    if (conformanceRemoveRegexFromPath.isPresent()) {
+      options.setConformanceRemoveRegexFromPath(conformanceRemoveRegexFromPath);
+    }
+    return options;
   }
 
   @Override
@@ -4809,6 +4829,7 @@ public final class CheckConformanceTest extends CompilerTestCase {
       "RestrictedPropertyWrite",
       "BannedCodePattern",
       "BanForOf",
+      "BanReadableStreamAsyncIteration",
       "RequireUseStrict",
       "BanThrowOfNonErrorTypes",
       "BanNullDeref",
@@ -4904,7 +4925,6 @@ public final class CheckConformanceTest extends CompilerTestCase {
             """,
         CheckConformance.CONFORMANCE_VIOLATION);
   }
-
   @Test
   public void testDeterministicViolationOrderAcrossMultipleRules() {
     configuration =
@@ -5014,5 +5034,761 @@ public final class CheckConformanceTest extends CompilerTestCase {
         warning(CheckConformance.CONFORMANCE_VIOLATION).withMessage("Violation: prop1"),
         warning(CheckConformance.CONFORMANCE_VIOLATION).withMessage("Violation: call1"),
         warning(CheckConformance.CONFORMANCE_VIOLATION).withMessage("Violation: read1"));
+  }
+
+  private static final String READABLE_STREAM_EXTERNS =
+      EXTERNS
+          + """
+          /** @type {typeof Symbol} */ Window.prototype.Symbol;
+          /** @type {!Window} */ var self;
+          /**
+           * @constructor
+           * @template VALUE
+           * @implements {AsyncIterable<VALUE>}
+           */
+          function ReadableStream() {}
+          /**
+           * @param {{preventCancel: (boolean|undefined)}=} options
+           * @return {!AsyncIteratorIterable<VALUE>}
+           */
+          ReadableStream.prototype.values = function(options) {};
+          /**
+           * @param {{preventCancel: (boolean|undefined)}=} options
+           * @return {!AsyncIteratorIterable<VALUE>}
+           */
+          ReadableStream.prototype[Symbol.asyncIterator] = function(options) {};
+          /** @return {!Object} */
+          ReadableStream.prototype.getReader = function() {};
+          """;
+
+  private static final String BAN_READABLE_STREAM_ASYNC_ITER_CONFIG =
+      """
+      requirement: {
+        type: CUSTOM
+        java_class: 'com.google.javascript.jscomp.ConformanceRules$BanReadableStreamAsyncIteration'
+        value: 'polyfill.streams.async_iterator'
+        error_message: 'Require ReadableStream async iterator polyfill'
+      }
+      """;
+
+  @Test
+  public void testBanReadableStreamAsyncIteration_forAwaitOf() {
+    configuration = BAN_READABLE_STREAM_ASYNC_ITER_CONFIG;
+
+    testWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            """
+            /** @param {!ReadableStream<string>} stream */
+            async function f(stream) {
+              for await (const chunk of stream) {}
+            }
+            """),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage("Violation: Require ReadableStream async iterator polyfill"));
+
+    // Nullable ReadableStream (e.g. with checkTypes suppressed) and subclasses are also flagged.
+    testWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            """
+            /**
+             * @param {?ReadableStream<string>} stream
+             * @suppress {checkTypes}
+             */
+            async function f(stream) {
+              for await (const chunk of stream) {}
+            }
+            """),
+        warning(CheckConformance.CONFORMANCE_VIOLATION));
+
+    testWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            """
+            /** @extends {ReadableStream<string>} */
+            class CustomStream extends ReadableStream {}
+            /** @param {!CustomStream} stream */
+            async function f(stream) {
+              for await (const chunk of stream) {}
+            }
+            """),
+        warning(CheckConformance.CONFORMANCE_VIOLATION));
+
+    testWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            """
+            /**
+             * @template T
+             * @extends {ReadableStream<T>}
+             */
+            class GenericStream extends ReadableStream {}
+            /** @param {!GenericStream<number>} stream */
+            async function f(stream) {
+              for await (const chunk of stream) {}
+            }
+            """),
+        warning(CheckConformance.CONFORMANCE_VIOLATION));
+
+    // Union containing ReadableStream is flagged.
+    testWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            """
+            /** @param {!ReadableStream<string>|!AsyncIterable<string>} input */
+            async function f(input) {
+              for await (const chunk of input) {}
+            }
+            """),
+        warning(CheckConformance.CONFORMANCE_VIOLATION));
+
+    // for await over stream.values() emits a single violation (for stream.values()).
+    testWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            """
+            /** @param {!ReadableStream<string>} stream */
+            async function f(stream) {
+              for await (const chunk of stream.values()) {}
+            }
+            """),
+        warning(CheckConformance.CONFORMANCE_VIOLATION));
+
+    // Bounded @template extending ReadableStream is flagged.
+    ignoreWarnings(DiagnosticGroups.BOUNDED_GENERICS);
+    testWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            """
+            /**
+             * @template {!ReadableStream<*>} T
+             * @param {T} stream
+             */
+            async function f(stream) {
+              for await (const chunk of stream) {}
+            }
+            """),
+        warning(CheckConformance.CONFORMANCE_VIOLATION));
+
+    // Unbounded @template, non-ReadableStream AsyncIterable, Array, unknown, and all are allowed.
+    testNoWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            """
+            /**
+             * @param {!AsyncIterable<string>} iter
+             * @param {!Array<string>} arr
+             * @param {?} unk
+             */
+            async function f(iter, arr, unk) {
+              for await (const a of iter) {}
+              for await (const b of arr) {}
+              for await (const c of unk) {}
+            }
+            /**
+             * @param {*} all
+             * @suppress {checkTypes}
+             */
+            async function g(all) {
+              for await (const d of all) {}
+            }
+            /**
+             * @template T
+             * @param {T} val
+             * @suppress {checkTypes}
+             */
+            async function h(val) {
+              for await (const e of val) {}
+            }
+            """));
+  }
+
+  @Test
+  public void testBanReadableStreamAsyncIteration_valuesAndSymbolAsyncIterator() {
+    configuration = BAN_READABLE_STREAM_ASYNC_ITER_CONFIG;
+
+    // Direct calls, bracket property access, and optional chaining calls.
+    testWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            """
+            /** @param {!ReadableStream<string>} stream */
+            function f(stream) {
+              return stream.values();
+            }
+            """),
+        warning(CheckConformance.CONFORMANCE_VIOLATION));
+
+    testWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            """
+            /** @param {!ReadableStream<string>} stream */
+            function f(stream) {
+              return stream['values']();
+            }
+            """),
+        warning(CheckConformance.CONFORMANCE_VIOLATION));
+
+    testWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            """
+            /** @param {?ReadableStream<string>} stream */
+            function f(stream) {
+              return stream?.values({preventCancel: true});
+            }
+            """),
+        warning(CheckConformance.CONFORMANCE_VIOLATION));
+
+    testWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            """
+            /** @param {?ReadableStream<string>} stream */
+            function f(stream) {
+              return stream?.values?.();
+            }
+            """),
+        warning(CheckConformance.CONFORMANCE_VIOLATION));
+
+    testWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            """
+            /** @param {!ReadableStream<string>} stream */
+            function f(stream) {
+              return stream[Symbol.asyncIterator]();
+            }
+            """),
+        warning(CheckConformance.CONFORMANCE_VIOLATION));
+
+    testWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            """
+            /** @param {!ReadableStream<string>} stream */
+            function f(stream) {
+              return stream[globalThis.Symbol.asyncIterator]();
+            }
+            """),
+        warning(CheckConformance.CONFORMANCE_VIOLATION));
+
+    testWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            """
+            /** @param {!ReadableStream<string>} stream */
+            function f(stream) {
+              return stream[window.Symbol.asyncIterator]();
+            }
+            """),
+        warning(CheckConformance.CONFORMANCE_VIOLATION));
+
+    testWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            """
+            /** @param {!ReadableStream<string>} stream */
+            function f(stream) {
+              return stream[self.Symbol.asyncIterator]();
+            }
+            """),
+        warning(CheckConformance.CONFORMANCE_VIOLATION));
+
+    testWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            """
+            /** @param {?ReadableStream<string>} stream */
+            function f(stream) {
+              return stream?.[Symbol.asyncIterator]();
+            }
+            """),
+        warning(CheckConformance.CONFORMANCE_VIOLATION));
+
+    testWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            """
+            /** @param {?ReadableStream<string>} stream */
+            function f(stream) {
+              return stream?.[Symbol.asyncIterator]?.();
+            }
+            """),
+        warning(CheckConformance.CONFORMANCE_VIOLATION));
+
+    // Prototype method invocation via call/apply/bind and optional call.
+    testWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            """
+            /** @param {!ReadableStream<string>} stream */
+            function f(stream) {
+              return ReadableStream.prototype.values.call(stream);
+            }
+            """),
+        warning(CheckConformance.CONFORMANCE_VIOLATION));
+
+    testWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            """
+            /** @param {!ReadableStream<string>} stream */
+            function f(stream) {
+              return ReadableStream.prototype[Symbol.asyncIterator].apply(stream, []);
+            }
+            """),
+        warning(CheckConformance.CONFORMANCE_VIOLATION));
+
+    testWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            """
+            /** @param {!ReadableStream<string>} stream */
+            function f(stream) {
+              return ReadableStream.prototype.values.bind(stream);
+            }
+            """),
+        warning(CheckConformance.CONFORMANCE_VIOLATION));
+
+    testWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            """
+            /** @param {!ReadableStream<string>} stream */
+            function f(stream) {
+              return stream.values?.call(stream);
+            }
+            """),
+        warning(CheckConformance.CONFORMANCE_VIOLATION));
+
+    // Feature checks and null/undefined optional chains are allowed.
+    testNoWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            """
+            /** @param {!ReadableStream<string>} stream */
+            function f(stream) {
+              const hasValues = typeof stream.values === 'function';
+              const hasProtoValues = typeof ReadableStream.prototype.values === 'function';
+              const hasProtoIter =
+                  typeof ReadableStream.prototype[Symbol.asyncIterator] === 'function';
+              if (stream.values && stream[Symbol.asyncIterator]) {
+                return hasValues && hasProtoValues && hasProtoIter;
+              }
+              const n = null;
+              n?.values();
+              const u = undefined;
+              u?.values();
+              return false;
+            }
+            """));
+
+    // Calling .values() on unrelated types is allowed.
+    testNoWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            """
+            /** @param {!Array<string>} arr */
+            function f(arr) {
+              return arr.values();
+            }
+            """));
+
+    // Unrelated ReadableStream methods, non-string-literal computed keys, and non-invocation
+    // properties on stream.values are allowed.
+    testNoWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            """
+            /**
+             * @param {!ReadableStream<string>} stream
+             * @param {string} key
+             */
+            function f(stream, key) {
+              stream.getReader();
+              stream[key]();
+              stream.values.toString();
+            }
+            """));
+  }
+
+  @Test
+  public void testBanReadableStreamAsyncIteration_googRequireDirectAndTransitive() {
+    configuration = BAN_READABLE_STREAM_ASYNC_ITER_CONFIG;
+
+    SourceFile polyfill =
+        SourceFile.fromCode("polyfill.js", "goog.module('polyfill.streams.async_iterator');");
+
+    // Direct goog.require in goog.module satisfies the rule.
+    testNoWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            polyfill,
+            SourceFile.fromCode(
+                "consumer.js",
+                """
+                goog.module('app.consumer');
+                goog.require('polyfill.streams.async_iterator');
+                /** @param {!ReadableStream<string>} stream */
+                async function f(stream) {
+                  for await (const chunk of stream) {}
+                  stream.values();
+                  stream[Symbol.asyncIterator]();
+                }
+                """)));
+
+    // Transitive goog.require satisfies the rule.
+    testNoWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            polyfill,
+            SourceFile.fromCode(
+                "middle.js",
+                """
+                goog.module('app.middle');
+                goog.require('polyfill.streams.async_iterator');
+                exports.ok = true;
+                """),
+            SourceFile.fromCode(
+                "consumer.js",
+                """
+                goog.module('app.consumer');
+                goog.require('app.middle');
+                /** @param {!ReadableStream<string>} stream */
+                async function f(stream) {
+                  for await (const chunk of stream) {}
+                }
+                """)));
+
+    // goog.provide consumer and intermediate also satisfy the rule.
+    testNoWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            polyfill,
+            SourceFile.fromCode(
+                "middle.js",
+                """
+                goog.provide('app.middle');
+                goog.require('polyfill.streams.async_iterator');
+                """),
+            SourceFile.fromCode(
+                "consumer.js",
+                """
+                goog.provide('app.consumer');
+                goog.require('app.middle');
+                /** @param {!ReadableStream<string>} stream */
+                app.consumer.f = async function(stream) {
+                  for await (const chunk of stream) {}
+                };
+                """)));
+
+    // ES6 module using goog.declareModuleId required via goog.require satisfies the rule.
+    testNoWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            SourceFile.fromCode(
+                "polyfill.js",
+                """
+                goog.declareModuleId('polyfill.streams.async_iterator');
+                export {};
+                """),
+            SourceFile.fromCode(
+                "consumer.js",
+                """
+                goog.module('app.consumer');
+                goog.require('polyfill.streams.async_iterator');
+                /** @param {!ReadableStream<string>} stream */
+                async function f(stream) {
+                  for await (const chunk of stream) {}
+                }
+                """)));
+
+    // goog.requireType does NOT satisfy the rule (side effect is not loaded).
+    testWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            polyfill,
+            SourceFile.fromCode(
+                "consumer.js",
+                """
+                goog.module('app.consumer');
+                goog.requireType('polyfill.streams.async_iterator');
+                /** @param {!ReadableStream<string>} stream */
+                async function f(stream) {
+                  for await (const chunk of stream) {}
+                }
+                """)),
+        warning(CheckConformance.CONFORMANCE_VIOLATION));
+
+    // goog.forwardDeclare does NOT satisfy the rule.
+    testWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            polyfill,
+            SourceFile.fromCode(
+                "consumer.js",
+                """
+                goog.module('app.consumer');
+                goog.forwardDeclare('polyfill.streams.async_iterator');
+                /** @param {!ReadableStream<string>} stream */
+                async function f(stream) {
+                  for await (const chunk of stream) {}
+                }
+                """)),
+        warning(CheckConformance.CONFORMANCE_VIOLATION));
+
+    // goog.requireDynamic does NOT satisfy the rule.
+    testWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            polyfill,
+            SourceFile.fromCode(
+                "consumer.js",
+                """
+                goog.module('app.consumer');
+                async function load() {
+                  const mod = await goog.requireDynamic('polyfill.streams.async_iterator');
+                  return mod;
+                }
+                /** @param {!ReadableStream<string>} stream */
+                async function f(stream) {
+                  for await (const chunk of stream) {}
+                }
+                """)),
+        warning(CheckConformance.CONFORMANCE_VIOLATION));
+
+    // Sibling file requiring the polyfill does NOT satisfy an unrelated consumer.
+    testWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            polyfill,
+            SourceFile.fromCode(
+                "other.js",
+                """
+                goog.module('app.other');
+                goog.require('polyfill.streams.async_iterator');
+                """),
+            SourceFile.fromCode(
+                "consumer.js",
+                """
+                goog.module('app.consumer');
+                /** @param {!ReadableStream<string>} stream */
+                async function f(stream) {
+                  for await (const chunk of stream) {}
+                }
+                """)),
+        warning(CheckConformance.CONFORMANCE_VIOLATION));
+  }
+
+  @Test
+  public void testBanReadableStreamAsyncIteration_es6ImportsAndResolutionModes() {
+    configuration =
+        """
+        requirement: {
+          type: CUSTOM
+          java_class: 'com.google.javascript.jscomp.ConformanceRules$BanReadableStreamAsyncIteration'
+          value: 'polyfill/streams/async_iterator.js'
+          value: 'polyfill.streams.async_iterator'
+          error_message: 'Require ReadableStream async iterator polyfill'
+        }
+        """;
+
+    // Direct and transitive relative ES6 imports satisfy the rule.
+    testNoWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            SourceFile.fromCode("polyfill/streams/async_iterator.js", "export {};"),
+            SourceFile.fromCode("app/middle.js", "import '../polyfill/streams/async_iterator.js';"),
+            SourceFile.fromCode(
+                "app/consumer.js",
+                """
+                import './middle.js';
+                /** @param {!ReadableStream<string>} stream */
+                async function f(stream) {
+                  for await (const chunk of stream) {}
+                }
+                """)));
+
+    // Absolute ES6 imports (direct and transitive) satisfy the rule.
+    testNoWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            SourceFile.fromCode("polyfill/streams/async_iterator.js", "export {};"),
+            SourceFile.fromCode("app/middle.js", "import '/polyfill/streams/async_iterator.js';"),
+            SourceFile.fromCode(
+                "app/consumer.js",
+                """
+                import '/app/middle.js';
+                /** @param {!ReadableStream<string>} stream */
+                async function f(stream) {
+                  for await (const chunk of stream) {}
+                }
+                """)));
+
+    // ES6 import of a Closure namespace via goog: specifier satisfies the rule.
+    testNoWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            SourceFile.fromCode("polyfill.js", "goog.module('polyfill.streams.async_iterator');"),
+            SourceFile.fromCode(
+                "app/consumer.js",
+                """
+                import 'goog:polyfill.streams.async_iterator';
+                /** @param {!ReadableStream<string>} stream */
+                async function f(stream) {
+                  for await (const chunk of stream) {}
+                }
+                """)));
+
+    // BROWSER_WITH_TRANSFORMED_PREFIXES resolves transformed prefixes (direct and transitive).
+    setModuleResolutionMode(ResolutionMode.BROWSER_WITH_TRANSFORMED_PREFIXES);
+    browserResolverPrefixReplacements = ImmutableMap.of("root/", "/");
+    testNoWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            SourceFile.fromCode("polyfill/streams/async_iterator.js", "export {};"),
+            SourceFile.fromCode(
+                "app/middle.js", "import 'root/polyfill/streams/async_iterator.js';"),
+            SourceFile.fromCode(
+                "app/consumer.js",
+                """
+                import 'root/app/middle.js';
+                /** @param {!ReadableStream<string>} stream */
+                async function f(stream) {
+                  for await (const chunk of stream) {}
+                }
+                """)));
+  }
+
+  @Test
+  public void testBanReadableStreamAsyncIteration_pathNormalizationAndConfigOptions() {
+    configuration =
+        """
+        requirement: {
+          type: CUSTOM
+          java_class: 'com.google.javascript.jscomp.ConformanceRules$BanReadableStreamAsyncIteration'
+          value: 'polyfill/streams/async_iterator.js'
+          error_message: 'Require ReadableStream async iterator polyfill'
+        }
+        """;
+
+    // conformanceRemoveRegexFromPath strips build output prefix when matching required paths.
+    conformanceRemoveRegexFromPath = Optional.of(Pattern.compile("^out/bin/"));
+    testNoWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            SourceFile.fromCode("out/bin/polyfill/streams/async_iterator.js", "export {};"),
+            SourceFile.fromCode(
+                "app/consumer.js",
+                """
+                import '../out/bin/polyfill/streams/async_iterator.js';
+                /** @param {!ReadableStream<string>} stream */
+                async function f(stream) {
+                  for await (const chunk of stream) {}
+                }
+                """)));
+
+    // Typed interface (.js.i.js) files match the configured .js path.
+    conformanceRemoveRegexFromPath = Optional.absent();
+    testNoWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            SourceFile.fromCode(
+                "polyfill/streams/async_iterator.js.i.js",
+                "goog.module('polyfill.streams.async_iterator');"),
+            SourceFile.fromCode(
+                "app/consumer.js",
+                """
+                goog.module('app.consumer');
+                goog.require('polyfill.streams.async_iterator');
+                /** @param {!ReadableStream<string>} stream */
+                async function f(stream) {
+                  for await (const chunk of stream) {}
+                }
+                """)));
+
+    // allowlist and only_apply_to are honored from AbstractRule.
+    configuration =
+        """
+        requirement: {
+          type: CUSTOM
+          java_class: 'com.google.javascript.jscomp.ConformanceRules$BanReadableStreamAsyncIteration'
+          value: 'polyfill.streams.async_iterator'
+          only_apply_to: 'checked/'
+          allowlist: 'checked/allowed.js'
+          error_message: 'Require ReadableStream async iterator polyfill'
+        }
+        """;
+    testNoWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            SourceFile.fromCode(
+                "unchecked/file.js",
+                """
+                /** @param {!ReadableStream<string>} stream */
+                async function f(stream) {
+                  for await (const chunk of stream) {}
+                }
+                """),
+            SourceFile.fromCode(
+                "checked/allowed.js",
+                """
+                /** @param {!ReadableStream<string>} stream */
+                async function g(stream) {
+                  for await (const chunk of stream) {}
+                }
+                """)));
+    testWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            SourceFile.fromCode(
+                "checked/blocked.js",
+                """
+                /** @param {!ReadableStream<string>} stream */
+                async function f(stream) {
+                  for await (const chunk of stream) {}
+                }
+                """)),
+        warning(CheckConformance.CONFORMANCE_VIOLATION));
+
+    // When ReadableStream is absent from externs, the rule is a safe no-op.
+    configuration = BAN_READABLE_STREAM_ASYNC_ITER_CONFIG;
+    testNoWarning(
+        externs(EXTERNS),
+        srcs(
+            """
+            /** @param {!Array<string>} arr */
+            async function f(arr) {
+              for await (const x of arr) {}
+              arr.values();
+            }
+            """));
+  }
+
+  @Test
+  public void testBanReadableStreamAsyncIteration_emptyValueBansUnconditionally() {
+    configuration =
+        """
+        requirement: {
+          type: CUSTOM
+          java_class: 'com.google.javascript.jscomp.ConformanceRules$BanReadableStreamAsyncIteration'
+          error_message: 'ReadableStream async iteration banned'
+        }
+        """;
+
+    testWarning(
+        externs(READABLE_STREAM_EXTERNS),
+        srcs(
+            """
+            /** @param {!ReadableStream<string>} stream */
+            async function f(stream) {
+              for await (const chunk of stream) {}
+            }
+            """),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage("Violation: ReadableStream async iteration banned"));
   }
 }
