@@ -97,6 +97,7 @@ public final class AdvancedOptimizationsIntegrationTest extends IntegrationTestC
           "goog.string.Const.from();"
         });
 
+    options.setWarningLevel(DiagnosticGroups.CLOSURE_DEP_METHOD_USAGE_CHECKS, CheckLevel.OFF);
     test(
         options,
         new String[] {

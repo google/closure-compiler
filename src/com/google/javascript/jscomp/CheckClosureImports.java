@@ -181,7 +181,7 @@ final class CheckClosureImports implements CompilerPass {
           "There may only be one {0} per var/let/const declaration.");
 
   static final DiagnosticType DESTRUCTURING_DEFAULT_PROVIDE =
-      DiagnosticType.disabled(
+      DiagnosticType.warning(
           "JSC_DESTRUCTURING_DEFAULT_PROVIDE",
           "Destructuring {0} should not be used on default-style namespace \"{1}\"."
               + " Please import the namespace directly: const {2} = {0}(''{1}'');");

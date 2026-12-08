@@ -643,7 +643,8 @@ public class DiagnosticGroups {
           CLOSURE_CALL_CANNOT_BE_ALIASED_ERROR,
           CLOSURE_CALL_CANNOT_BE_ALIASED_OUTSIDE_MODULE_ERROR,
           INVALID_CLOSURE_CALL_SCOPE_ERROR,
-          INVALID_GET_CALL_SCOPE);
+          INVALID_GET_CALL_SCOPE,
+          CheckClosureImports.DESTRUCTURING_DEFAULT_PROVIDE);
 
   public static final DiagnosticGroup CLOSURE_CLASS_CHECKS =
       DiagnosticGroups.registerGroup(
