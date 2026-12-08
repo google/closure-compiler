@@ -31,6 +31,7 @@ import com.google.javascript.rhino.QualifiedName;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
@@ -42,7 +43,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class ProcessCommonJSModules extends NodeTraversal.AbstractPreOrderCallback
     implements CompilerPass {
-  private static final String EXPORTS = "exports";
+  static final String EXPORTS = "exports";
   private static final String MODULE = "module";
   private static final String REQUIRE = "require";
   private static final String WEBPACK_REQUIRE = "__webpack_require__";
@@ -256,6 +257,14 @@ public final class ProcessCommonJSModules extends NodeTraversal.AbstractPreOrder
    */
   public static boolean isCommonJsExport(
       NodeTraversal t, Node export, ModuleLoader.ResolutionMode resolutionMode) {
+    return isCommonJsExport(t, export, resolutionMode, /* redeclaredGlobalExports= */ null);
+  }
+
+  static boolean isCommonJsExport(
+      NodeTraversal t,
+      Node export,
+      ModuleLoader.ResolutionMode resolutionMode,
+      @Nullable Map<CompilerInput, Node> redeclaredGlobalExports) {
     if (export.matchesQualifiedName(MODULE + "." + EXPORTS)
         || (export.isGetElem()
             && export.getFirstChild().matchesQualifiedName(MODULE)
@@ -267,7 +276,7 @@ public final class ProcessCommonJSModules extends NodeTraversal.AbstractPreOrder
       }
     } else if (export.isName() && EXPORTS.equals(export.getString())) {
       Var v = t.getScope().getVar(export.getString());
-      if (v == null || v.isGlobal()) {
+      if (isImplicitExportsVar(t, v, redeclaredGlobalExports)) {
         return true;
       }
     }
@@ -277,6 +286,49 @@ public final class ProcessCommonJSModules extends NodeTraversal.AbstractPreOrder
   private boolean isCommonJsExport(NodeTraversal t, Node export) {
     return ProcessCommonJSModules.isCommonJsExport(
         t, export, compiler.getOptions().getModuleResolutionMode());
+  }
+
+  /**
+   * Whether {@code v} is the implicit CommonJS {@code exports} object: not declared in the current
+   * input, declared in externs, or the UMD declaration {@code var exports = exports}. A top-level
+   * {@code var exports = {}} in the current input is an ordinary variable, not the module's exports
+   * object.
+   */
+  private static boolean isImplicitExportsVar(NodeTraversal t, @Nullable Var v) {
+    return isImplicitExportsVar(t, v, /* redeclaredGlobalExports= */ null);
+  }
+
+  private static boolean isImplicitExportsVar(
+      NodeTraversal t,
+      @Nullable Var v,
+      @Nullable Map<CompilerInput, Node> redeclaredGlobalExports) {
+    if (v == null || v.isExtern()) {
+      return true;
+    }
+    if (!v.isGlobal()) {
+      return false;
+    }
+    CompilerInput currentInput = checkNotNull(t.getInput());
+    Node nameNode;
+    if (!v.getInput().equals(currentInput)) {
+      if (redeclaredGlobalExports != null) {
+        nameNode = redeclaredGlobalExports.get(currentInput);
+      } else {
+        Var scriptVar =
+            new SyntacticScopeCreator(t.getCompiler())
+                .createScope(t.getCurrentScript(), null)
+                .getVar(EXPORTS);
+        nameNode = scriptVar != null ? scriptVar.getNameNode() : null;
+      }
+      if (nameNode == null) {
+        return true;
+      }
+    } else {
+      nameNode = checkNotNull(v.getNameNode(), v);
+    }
+    return nameNode.hasChildren()
+        && nameNode.getFirstChild().isName()
+        && nameNode.getFirstChild().getString().equals(EXPORTS);
   }
 
   /**
@@ -651,7 +703,7 @@ public final class ProcessCommonJSModules extends NodeTraversal.AbstractPreOrder
 
       if (n.isName() && EXPORTS.equals(n.getString())) {
         Var v = t.getScope().getVar(EXPORTS);
-        if (v == null || v.isGlobal()) {
+        if (isImplicitExportsVar(t, v)) {
           Node qNameRoot = getBaseQualifiedNameNode(n);
           if (qNameRoot != null
               && qNameRoot.matchesQualifiedName(EXPORTS)
@@ -1699,8 +1751,8 @@ public final class ProcessCommonJSModules extends NodeTraversal.AbstractPreOrder
             return;
           }
 
-          // refs to 'exports' are handled separately.
-          if (EXPORTS.equals(name)) {
+          // refs to implicit 'exports' are handled separately.
+          if (Objects.equals(name, EXPORTS) && isImplicitExportsVar(t, var)) {
             return;
           }
 

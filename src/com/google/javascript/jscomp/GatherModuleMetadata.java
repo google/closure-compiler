@@ -246,6 +246,14 @@ public final class GatherModuleMetadata implements CompilerPass {
     final Set<String> toggleModuleNames = new LinkedHashSet<>();
     final Set<Var> toggleModules = new LinkedHashSet<>();
 
+    // Global `exports` redeclarations in later scripts (since SyntacticScopeCreator keeps only the
+    // first script's global Var in the shared ROOT scope).
+    private final @Nullable Map<CompilerInput, Node> redeclaredGlobalExports;
+
+    Finder(@Nullable Map<CompilerInput, Node> redeclaredGlobalExports) {
+      this.redeclaredGlobalExports = redeclaredGlobalExports;
+    }
+
     @Override
     public boolean shouldTraverse(NodeTraversal t, Node n, Node parent) {
       switch (n.getToken()) {
@@ -318,7 +326,8 @@ public final class GatherModuleMetadata implements CompilerPass {
       if (processCommonJsModules && currentModule != null && currentModule.isScript()) {
         // A common JS import (call to "require") does not force a module to be rewritten as
         // commonJS. Only an export statement.
-        if (ProcessCommonJSModules.isCommonJsExport(t, n, moduleResolutionMode)) {
+        if (ProcessCommonJSModules.isCommonJsExport(
+            t, n, moduleResolutionMode, redeclaredGlobalExports)) {
           currentModule.moduleType(ModuleType.COMMON_JS, t, n);
           return;
         }
@@ -609,8 +618,21 @@ public final class GatherModuleMetadata implements CompilerPass {
 
   @Override
   public void process(Node externs, Node root) {
-    NodeTraversal.traverse(compiler, externs, new Finder());
-    NodeTraversal.traverse(compiler, root, new Finder());
+    NodeTraversal.traverse(compiler, externs, new Finder(/* redeclaredGlobalExports= */ null));
+    Map<CompilerInput, Node> redeclaredGlobalExports = new LinkedHashMap<>();
+    SyntacticScopeCreator scopeCreator =
+        new SyntacticScopeCreator(
+            compiler,
+            (s, name, n, input) -> {
+              if (s.isGlobal() && ProcessCommonJSModules.EXPORTS.equals(name)) {
+                redeclaredGlobalExports.putIfAbsent(checkNotNull(input), n);
+              }
+            });
+    NodeTraversal.builder()
+        .setCompiler(compiler)
+        .setCallback(new Finder(redeclaredGlobalExports))
+        .setScopeCreator(scopeCreator)
+        .traverse(root);
     compiler.setModuleMetadataMap(new ModuleMetadataMap(modulesByPath, modulesByGoogNamespace));
   }
 

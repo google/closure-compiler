@@ -452,6 +452,53 @@ public final class GatherModuleMetadataTest extends CompilerTestCase {
   }
 
   @Test
+  public void testCommonJsModuleWithExportsDeclaredInOtherFile() {
+    testSame(
+        srcs(
+            SourceFile.fromCode("a.js", "var exports = {}; exports.a = 1;"),
+            SourceFile.fromCode("b.js", "exports.b = 2;")));
+    assertThat(metadataMap().getModulesByPath().get("a.js").isNonProvideScript()).isTrue();
+    assertThat(metadataMap().getModulesByPath().get("b.js").isCommonJs()).isTrue();
+  }
+
+  @Test
+  public void testMultipleFilesWithDeclaredExportsAreNotCommonJs() {
+    testSame(
+        srcs(
+            SourceFile.fromCode("a.js", "var exports = {}; exports.a = 1;"),
+            SourceFile.fromCode("b.js", "var exports = {}; exports.b = 2;")));
+    assertThat(metadataMap().getModulesByPath().get("a.js").isNonProvideScript()).isTrue();
+    assertThat(metadataMap().getModulesByPath().get("b.js").isNonProvideScript()).isTrue();
+  }
+
+  @Test
+  public void testGoogProvideWithDeclaredExportsInMultipleFiles() {
+    testSame(
+        srcs(
+            SourceFile.fromCode("a.js", "var exports = {}; exports.a = 1;"),
+            SourceFile.fromCode("b.js", "var exports = {}; goog.provide('b');")));
+    assertThat(metadataMap().getModulesByPath().get("a.js").isNonProvideScript()).isTrue();
+    assertThat(metadataMap().getModulesByPath().get("b.js").isGoogProvide()).isTrue();
+  }
+
+  @Test
+  public void testUmdExportsAndDeclaredExportsAcrossFiles() {
+    testSame(
+        srcs(
+            SourceFile.fromCode("a.js", "var exports = {}; exports.a = 1;"),
+            SourceFile.fromCode("b.js", "var exports = exports; exports.b = 2;")));
+    assertThat(metadataMap().getModulesByPath().get("a.js").isNonProvideScript()).isTrue();
+    assertThat(metadataMap().getModulesByPath().get("b.js").isCommonJs()).isTrue();
+
+    testSame(
+        srcs(
+            SourceFile.fromCode("a.js", "var exports = exports; exports.a = 1;"),
+            SourceFile.fromCode("b.js", "var exports = {}; exports.b = 2;")));
+    assertThat(metadataMap().getModulesByPath().get("a.js").isCommonJs()).isTrue();
+    assertThat(metadataMap().getModulesByPath().get("b.js").isNonProvideScript()).isTrue();
+  }
+
+  @Test
   public void testDuplicateProvides() {
     testError(
         srcs("goog.provide('duplciated');", "goog.provide('duplciated');"),
