@@ -5710,6 +5710,8 @@ public class JSTypeTest extends BaseJSTypeTestCase {
     assertTypeEquals(NO_TYPE,
         UNKNOWN_TYPE.getRestrictedTypeGivenOutcome(Outcome.NULLISH));
 
+    assertTypeEquals(NO_TYPE, CHECKED_UNKNOWN_TYPE.getRestrictedTypeGivenOutcome(Outcome.NULLISH));
+
     // unions
     UnionType nullableStringValue =
         (UnionType) createNullableType(STRING_TYPE);
@@ -5720,6 +5722,13 @@ public class JSTypeTest extends BaseJSTypeTestCase {
         (UnionType) createNullableType(STRING_OBJECT_TYPE);
     assertTypeEquals(NULL_TYPE,
         nullableStringObject.getRestrictedTypeGivenOutcome(Outcome.NULLISH));
+
+    UnionType stringOrUndefined = (UnionType) createUnionType(STRING_TYPE, VOID_TYPE);
+    assertTypeEquals(VOID_TYPE, stringOrUndefined.getRestrictedTypeGivenOutcome(Outcome.NULLISH));
+
+    // UnknownType | null collapses to UnknownType, which also restricts to NO_TYPE.
+    JSType unknownOrNull = createUnionType(UNKNOWN_TYPE, NULL_TYPE);
+    assertTypeEquals(NO_TYPE, unknownOrNull.getRestrictedTypeGivenOutcome(Outcome.NULLISH));
   }
 
   @Test

@@ -63,6 +63,7 @@ import com.google.common.collect.ImmutableSet;
 import com.google.javascript.rhino.ErrorReporter;
 import com.google.javascript.rhino.IR;
 import com.google.javascript.rhino.Node;
+import com.google.javascript.rhino.Outcome;
 import com.google.javascript.rhino.StaticScope;
 import com.google.javascript.rhino.Token;
 import com.google.javascript.rhino.testing.AbstractStaticScope;
@@ -1900,6 +1901,404 @@ public class JSTypeRegistryTest {
     TemplateTypeMap cutNumMap = cutNum.getTemplateTypeMap();
     assertType(cutNumMap.getResolvedTemplateType(keyCCut)).isEqualTo(numJs);
     assertThat(cutNumMap.getResolvedTemplateType(keyTComp).isNamedType()).isTrue();
+    reporter.verifyHasEncounteredAllWarningsAndErrors();
+  }
+
+  @Test
+  public void testDefineInferredStaticPropertyOnFunctionJoinsAndPreservesDeclared() {
+    TestErrorReporter reporter = new TestErrorReporter();
+    JSTypeRegistry reg = new JSTypeRegistry(reporter);
+    JSType nullType = reg.getNativeType(NULL_TYPE);
+    JSType arrType = reg.getNativeType(JSTypeNative.ARRAY_TYPE);
+    JSType numType = reg.getNativeType(NUMBER_TYPE);
+    JSType strType = reg.getNativeType(STRING_TYPE);
+
+    FunctionType ctor;
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      ctor = FunctionType.builder(reg).withName("Gesture").forConstructor().build();
+    }
+
+    // Repeated inferred static property assignments join via getLeastSupertype.
+    ctor.defineInferredProperty("onMouseMoveWrapper_", nullType, null);
+    ctor.defineInferredProperty("onMouseMoveWrapper_", arrType, null);
+
+    JSType joined = ctor.findPropertyType("onMouseMoveWrapper_");
+    assertThat(joined).isNotNull();
+    assertThat(joined.toString()).isEqualTo("(Array|null)");
+    assertThat(ctor.isPropertyTypeInferred("onMouseMoveWrapper_")).isTrue();
+
+    // Declared static property must not be overwritten by a subsequent inferred assignment.
+    assertThat(ctor.defineDeclaredProperty("declStatic", numType, null)).isTrue();
+    ctor.defineInferredProperty("declStatic", strType, null);
+    JSType decl = ctor.findPropertyType("declStatic");
+    assertThat(decl).isSameInstanceAs(numType);
+    assertThat(ctor.isPropertyTypeDeclared("declStatic")).isTrue();
+    reporter.verifyHasEncounteredAllWarningsAndErrors();
+  }
+
+  @Test
+  public void testTemplateTypeReplacerConstructorThisRestrictsNullableObject() {
+    TestErrorReporter reporter = new TestErrorReporter();
+    JSTypeRegistry reg = new JSTypeRegistry(reporter);
+    JSType unknownType = reg.getNativeType(JSTypeNative.UNKNOWN_TYPE);
+    JSType nullType = reg.getNativeType(NULL_TYPE);
+
+    ObjectType itemInst;
+    ObjectType otherInst;
+    FunctionType ctorTpl;
+    TemplateType tplT;
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      FunctionType itemCtor =
+          FunctionType.builder(reg).withName("ToolboxItem").forConstructor().build();
+      itemInst = itemCtor.getInstanceType();
+
+      FunctionType otherCtor =
+          FunctionType.builder(reg).withName("OtherItem").forConstructor().build();
+      otherInst = otherCtor.getInstanceType();
+
+      tplT = reg.createTemplateType("T");
+      ctorTpl =
+          FunctionType.builder(reg)
+              .forConstructor()
+              .withTypeOfThis(tplT)
+              .withParameters(reg.createParametersWithVarArgs(unknownType))
+              .withReturnType(unknownType)
+              .build();
+    }
+
+    // Binding T -> (ToolboxItem|null) strips null on constructor typeOfThis.
+    JSType nullableItem = reg.createNullableType(itemInst);
+    TemplateTypeReplacer replacer1 =
+        TemplateTypeReplacer.forInference(reg, ImmutableMap.of(tplT, nullableItem));
+    JSType rebuilt = ctorTpl.visit(replacer1);
+    assertThat(replacer1.hasMadeReplacement()).isTrue();
+    FunctionType rebuiltFn = rebuilt.toMaybeFunctionType();
+    assertThat(rebuiltFn).isNotNull();
+    assertThat(rebuiltFn.getTypeOfThis()).isSameInstanceAs(itemInst);
+    assertThat(rebuiltFn.getInstanceType()).isSameInstanceAs(itemInst);
+    assertThat(rebuiltFn.toString()).isEqualTo("function(new:ToolboxItem, ...?): ?");
+
+    // Binding T -> (ToolboxItem|OtherItem|null) restricts to a union (non-ObjectType), leaving
+    // typeOfThis untouched.
+    JSType unionNullable = reg.createUnionType(itemInst, otherInst, nullType);
+    TemplateTypeReplacer replacer2 =
+        TemplateTypeReplacer.forInference(reg, ImmutableMap.of(tplT, unionNullable));
+    JSType rebuiltUnion = ctorTpl.visit(replacer2);
+    assertThat(replacer2.hasMadeReplacement()).isTrue();
+    FunctionType rebuiltUnionFn = rebuiltUnion.toMaybeFunctionType();
+    assertThat(rebuiltUnionFn).isNotNull();
+    assertType(rebuiltUnionFn.getTypeOfThis()).isEqualTo(unionNullable);
+
+    // Binding T -> null preserves null as typeOfThis.
+    TemplateTypeReplacer replacer3 =
+        TemplateTypeReplacer.forInference(reg, ImmutableMap.of(tplT, nullType));
+    JSType rebuiltNull = ctorTpl.visit(replacer3);
+    assertThat(replacer3.hasMadeReplacement()).isTrue();
+    FunctionType rebuiltNullFn = rebuiltNull.toMaybeFunctionType();
+    assertThat(rebuiltNullFn).isNotNull();
+    assertThat(rebuiltNullFn.getTypeOfThis()).isSameInstanceAs(nullType);
+    reporter.verifyHasEncounteredAllWarningsAndErrors();
+  }
+
+  @Test
+  public void testGetCtorImplementedInterfacesEmptyOnFunctionTypeConstructor() {
+    TestErrorReporter reporter = new TestErrorReporter();
+    JSTypeRegistry reg = new JSTypeRegistry(reporter);
+
+    FunctionType baseIfaceCtor;
+    FunctionType subIfaceCtor;
+    FunctionType implCtor;
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      baseIfaceCtor = FunctionType.builder(reg).forInterface().withName("IBase").build();
+      subIfaceCtor = FunctionType.builder(reg).forInterface().withName("ISub").build();
+      implCtor = FunctionType.builder(reg).forConstructor().withName("BootstrapImpl").build();
+    }
+    ObjectType baseIfaceInst = baseIfaceCtor.getInstanceType();
+    ObjectType subIfaceInst = subIfaceCtor.getInstanceType();
+    ObjectType subIfaceProto = subIfaceCtor.getPrototype();
+    subIfaceCtor.setExtendedInterfaces(ImmutableList.of(baseIfaceInst));
+
+    ObjectType implInst = implCtor.getInstanceType();
+    ObjectType implProto = implCtor.getPrototype();
+    implCtor.setImplementedInterfaces(ImmutableList.of(baseIfaceInst));
+
+    // Constructor/interface FunctionTypes themselves do not expose instance @implements/@extends
+    // interfaces, and typeof Ctor / typeof ISub are not subtypes of IBase.
+    assertThat(implCtor.getCtorImplementedInterfaces()).isEmpty();
+    assertThat(subIfaceCtor.getCtorExtendedInterfaces()).isEmpty();
+    assertType(implCtor).isNotSubtypeOf(baseIfaceInst);
+    assertType(subIfaceCtor).isNotSubtypeOf(baseIfaceInst);
+
+    // Instance and prototype objects retain constructor interfaces and instances remain subtypes.
+    assertThat(implInst.getCtorImplementedInterfaces()).containsExactly(baseIfaceInst);
+    assertThat(implProto.getCtorImplementedInterfaces()).containsExactly(baseIfaceInst);
+    assertThat(subIfaceInst.getCtorExtendedInterfaces()).containsExactly(baseIfaceInst);
+    assertThat(subIfaceProto.getCtorExtendedInterfaces()).containsExactly(baseIfaceInst);
+    assertType(implInst).isSubtypeOf(baseIfaceInst);
+    assertType(subIfaceInst).isSubtypeOf(baseIfaceInst);
+    reporter.verifyHasEncounteredAllWarningsAndErrors();
+  }
+
+  @Test
+  public void testGetTypeWithLocationNoneScopeLeavesClosureNamespaceUnresolved() {
+    TestErrorReporter reporter = new TestErrorReporter();
+    JSTypeRegistry reg = new JSTypeRegistry(reporter);
+
+    FunctionType msgCtor;
+    FunctionType globalBarCtor;
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      msgCtor = FunctionType.builder(reg).forConstructor().withName("Message").build();
+      globalBarCtor = FunctionType.builder(reg).forConstructor().withName("GlobalBar").build();
+    }
+    ObjectType msgInst = msgCtor.getInstanceType();
+
+    // Register a non-legacy goog.module('jspb') exporting Message.
+    ObjectType exportsObj = reg.createAnonymousObjectType(null);
+    assertThat(exportsObj.defineDeclaredProperty("Message", msgCtor, null)).isTrue();
+    reg.registerNonLegacyClosureNamespace("jspb", null, exportsObj);
+
+    // Also declare a global type as a positive control when scope is null.
+    ObjectType globalBarInst = globalBarCtor.getInstanceType();
+    assertThat(reg.declareType(null, "GlobalBar", globalBarInst)).isTrue();
+
+    // 1. Null scope: jspb.Message is not in the global name table, so getType returns a NamedType
+    // with null resolutionScope that stays unresolved.
+    JSType noneScopeType = reg.getType(null, "jspb.Message", "conformance.js", 1, 0);
+    JSType resolvedNone = noneScopeType.resolve(reporter);
+    assertThat(resolvedNone).isSameInstanceAs(noneScopeType);
+    assertThat(resolvedNone.isNamedType()).isTrue();
+    assertThat(resolvedNone.isUnknownType()).isTrue();
+
+    // 2. Non-null scope resolves jspb.Message via the Closure namespace to Message instance type.
+    StaticTypedScope emptyScope = MapBasedScope.emptyScope();
+    JSType someScopeType = reg.getType(emptyScope, "jspb.Message", "use.js", 1, 0);
+    assertThat(someScopeType.resolve(reporter)).isSameInstanceAs(msgInst);
+
+    // 3. Globally declared types still resolve directly with a null scope.
+    JSType globalBarType = reg.getType(null, "GlobalBar", "conformance.js", 2, 0);
+    assertThat(globalBarType).isSameInstanceAs(globalBarInst);
+    reporter.verifyHasEncounteredAllWarningsAndErrors();
+  }
+
+  @Test
+  public void testRestrictByNotNullOrUndefinedUnwrapsSingletonUnion() {
+    TestErrorReporter reporter = new TestErrorReporter();
+    JSTypeRegistry reg = new JSTypeRegistry(reporter);
+    StaticTypedScope emptyScope = MapBasedScope.emptyScope();
+    JSType fnType = reg.getNativeType(JSTypeNative.FUNCTION_TYPE);
+    JSType noType = reg.getNativeType(JSTypeNative.NO_TYPE);
+    JSType numType = reg.getNativeType(NUMBER_TYPE);
+    JSType strType = reg.getNativeType(STRING_TYPE);
+
+    // Produce degenerate singleton UnionType([Function]) and UnionType([None]) instances by
+    // resolving forward-referenced alternates that collapse to a single member in place.
+    JSType singletonFnUnion;
+    JSType singletonNoTypeUnion;
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      JSType namedFnA = reg.createNamedType(emptyScope, "FnA", "a.js", 1, 0);
+      JSType namedFnB = reg.createNamedType(emptyScope, "FnB", "a.js", 2, 0);
+      singletonFnUnion = reg.createUnionType(namedFnA, namedFnB);
+
+      JSType namedNoA = reg.createNamedType(emptyScope, "NoA", "a.js", 3, 0);
+      JSType namedNoB = reg.createNamedType(emptyScope, "NoB", "a.js", 4, 0);
+      singletonNoTypeUnion = reg.createUnionType(namedNoA, namedNoB);
+
+      FunctionType fnA =
+          FunctionType.builder(reg).withParameters(reg.createParameters(numType)).build();
+      FunctionType fnB =
+          FunctionType.builder(reg).withParameters(reg.createParameters(strType)).build();
+      reg.declareType(null, "FnA", fnA);
+      reg.declareType(null, "FnB", fnB);
+
+      reg.declareType(null, "NoA", noType);
+      reg.declareType(null, "NoB", noType);
+    }
+
+    assertThat(singletonFnUnion.isUnionType()).isTrue();
+    assertThat(singletonFnUnion.toMaybeUnionType().getAlternates()).containsExactly(fnType);
+    for (JSType restricted :
+        ImmutableList.of(
+            singletonFnUnion.restrictByNotNullOrUndefined(),
+            singletonFnUnion.restrictByNotUndefined(),
+            singletonFnUnion.restrictByNotNull())) {
+      assertThat(restricted.isUnionType()).isFalse();
+      assertThat(restricted).isSameInstanceAs(fnType);
+    }
+
+    assertThat(singletonNoTypeUnion.isUnionType()).isTrue();
+    assertThat(singletonNoTypeUnion.toMaybeUnionType().getAlternates()).containsExactly(noType);
+    for (JSType restricted :
+        ImmutableList.of(
+            singletonNoTypeUnion.restrictByNotNullOrUndefined(),
+            singletonNoTypeUnion.restrictByNotUndefined(),
+            singletonNoTypeUnion.restrictByNotNull())) {
+      assertThat(restricted.isUnionType()).isFalse();
+      assertThat(restricted).isSameInstanceAs(noType);
+    }
+    reporter.verifyHasEncounteredAllWarningsAndErrors();
+  }
+
+  @Test
+  public void testRecordTypePropertyDefinitionsRegisterOnSentinel() {
+    TestErrorReporter reporter = new TestErrorReporter();
+    JSTypeRegistry reg = new JSTypeRegistry(reporter);
+    JSType numType = reg.getNativeType(NUMBER_TYPE);
+    JSType strType = reg.getNativeType(STRING_TYPE);
+    JSType objType = reg.getNativeType(JSTypeNative.OBJECT_TYPE);
+
+    ObjectType recA =
+        new RecordTypeBuilder(reg)
+            .addProperty("declaredProp", numType, null)
+            .build()
+            .toMaybeObjectType();
+    assertThat(recA).isNotNull();
+
+    assertThat(reg.canPropertyBeDefined(objType, "inferredProp"))
+        .isEqualTo(JSTypeRegistry.PropDefinitionKind.UNKNOWN);
+    assertThat(reg.canPropertyBeDefined(objType, "declaredExtra"))
+        .isEqualTo(JSTypeRegistry.PropDefinitionKind.UNKNOWN);
+
+    // 1. Inferred property write on frozen RecordType does not mutate own properties, but registers
+    // on the sentinel type so canPropertyBeDefined(Object, ...) returns LOOSE.
+    recA.defineInferredProperty("inferredProp", numType, null);
+    assertThat(recA.hasOwnProperty("inferredProp")).isFalse();
+    assertThat(reg.canPropertyBeDefined(objType, "inferredProp"))
+        .isEqualTo(JSTypeRegistry.PropDefinitionKind.LOOSE);
+
+    // 2. Declared property write on frozen RecordType returns false without mutating own
+    // properties, while still registering on the sentinel type.
+    assertThat(recA.defineDeclaredProperty("declaredExtra", strType, null)).isFalse();
+    assertThat(recA.hasOwnProperty("declaredExtra")).isFalse();
+    assertThat(reg.canPropertyBeDefined(objType, "declaredExtra"))
+        .isEqualTo(JSTypeRegistry.PropDefinitionKind.LOOSE);
+
+    // 3. Inferred write to an already-declared property on a RecordType does not mutate or widen
+    // its declared property type, and unrelated unregistered names remain UNKNOWN.
+    recA.defineInferredProperty("declaredProp", strType, null);
+    assertThat(recA.getPropertyType("declaredProp")).isSameInstanceAs(numType);
+    assertThat(reg.canPropertyBeDefined(objType, "neverRegistered"))
+        .isEqualTo(JSTypeRegistry.PropDefinitionKind.UNKNOWN);
+    reporter.verifyHasEncounteredAllWarningsAndErrors();
+  }
+
+  @Test
+  public void testMatchConstraintInfersRecordPropertyOnAnonymousFunctionType() {
+    TestErrorReporter reporter = new TestErrorReporter();
+    JSTypeRegistry reg = new JSTypeRegistry(reporter);
+    JSType strType = reg.getNativeType(STRING_TYPE);
+    JSType rec = new RecordTypeBuilder(reg).addProperty("type", strType, null).build();
+
+    // 1. Anonymous function inside a union matched against itself gains inferred record property.
+    FunctionType anonFn = FunctionType.builder(reg).build();
+    JSType union = reg.createUnionType(anonFn, rec);
+    union.matchConstraint(union);
+
+    assertThat(anonFn.hasOwnProperty("type")).isTrue();
+    assertThat(anonFn.getPropertyType("type").toString()).isEqualTo("(string|undefined)");
+
+    // 2. Direct matchConstraint on an anonymous FunctionType also defines the inferred property.
+    FunctionType anonFn2 = FunctionType.builder(reg).build();
+    anonFn2.matchConstraint(rec);
+    assertThat(anonFn2.hasOwnProperty("type")).isTrue();
+    assertThat(anonFn2.getPropertyType("type").toString()).isEqualTo("(string|undefined)");
+
+    // 3. Negative control: named FunctionType has a reference name and must not be mutated.
+    FunctionType namedFn = FunctionType.builder(reg).withName("NamedHandler").build();
+    namedFn.matchConstraint(rec);
+    assertThat(namedFn.hasOwnProperty("type")).isFalse();
+    reporter.verifyHasEncounteredAllWarningsAndErrors();
+  }
+
+  @Test
+  public void testRecordExtendingFunctionDoesNotInheritPrototypeSlot() {
+    TestErrorReporter reporter = new TestErrorReporter();
+    JSTypeRegistry reg = new JSTypeRegistry(reporter);
+    FunctionType fnCtor = reg.getNativeFunctionType(JSTypeNative.FUNCTION_FUNCTION_TYPE);
+    ObjectType unusedFnProto = fnCtor.getPrototype();
+    ObjectType fnInst = reg.getNativeObjectType(JSTypeNative.FUNCTION_TYPE);
+
+    ObjectType ifaceInst;
+    PrototypeObjectType childObj;
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      FunctionType ifaceCtor =
+          FunctionType.builder(reg).forInterface().withName("PatchedFn").build();
+      ifaceCtor.setImplicitMatch(true);
+      ifaceCtor.setExtendedInterfaces(ImmutableList.of(fnInst));
+      ifaceInst = ifaceCtor.getInstanceType();
+
+      childObj = (PrototypeObjectType) reg.createAnonymousObjectType(null);
+      childObj.setImplicitPrototype(fnCtor);
+    }
+
+    Property.Key protoKey = new Property.StringKey("prototype");
+    JSType unk = reg.getNativeType(JSTypeNative.UNKNOWN_TYPE);
+
+    // Direct FunctionType keeps "prototype" visibility via getSlot (outside PropertyMap).
+    assertThat(fnCtor.getSlot(protoKey)).isNotNull();
+    assertThat(fnCtor.findClosestDefinition(protoKey)).isNull();
+    assertThat(fnCtor.hasProperty(protoKey)).isTrue();
+    assertThat(fnCtor.hasProperty("prototype")).isTrue();
+    assertThat(fnCtor.findPropertyType("prototype")).isNotNull();
+
+    // Neither secondary extended interfaces nor primary prototype ancestors inherit prototypeSlot.
+    for (ObjectType obj : ImmutableList.of(ifaceInst, childObj)) {
+      assertThat(obj.getSlot(protoKey)).isNull();
+      assertThat(obj.findClosestDefinition(protoKey)).isNull();
+      assertThat(obj.getClosestDefiningType("prototype")).isNull();
+      assertThat(obj.hasProperty(protoKey)).isFalse();
+      assertThat(obj.findPropertyType(protoKey)).isNull();
+      assertThat(obj.getPropertyType(protoKey)).isSameInstanceAs(unk);
+      assertThat(obj.hasProperty("prototype")).isFalse();
+      assertThat(obj.findPropertyType("prototype")).isNull();
+    }
+    reporter.verifyHasEncounteredAllWarningsAndErrors();
+  }
+
+  @Test
+  public void testLeastSupertypeEqualUnionsPreservesLeftUnion() {
+    TestErrorReporter reporter = new TestErrorReporter();
+    JSTypeRegistry reg = new JSTypeRegistry(reporter);
+    JSType voidType = reg.getNativeType(JSTypeNative.VOID_TYPE);
+    JSType unkType = reg.getNativeType(JSTypeNative.UNKNOWN_TYPE);
+    JSType boolType = reg.getNativeType(BOOLEAN_TYPE);
+
+    NamedType named;
+    JSType uNamed;
+    JSType uUnk;
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      named = reg.createNamedType(null, "ns.Node", "t.js", 1, 0);
+      uNamed = reg.createUnionType(voidType, named);
+      uUnk = reg.createUnionType(unkType, voidType);
+    }
+
+    assertThat(named.isResolved()).isTrue();
+    assertThat(named.isUnknownType()).isTrue();
+    assertThat(named.isNoResolvedType()).isFalse();
+    assertThat(named.getPossibleToBooleanOutcomes()).isEqualTo(BooleanLiteralSet.TRUE);
+    assertType(uNamed).isEqualTo(uUnk);
+
+    // createUnionType collapses [uNamed, uUnk] to a union containing UnknownType.
+    JSType builtUnion = reg.createUnionType(uNamed, uUnk);
+    assertThat(builtUnion.toMaybeUnionType().getAlternates()).contains(unkType);
+
+    // getLeastSupertype on equal unions preserves the left operand (thisType).
+    JSType joinedLr = uNamed.getLeastSupertype(uUnk);
+    assertThat(joinedLr).isSameInstanceAs(uNamed);
+
+    // Restricting joinedLr by Outcome.FALSE drops NamedType (ToBoolean == TRUE), leaving
+    // undefined, so joining with boolean produces (boolean|undefined).
+    JSType falsyLeft = joinedLr.getRestrictedTypeGivenOutcome(Outcome.FALSE);
+    assertThat(falsyLeft).isSameInstanceAs(voidType);
+    JSType andType = falsyLeft.getLeastSupertype(boolType);
+    assertThat(andType.toMaybeUnionType().getAlternates()).containsExactly(voidType, boolType);
+
+    // Reversed order preserves uUnk (thisType).
+    assertThat(uUnk.getLeastSupertype(uNamed)).isSameInstanceAs(uUnk);
+
+    // Non-union equal unknown pair (unresolved NamedType vs UnknownType) behaves identically.
+    assertThat(reg.createUnionType(named, unkType)).isSameInstanceAs(unkType);
+    assertThat(named.getLeastSupertype(unkType)).isSameInstanceAs(named);
+    assertThat(unkType.getLeastSupertype(named)).isSameInstanceAs(unkType);
     reporter.verifyHasEncounteredAllWarningsAndErrors();
   }
 }
