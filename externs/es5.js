@@ -258,7 +258,8 @@ function JSONType() {}
 
 /**
  * @param {string} jsonStr The string to parse.
- * @param {(function(this:?, string, *) : *)=} opt_reviver
+ * @param {(function(this:?, string, *, {source: (string|undefined)}) : *)=}
+ *     opt_reviver
  * @return {*} The JSON object.
  * @this {?} this doesn't require a this type in practice
  * @throws {Error}

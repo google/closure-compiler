@@ -420,6 +420,31 @@ Date.prototype[Symbol.toPrimitive] = function(hint) {};
  */
 JSONType.prototype[Symbol.toStringTag];
 
+/**
+ * @interface
+ * @see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/JSON/rawJSON
+ */
+function RawJSON() {}
+
+/** @const {string} */
+RawJSON.prototype.rawJSON;
+
+/**
+ * @param {string} text
+ * @return {!RawJSON}
+ * @throws {SyntaxError}
+ * @see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/JSON/rawJSON
+ */
+JSONType.prototype.rawJSON = function(text) {};
+
+/**
+ * @param {*} value
+ * @return {boolean}
+ * @nosideeffects
+ * @see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/JSON/isRawJSON
+ */
+JSONType.prototype.isRawJSON = function(value) {};
+
 
 /**
  * @param {*} a
