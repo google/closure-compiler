@@ -41,6 +41,7 @@ public final class LateEs6ToEs3ConverterTest extends CompilerTestCase {
       """
       /** @const */
       var $jscomp = {};
+      $jscomp.createDataProperty = function(target, propertyKey, propertyValue) {};
       $jscomp.createTemplateTagFirstArg = function(arrayStrings) {};
       $jscomp.createTemplateTagFirstArgWithRaw = function(anotherArray, rawArrayStrings) {};
       """;
@@ -81,12 +82,13 @@ public final class LateEs6ToEs3ConverterTest extends CompilerTestCase {
   @Test
   public void testInitSymbolIterator() {
     test(
-        externs("/** @type {symbol} */ Symbol.iterator;"),
+        externs(RUNTIME_STUBS + "/** @type {symbol} */ Symbol.iterator;"),
         srcs("var x = {[Symbol.iterator]: function() { return this; }};"),
         expected(
             """
             var COMP_PROP_VAR$0 = {};
-            var x = (COMP_PROP_VAR$0[Symbol.iterator] = function() {return this;},
+            var x = ((0, $jscomp.createDataProperty)(
+                COMP_PROP_VAR$0, Symbol.iterator, function() {return this;}),
                      COMP_PROP_VAR$0)
             """));
   }
@@ -104,9 +106,9 @@ public final class LateEs6ToEs3ConverterTest extends CompilerTestCase {
         "var obj = { ['f' + 1]: 1, m() {}, ['g' + 1]: 1, };",
         """
         var COMP_PROP_VAR$0 = {};
-        var obj = (COMP_PROP_VAR$0['f' + 1] = 1,
+        var obj = ((0, $jscomp.createDataProperty)(COMP_PROP_VAR$0, 'f' + 1, 1),
           (COMP_PROP_VAR$0.m = function() {},
-             (COMP_PROP_VAR$0['g' + 1] = 1, COMP_PROP_VAR$0)));
+             ((0, $jscomp.createDataProperty)(COMP_PROP_VAR$0, 'g' + 1, 1), COMP_PROP_VAR$0)));
         """);
   }
 
@@ -116,15 +118,15 @@ public final class LateEs6ToEs3ConverterTest extends CompilerTestCase {
         "var obj = { ['f' + 1] : 1, ['g' + 1] : 1 };",
         """
         var COMP_PROP_VAR$0 = {};
-        var obj = (COMP_PROP_VAR$0['f' + 1] = 1,
-          (COMP_PROP_VAR$0['g' + 1] = 1, COMP_PROP_VAR$0));
+        var obj = ((0, $jscomp.createDataProperty)(COMP_PROP_VAR$0, 'f' + 1, 1),
+          ((0, $jscomp.createDataProperty)(COMP_PROP_VAR$0, 'g' + 1, 1), COMP_PROP_VAR$0));
         """);
 
     test(
         "var obj = { ['f'] : 1};",
         """
         var COMP_PROP_VAR$0 = {};
-        var obj = (COMP_PROP_VAR$0['f'] = 1,
+        var obj = ((0, $jscomp.createDataProperty)(COMP_PROP_VAR$0, 'f', 1),
           COMP_PROP_VAR$0);
         """);
 
@@ -132,10 +134,10 @@ public final class LateEs6ToEs3ConverterTest extends CompilerTestCase {
         "var o = { ['f'] : 1}; var p = { ['g'] : 1};",
         """
         var COMP_PROP_VAR$0 = {};
-        var o = (COMP_PROP_VAR$0['f'] = 1,
+        var o = ((0, $jscomp.createDataProperty)(COMP_PROP_VAR$0, 'f', 1),
           COMP_PROP_VAR$0);
         var COMP_PROP_VAR$1 = {};
-        var p = (COMP_PROP_VAR$1['g'] = 1,
+        var p = ((0, $jscomp.createDataProperty)(COMP_PROP_VAR$1, 'g', 1),
           COMP_PROP_VAR$1);
         """);
 
@@ -143,7 +145,7 @@ public final class LateEs6ToEs3ConverterTest extends CompilerTestCase {
         "({['f' + 1] : 1})",
         """
         var COMP_PROP_VAR$0 = {};
-        (COMP_PROP_VAR$0['f' + 1] = 1,
+        ((0, $jscomp.createDataProperty)(COMP_PROP_VAR$0, 'f' + 1, 1),
           COMP_PROP_VAR$0)
         """);
 
@@ -152,14 +154,14 @@ public final class LateEs6ToEs3ConverterTest extends CompilerTestCase {
         """
         var COMP_PROP_VAR$0 = {};
         (COMP_PROP_VAR$0['a'] = 2,
-          (COMP_PROP_VAR$0['f' + 1] = 1, COMP_PROP_VAR$0));
+          ((0, $jscomp.createDataProperty)(COMP_PROP_VAR$0, 'f' + 1, 1), COMP_PROP_VAR$0));
         """);
 
     test(
         "({['f' + 1] : 1, 'a' : 2})",
         """
         var COMP_PROP_VAR$0 = {};
-        (COMP_PROP_VAR$0['f' + 1] = 1,
+        ((0, $jscomp.createDataProperty)(COMP_PROP_VAR$0, 'f' + 1, 1),
           (COMP_PROP_VAR$0['a'] = 2, COMP_PROP_VAR$0));
         """);
 
@@ -168,14 +170,16 @@ public final class LateEs6ToEs3ConverterTest extends CompilerTestCase {
         """
         var COMP_PROP_VAR$0 = {};
         (COMP_PROP_VAR$0['a'] = 1,
-          (COMP_PROP_VAR$0['f' + 1] = 1, (COMP_PROP_VAR$0['b'] = 1, COMP_PROP_VAR$0)));
+          ((0, $jscomp.createDataProperty)(
+              COMP_PROP_VAR$0, 'f' + 1, 1), (COMP_PROP_VAR$0['b'] = 1, COMP_PROP_VAR$0)));
         """);
 
     test(
         "({'a' : x++, ['f' + x++] : 1, 'b' : x++})",
         """
         var COMP_PROP_VAR$0 = {};
-        (COMP_PROP_VAR$0['a'] = x++, (COMP_PROP_VAR$0['f' + x++] = 1,
+        (COMP_PROP_VAR$0['a'] = x++, ((0, $jscomp.createDataProperty)(
+            COMP_PROP_VAR$0, 'f' + x++, 1),
           (COMP_PROP_VAR$0['b'] = x++, COMP_PROP_VAR$0)))
         """);
 
@@ -183,7 +187,7 @@ public final class LateEs6ToEs3ConverterTest extends CompilerTestCase {
         "({a : x++, ['f' + x++] : 1, b : x++})",
         """
         var COMP_PROP_VAR$0 = {};
-        (COMP_PROP_VAR$0.a = x++, (COMP_PROP_VAR$0['f' + x++] = 1,
+        (COMP_PROP_VAR$0.a = x++, ((0, $jscomp.createDataProperty)(COMP_PROP_VAR$0, 'f' + x++, 1),
           (COMP_PROP_VAR$0.b = x++, COMP_PROP_VAR$0)))
         """);
 
@@ -191,21 +195,46 @@ public final class LateEs6ToEs3ConverterTest extends CompilerTestCase {
         "({a, ['f' + 1] : 1})",
         """
         var COMP_PROP_VAR$0 = {};
-          (COMP_PROP_VAR$0.a = a, (COMP_PROP_VAR$0['f' + 1] = 1, COMP_PROP_VAR$0))
+          (COMP_PROP_VAR$0.a = a, ((0, $jscomp.createDataProperty)(
+              COMP_PROP_VAR$0, 'f' + 1, 1), COMP_PROP_VAR$0))
         """);
 
     test(
         "({['f' + 1] : 1, a})",
         """
         var COMP_PROP_VAR$0 = {};
-          (COMP_PROP_VAR$0['f' + 1] = 1, (COMP_PROP_VAR$0.a = a, COMP_PROP_VAR$0))
+          ((0, $jscomp.createDataProperty)(
+              COMP_PROP_VAR$0, 'f' + 1, 1), (COMP_PROP_VAR$0.a = a, COMP_PROP_VAR$0))
         """);
 
     test(
         "var obj = { [foo]() {}}",
         """
         var COMP_PROP_VAR$0 = {};
-        var obj = (COMP_PROP_VAR$0[foo] = function(){}, COMP_PROP_VAR$0)
+        var obj = ((0, $jscomp.createDataProperty)(
+            COMP_PROP_VAR$0, foo, function(){}), COMP_PROP_VAR$0)
+        """);
+  }
+
+  @Test
+  public void testComputedPropertyProtoKey() {
+    // A computed key is an own data property even when it is `__proto__`, so it must not be lowered
+    // to `obj['__proto__'] = proto`, which would invoke the Object.prototype.__proto__ setter.
+    test(
+        "var obj = {['__proto__']: proto};",
+        """
+        var COMP_PROP_VAR$0 = {};
+        var obj = ((0, $jscomp.createDataProperty)(COMP_PROP_VAR$0, '__proto__', proto),
+          COMP_PROP_VAR$0);
+        """);
+
+    // A plain `__proto__:` key does set the prototype, so it keeps the direct assignment.
+    test(
+        "var obj = {__proto__: proto, [key]: value};",
+        """
+        var COMP_PROP_VAR$0 = {};
+        var obj = (COMP_PROP_VAR$0.__proto__ = proto,
+          ((0, $jscomp.createDataProperty)(COMP_PROP_VAR$0, key, value), COMP_PROP_VAR$0));
         """);
   }
 
@@ -219,13 +248,14 @@ public final class LateEs6ToEs3ConverterTest extends CompilerTestCase {
         "var obj = {'a' : 2, get l () {return null;}, ['f' + 1] : 1}",
         """
         var COMP_PROP_VAR$0 = {get l () {return null;}};
-        var obj = (COMP_PROP_VAR$0['a'] = 2, (COMP_PROP_VAR$0['f' + 1] = 1, COMP_PROP_VAR$0));
+        var obj = (COMP_PROP_VAR$0['a'] = 2, ((0, $jscomp.createDataProperty)(
+            COMP_PROP_VAR$0, 'f' + 1, 1), COMP_PROP_VAR$0));
         """);
     test(
         "var obj = {['a' + 'b'] : 2, set l (strParam) {}}",
         """
         var COMP_PROP_VAR$0 = {set l (strParam) {}};
-        var obj = (COMP_PROP_VAR$0['a' + 'b'] = 2, COMP_PROP_VAR$0);
+        var obj = ((0, $jscomp.createDataProperty)(COMP_PROP_VAR$0, 'a' + 'b', 2), COMP_PROP_VAR$0);
         """);
   }
 
@@ -512,21 +542,24 @@ public final class LateEs6ToEs3ConverterTest extends CompilerTestCase {
         "for (; {[foo]: bar}; ) {}",
         """
         var COMP_PROP_VAR$0;
-        for (; (COMP_PROP_VAR$0 = {}, (COMP_PROP_VAR$0[foo] = bar, COMP_PROP_VAR$0)); ) {}
+        for (; (COMP_PROP_VAR$0 = {}, ((0, $jscomp.createDataProperty)(
+            COMP_PROP_VAR$0, foo, bar), COMP_PROP_VAR$0)); ) {}
         """);
 
     test(
         "while ({[foo]: bar}) {}",
         """
         var COMP_PROP_VAR$0;
-        for (; (COMP_PROP_VAR$0 = {}, (COMP_PROP_VAR$0[foo] = bar, COMP_PROP_VAR$0)); ) {}
+        for (; (COMP_PROP_VAR$0 = {}, ((0, $jscomp.createDataProperty)(
+            COMP_PROP_VAR$0, foo, bar), COMP_PROP_VAR$0)); ) {}
         """);
 
     test(
         "do {} while ({[foo]: bar});",
         """
         var COMP_PROP_VAR$0;
-        do {} while ((COMP_PROP_VAR$0 = {}, (COMP_PROP_VAR$0[foo] = bar, COMP_PROP_VAR$0)));
+        do {} while ((COMP_PROP_VAR$0 = {}, ((0, $jscomp.createDataProperty)(
+            COMP_PROP_VAR$0, foo, bar), COMP_PROP_VAR$0)));
         """);
   }
 
@@ -537,7 +570,7 @@ public final class LateEs6ToEs3ConverterTest extends CompilerTestCase {
         """
         for (; true;) {
           var COMP_PROP_VAR$0 = {};
-          var x = (COMP_PROP_VAR$0[foo] = bar, COMP_PROP_VAR$0);
+          var x = ((0, $jscomp.createDataProperty)(COMP_PROP_VAR$0, foo, bar), COMP_PROP_VAR$0);
         }
         """);
   }

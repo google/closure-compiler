@@ -27,6 +27,7 @@ import com.google.javascript.jscomp.parsing.parser.FeatureSet.Feature;
 import com.google.javascript.rhino.IR;
 import com.google.javascript.rhino.Node;
 import com.google.javascript.rhino.QualifiedName;
+import com.google.javascript.rhino.StaticScope;
 import com.google.javascript.rhino.Token;
 import java.util.ArrayList;
 import java.util.List;
@@ -45,6 +46,7 @@ import org.jspecify.annotations.Nullable;
 public final class LateEs6ToEs3Converter implements NodeTraversal.Callback, CompilerPass {
   private final AbstractCompiler compiler;
   private final AstFactory astFactory;
+  private final StaticScope namespace;
   private final Es6TemplateLiterals templateLiteralConverter;
   private static final FeatureSet transpiledFeatures =
       FeatureSet.BARE_MINIMUM.with(
@@ -62,6 +64,7 @@ public final class LateEs6ToEs3Converter implements NodeTraversal.Callback, Comp
   public LateEs6ToEs3Converter(AbstractCompiler compiler) {
     this.compiler = compiler;
     this.astFactory = compiler.createAstFactory();
+    this.namespace = compiler.getTranspilationNamespace();
     this.templateLiteralConverter = new Es6TemplateLiterals(compiler);
   }
 
@@ -201,11 +204,17 @@ public final class LateEs6ToEs3Converter implements NodeTraversal.Callback, Comp
       if (propdef.isComputedProp()) {
         Node propertyExpression = propdef.removeFirstChild();
         Node value = propdef.removeFirstChild();
+        // A computed property is an own data property even when the key is `__proto__` or names
+        // an accessor, so it cannot be lowered to `obj[key] = value`: that assignment would invoke
+        // the inherited `__proto__` setter and replace the prototype of the new object. The
+        // runtime helper performs the assignment unless the key is already visible on the object.
         result =
             astFactory.createComma(
-                astFactory.createAssign(
-                    astFactory.createGetElem(
-                        astFactory.createName(objName, objectType), propertyExpression),
+                astFactory.createJscompCreateDataPropertyCall(
+                    namespace,
+                    objectType,
+                    astFactory.createName(objName, objectType),
+                    propertyExpression,
                     value),
                 result);
       } else {

@@ -131,6 +131,13 @@ public class TestExternsBuilder {
        */
       $jscomp.assign = function(target, var_args) {};
       /**
+       * @param {!Object} target
+       * @param {?} propertyKey
+       * @param {?} propertyValue
+       * @return {!Object}
+       */
+      $jscomp.createDataProperty = function(target, propertyKey, propertyValue) {};
+      /**
       * @type {!Global}
       */
       var globalThis;
