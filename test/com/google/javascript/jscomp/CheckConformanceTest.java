@@ -737,6 +737,146 @@ public final class CheckConformanceTest extends CompilerTestCase {
   }
 
   @Test
+  public void testFileOnOnlyApplyToIgnoresRegex() {
+    configuration =
+        """
+        requirement: {
+          type: BANNED_NAME
+          value: 'eval'
+          error_message: 'eval is not allowed'
+          only_apply_to: 'foo/'
+        }
+        """;
+
+    // TODO(b/585991853): Should warn once only_apply_to strips generated path prefixes.
+    testNoWarning(srcs(SourceFile.fromCode("blaze-out/k8-opt/bin/foo/file.js", "eval()")));
+    testNoWarning(srcs(SourceFile.fromCode("blaze-out/k8-opt/genfiles/foo/file.js", "eval()")));
+    testNoWarning(srcs(SourceFile.fromCode("google3/blaze-out/k8-opt/bin/foo/file.js", "eval()")));
+    testNoWarning(srcs(SourceFile.fromCode("bazel-out/k8-opt/bin/foo/file.js", "eval()")));
+    testNoWarning(srcs(SourceFile.fromCode("blaze-out/k8-opt/bin/bar/file.js", "eval()")));
+  }
+
+  @Test
+  public void testFileOnOnlyApplyToIgnoresRegexTs() {
+    configuration =
+        """
+        requirement: {
+          type: BANNED_NAME
+          value: 'eval'
+          error_message: 'eval is not allowed'
+          only_apply_to: 'foo/file.ts'
+        }
+        """;
+
+    // TODO(b/585991853): Should warn once only_apply_to strips generated path prefixes.
+    testNoWarning(srcs(SourceFile.fromCode("blaze-out/k8-opt/bin/foo/file.closure.js", "eval()")));
+    testNoWarning(
+        srcs(SourceFile.fromCode("google3/blaze-out/k8-opt/bin/foo/file.closure.js", "eval()")));
+  }
+
+  @Test
+  public void testFileOnOnlyApplyToRegexpIgnoresRegex() {
+    configuration =
+        """
+        requirement: {
+          type: BANNED_NAME
+          value: 'eval'
+          error_message: 'eval is not allowed'
+          only_apply_to_regexp: '^foo/'
+        }
+        """;
+
+    // TODO(b/585991853): Should warn once only_apply_to_regexp strips generated path prefixes.
+    testNoWarning(srcs(SourceFile.fromCode("blaze-out/k8-opt/bin/foo/file.js", "eval()")));
+    testNoWarning(srcs(SourceFile.fromCode("blaze-out/k8-opt/genfiles/foo/file.js", "eval()")));
+    testNoWarning(srcs(SourceFile.fromCode("blaze-out/k8-opt/bin/foo/file.closure.js", "eval()")));
+    testNoWarning(srcs(SourceFile.fromCode("bazel-out/k8-opt/bin/foo/file.js", "eval()")));
+    testNoWarning(srcs(SourceFile.fromCode("blaze-out/k8-opt/bin/bar/foo/file.js", "eval()")));
+  }
+
+  @Test
+  public void testOnlyApplyToMatchesRawPathFallback() {
+    configuration =
+        """
+        requirement: {
+          type: BANNED_NAME
+          value: 'eval'
+          error_message: 'eval is not allowed'
+          only_apply_to: 'google3/foo/'
+        }
+        """;
+    testWarning(
+        srcs(SourceFile.fromCode("google3/foo/file.js", "eval()")),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage("Violation: eval is not allowed"));
+
+    configuration =
+        """
+        requirement: {
+          type: BANNED_NAME
+          value: 'eval'
+          error_message: 'eval is not allowed'
+          only_apply_to_regexp: '/apps/foo'
+        }
+        """;
+    testWarning(
+        srcs(SourceFile.fromCode("blaze-out/k8-opt/bin/apps/foo/file.js", "eval()")),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage("Violation: eval is not allowed"));
+
+    configuration =
+        """
+        requirement: {
+          type: BANNED_NAME
+          value: 'eval'
+          error_message: 'eval is not allowed'
+          only_apply_to_regexp: '^blaze-out/.*/foo/'
+        }
+        """;
+    testWarning(
+        srcs(SourceFile.fromCode("blaze-out/k8-opt/bin/foo/file.js", "eval()")),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage("Violation: eval is not allowed"));
+  }
+
+  @Test
+  public void testOnlyApplyToWithAllowlistForGeneratedPath() {
+    configuration =
+        """
+        requirement: {
+          type: BANNED_NAME
+          value: 'eval'
+          error_message: 'eval is not allowed'
+          only_apply_to: 'foo/'
+          allowlist: 'foo/allowed.ts'
+        }
+        """;
+
+    testNoWarning(
+        srcs(SourceFile.fromCode("blaze-out/k8-opt/bin/foo/allowed.closure.js", "eval()")));
+    // TODO(b/585991853): Should warn once only_apply_to strips generated path prefixes.
+    testNoWarning(
+        srcs(SourceFile.fromCode("blaze-out/k8-opt/bin/foo/disallowed.closure.js", "eval()")));
+  }
+
+  @Test
+  public void testOnlyApplyToCustomRemoveRegex() {
+    conformanceRemoveRegexFromPath = Optional.of(Pattern.compile("^custom-out/"));
+    configuration =
+        """
+        requirement: {
+          type: BANNED_NAME
+          value: 'eval'
+          error_message: 'eval is not allowed'
+          only_apply_to_regexp: '^foo/'
+        }
+        """;
+
+    // TODO(b/585991853): Should warn once only_apply_to_regexp uses conformanceRemoveRegexFromPath.
+    testNoWarning(srcs(SourceFile.fromCode("custom-out/foo/file.js", "eval()")));
+  }
+
+  @Test
   public void testNoOp() {
     configuration =
         """
