@@ -17,6 +17,7 @@
 package com.google.javascript.jscomp;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.base.Preconditions.checkNotNull;
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
@@ -301,21 +302,6 @@ public final class ConformanceRules {
      */
     protected abstract ConformanceResult checkConformance(NodeTraversal t, Node n);
 
-    /** Returns the first AllowList entry that matches the given path, and null otherwise. */
-    private @Nullable AllowList findAllowListForPath(String path) {
-      Optional<Pattern> pathRegex = compiler.getOptions().getConformanceRemoveRegexFromPath();
-      if (pathRegex.isPresent()) {
-        path = pathRegex.get().matcher(path).replaceFirst("");
-      }
-
-      for (AllowList allowlist : allowlists) {
-        if (allowlist.matches(path)) {
-          return allowlist;
-        }
-      }
-      return null;
-    }
-
     @Override
     public final void check(
         NodeTraversal t, Node n, LibraryLevelNonAllowlistedConformanceViolationsBehavior behavior) {
@@ -352,9 +338,12 @@ public final class ConformanceRules {
       JSError err = JSError.make(requirement, n, msg, message, separator, result.note);
 
       String path = NodeUtil.getSourceName(n);
-      AllowList allowlist = path != null ? findAllowListForPath(path) : null;
+      String normalizedPath = path != null ? normalizePath(path) : null;
+      AllowList allowlist = normalizedPath != null ? findAllowListForPath(normalizedPath) : null;
       boolean isAllowlisted =
-          !(allowlist == null && (onlyApplyTo == null || onlyApplyTo.matches(path)));
+          !(allowlist == null
+              && (onlyApplyTo == null
+                  || appliesToPath(checkNotNull(path, n), checkNotNull(normalizedPath, n))));
       boolean shouldReport =
           compiler
               .getErrorManager()
@@ -375,6 +364,44 @@ public final class ConformanceRules {
         compiler.report(err);
       }
     }
+
+    /**
+     * Returns {@code path} with the configured conformance path prefix (from {@link
+     * CompilerOptions#getConformanceRemoveRegexFromPath()}) removed.
+     */
+    private String normalizePath(String path) {
+      Optional<Pattern> pathRegex = compiler.getOptions().getConformanceRemoveRegexFromPath();
+      if (pathRegex.isPresent()) {
+        return pathRegex.get().matcher(path).replaceFirst("");
+      }
+      return path;
+    }
+
+    /**
+     * Returns the first AllowList entry that matches the given normalized path, and null otherwise.
+     */
+    private @Nullable AllowList findAllowListForPath(String normalizedPath) {
+      for (AllowList allowlist : allowlists) {
+        if (allowlist.matches(normalizedPath)) {
+          return allowlist;
+        }
+      }
+      return null;
+    }
+
+    /**
+     * Returns whether this rule applies to the given path according to {@code only_apply_to} and
+     * {@code only_apply_to_regexp}.
+     *
+     * <p>Matches both the normalized path and the raw path so repository-relative scopes apply to
+     * generated files while scopes expecting raw path prefixes keep working.
+     */
+    // LINT.IfChange
+    private boolean appliesToPath(String path, String normalizedPath) {
+      return checkNotNull(onlyApplyTo).matches(normalizedPath)
+          || (!normalizedPath.equals(path) && onlyApplyTo.matches(path));
+    }
+    // LINT.ThenChange(//depot/google3/java/com/google/javascript/modules/librarydepsconformancechecker/conformance_checker.go)
   }
 
   /**

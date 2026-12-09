@@ -1332,7 +1332,8 @@ public class CompilerOptions {
   }
 
   /**
-   * Remove the first match of this regex from any paths when checking conformance allowlists.
+   * Remove the first match of this regex from any paths when checking conformance allowlists,
+   * {@code only_apply_to}, and {@code only_apply_to_regexp}.
    *
    * <p>You can use this to make absolute paths relative to the root of your source tree. This is
    * useful to work around CI and build systems that use absolute paths.

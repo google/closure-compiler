@@ -93,12 +93,19 @@ message Requirement {
 
   repeated RequirementScopeEntry allowlist_entry = 19;
 
-  // Optional: A list of source paths that will be checked for the requirement
-  // (the opposite of allowlist/whitelist).
+  // Optional: A list of google3-relative path prefixes that will be checked for
+  // the requirement (the opposite of allowlist). Like allowlist, the
+  // `blaze-out/cfg/(bin|genfiles)` prefix of generated files is removed before
+  // matching, so do not include it. The raw path is also matched as a fallback
+  // so existing prefixes written against raw paths keep working.
   repeated string only_apply_to = 4;
 
-  // Optional: A list of source path regexps that will be checked for
-  // the requirement (the opposite of allowlist_regexp/whitelist_regexp).
+  // Optional: A list of google3-relative path regexps that will be checked for
+  // the requirement (the opposite of allowlist_regexp). Like allowlist_regexp,
+  // the `blaze-out/cfg/(bin|genfiles)` prefix of generated files is removed
+  // before matching, so `^`-anchored regexps also apply to generated files. The
+  // raw path is also matched as a fallback so existing regexps written against
+  // raw paths keep working.
   repeated string only_apply_to_regexp = 5;
 
   // A classification of the requirement and how it is enforced.

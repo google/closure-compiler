@@ -748,11 +748,22 @@ public final class CheckConformanceTest extends CompilerTestCase {
         }
         """;
 
-    // TODO(b/585991853): Should warn once only_apply_to strips generated path prefixes.
-    testNoWarning(srcs(SourceFile.fromCode("blaze-out/k8-opt/bin/foo/file.js", "eval()")));
-    testNoWarning(srcs(SourceFile.fromCode("blaze-out/k8-opt/genfiles/foo/file.js", "eval()")));
-    testNoWarning(srcs(SourceFile.fromCode("google3/blaze-out/k8-opt/bin/foo/file.js", "eval()")));
-    testNoWarning(srcs(SourceFile.fromCode("bazel-out/k8-opt/bin/foo/file.js", "eval()")));
+    testWarning(
+        srcs(SourceFile.fromCode("blaze-out/k8-opt/bin/foo/file.js", "eval()")),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage("Violation: eval is not allowed"));
+    testWarning(
+        srcs(SourceFile.fromCode("blaze-out/k8-opt/genfiles/foo/file.js", "eval()")),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage("Violation: eval is not allowed"));
+    testWarning(
+        srcs(SourceFile.fromCode("google3/blaze-out/k8-opt/bin/foo/file.js", "eval()")),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage("Violation: eval is not allowed"));
+    testWarning(
+        srcs(SourceFile.fromCode("bazel-out/k8-opt/bin/foo/file.js", "eval()")),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage("Violation: eval is not allowed"));
     testNoWarning(srcs(SourceFile.fromCode("blaze-out/k8-opt/bin/bar/file.js", "eval()")));
   }
 
@@ -768,10 +779,14 @@ public final class CheckConformanceTest extends CompilerTestCase {
         }
         """;
 
-    // TODO(b/585991853): Should warn once only_apply_to strips generated path prefixes.
-    testNoWarning(srcs(SourceFile.fromCode("blaze-out/k8-opt/bin/foo/file.closure.js", "eval()")));
-    testNoWarning(
-        srcs(SourceFile.fromCode("google3/blaze-out/k8-opt/bin/foo/file.closure.js", "eval()")));
+    testWarning(
+        srcs(SourceFile.fromCode("blaze-out/k8-opt/bin/foo/file.closure.js", "eval()")),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage("Violation: eval is not allowed"));
+    testWarning(
+        srcs(SourceFile.fromCode("google3/blaze-out/k8-opt/bin/foo/file.closure.js", "eval()")),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage("Violation: eval is not allowed"));
   }
 
   @Test
@@ -786,11 +801,22 @@ public final class CheckConformanceTest extends CompilerTestCase {
         }
         """;
 
-    // TODO(b/585991853): Should warn once only_apply_to_regexp strips generated path prefixes.
-    testNoWarning(srcs(SourceFile.fromCode("blaze-out/k8-opt/bin/foo/file.js", "eval()")));
-    testNoWarning(srcs(SourceFile.fromCode("blaze-out/k8-opt/genfiles/foo/file.js", "eval()")));
-    testNoWarning(srcs(SourceFile.fromCode("blaze-out/k8-opt/bin/foo/file.closure.js", "eval()")));
-    testNoWarning(srcs(SourceFile.fromCode("bazel-out/k8-opt/bin/foo/file.js", "eval()")));
+    testWarning(
+        srcs(SourceFile.fromCode("blaze-out/k8-opt/bin/foo/file.js", "eval()")),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage("Violation: eval is not allowed"));
+    testWarning(
+        srcs(SourceFile.fromCode("blaze-out/k8-opt/genfiles/foo/file.js", "eval()")),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage("Violation: eval is not allowed"));
+    testWarning(
+        srcs(SourceFile.fromCode("blaze-out/k8-opt/bin/foo/file.closure.js", "eval()")),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage("Violation: eval is not allowed"));
+    testWarning(
+        srcs(SourceFile.fromCode("bazel-out/k8-opt/bin/foo/file.js", "eval()")),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage("Violation: eval is not allowed"));
     testNoWarning(srcs(SourceFile.fromCode("blaze-out/k8-opt/bin/bar/foo/file.js", "eval()")));
   }
 
@@ -854,9 +880,10 @@ public final class CheckConformanceTest extends CompilerTestCase {
 
     testNoWarning(
         srcs(SourceFile.fromCode("blaze-out/k8-opt/bin/foo/allowed.closure.js", "eval()")));
-    // TODO(b/585991853): Should warn once only_apply_to strips generated path prefixes.
-    testNoWarning(
-        srcs(SourceFile.fromCode("blaze-out/k8-opt/bin/foo/disallowed.closure.js", "eval()")));
+    testWarning(
+        srcs(SourceFile.fromCode("blaze-out/k8-opt/bin/foo/disallowed.closure.js", "eval()")),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage("Violation: eval is not allowed"));
   }
 
   @Test
@@ -872,8 +899,10 @@ public final class CheckConformanceTest extends CompilerTestCase {
         }
         """;
 
-    // TODO(b/585991853): Should warn once only_apply_to_regexp uses conformanceRemoveRegexFromPath.
-    testNoWarning(srcs(SourceFile.fromCode("custom-out/foo/file.js", "eval()")));
+    testWarning(
+        srcs(SourceFile.fromCode("custom-out/foo/file.js", "eval()")),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage("Violation: eval is not allowed"));
   }
 
   @Test
