@@ -3736,6 +3736,32 @@ public class AggressiveInlineAliasesTest extends CompilerTestCase {
         """);
   }
 
+  @Test
+  public void testRewriteSimpleDestructuringAliasesUpdatesCompilerUniqueIdSupplier() {
+    test(
+        """
+        const ns = {obj: {b: {c: 1, d: 2}, e: 3}};
+        const {b: {c, d}, e} = ns.obj;
+        use(c, d, e);
+        """,
+        """
+        const ns = {obj: {b: {c: 1, d: 2}, e: 3}};
+        const destructuring$m1146332801$0 = null;
+        const destructuring$m1146332801$1 = null;
+        const c = null;
+        const d = null;
+        const e = null;
+        use(ns.obj.b.c, ns.obj.b.d, ns.obj.e);
+        """);
+    Compiler compiler = getLastCompiler();
+    CompilerInput input = compiler.getInputsForTesting().get(0);
+    String nextId = compiler.getUniqueIdSupplier().getUniqueId(input);
+    assertWithMessage(
+            "compiler UniqueIdSupplier must advance by 2 after RewriteSimpleDestructuringAliases")
+        .that(nextId)
+        .isEqualTo("m1146332801$2");
+  }
+
   /**
    * To ensure that as we modify the AST, the GlobalNamespace stays up-to-date, we do a consistency
    * check after every unit test.

@@ -3166,4 +3166,26 @@ public final class PeepholeFoldConstantsTest extends CompilerTestCase {
     test("x = [a?.b]?.[0].c", "x = (a?.b).c");
     test("x = [1, 2, 3]?.length.a?.b", "x = (3).a?.b");
   }
+
+  @Test
+  public void testFoldStrictEqualityWithNumberNaN() {
+    test("x = Number.NaN === Number.NaN", "x = false");
+    test("x = Number.NaN !== Number.NaN", "x = true");
+    test("x = a === Number.NaN", "x = false");
+    test("x = Number.NaN === a", "x = false");
+    test("x = a !== Number.NaN", "x = true");
+    test("x = 1 === Number.NaN", "x = false");
+    testSame("x = Number.NaN == Number.NaN");
+    testSame("x = foo.NaN === foo.NaN");
+    testSame("x = a.Number.NaN === a.Number.NaN");
+    testSame("x = Number?.NaN === Number?.NaN");
+    testSame("x = f() === Number.NaN");
+    test("x = 0/0 === x", "x = false");
+    test("x = x !== 0/0", "x = true");
+    test("x = 0/0 === 0/0", "x = false");
+    test("x = a.b === 0/0", "x = false");
+    test("x = 0/0 == 0/0", "x = false");
+    testSame("x = foo() === 0/0");
+    testSame("x = 0/0 == x");
+  }
 }

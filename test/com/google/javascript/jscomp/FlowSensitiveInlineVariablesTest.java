@@ -1440,6 +1440,23 @@ public final class FlowSensitiveInlineVariablesTest extends CompilerTestCase {
         """);
   }
 
+  @Test
+  public void testCyclicStateMachineConvergesAndInlines() {
+    StringBuilder body = new StringBuilder("var s = 0; var out = 0; while (s < 30) { switch (s) {");
+    StringBuilder expectedBody =
+        new StringBuilder("var s = 0; var out = 0; while (s < 30) { switch (s) {");
+    for (int i = 0; i < 25; i++) {
+      String arm =
+          String.format(
+              " case %1$d: { var t%1$d = %1$d; out = out + t%1$d; s = s + 1; break; }", i);
+      body.append(arm);
+      expectedBody.append(arm);
+    }
+    body.append(" default: s = 30; } } var res = out; print(res);");
+    expectedBody.append(" default: s = 30; } } var res; print(out);");
+    inline(body.toString(), expectedBody.toString());
+  }
+
   private void noInline(String input) {
     inline(input, input);
   }

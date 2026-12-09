@@ -30,6 +30,7 @@ import com.google.javascript.rhino.Node;
 import com.google.javascript.rhino.Token;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -2074,6 +2075,42 @@ public final class ControlFlowAnalysisTest {
       assertThat(ControlFlowGraph.isEnteringNewCfgNode(item)).isFalse();
       assertThat(ControlFlowGraph.isEnteringNewCfgNode(collection)).isTrue();
       assertThat(ControlFlowGraph.isEnteringNewCfgNode(body)).isTrue();
+    }
+  }
+
+  @Test
+  public void testCfgPreservesForwardAndBackwardPriorityComparators() {
+    Compiler compiler = new Compiler();
+    Node root =
+        compiler.parseSyntheticCode(
+            "cfgtest",
+            "function f(x) { var a = 1; while (x) { a = a + 1; if (a > 2) break; } return a; }");
+    Node fnNode = root.getFirstChild();
+    ControlFlowGraph<Node> cfg =
+        ControlFlowAnalysis.builder().setCompiler(compiler).setCfgRoot(fnNode).computeCfg();
+
+    Comparator<DiGraphNode<Node, Branch>> fwd = cfg.getOptionalNodeComparator(true);
+    Comparator<DiGraphNode<Node, Branch>> bwd = cfg.getOptionalNodeComparator(false);
+    assertThat(fwd).isNotNull();
+    assertThat(bwd).isNotNull();
+
+    List<DiGraphNode<Node, Branch>> nodes = new ArrayList<>(cfg.getNodes());
+    assertThat(nodes.size()).isAtLeast(4);
+
+    List<DiGraphNode<Node, Branch>> fwdSorted = new ArrayList<>(nodes);
+    fwdSorted.sort(fwd);
+    for (int i = 0; i < fwdSorted.size() - 1; i++) {
+      assertWithMessage("forward comparator must order by ascending priority")
+          .that(fwdSorted.get(i).getPriority())
+          .isLessThan(fwdSorted.get(i + 1).getPriority());
+    }
+
+    List<DiGraphNode<Node, Branch>> bwdSorted = new ArrayList<>(nodes);
+    bwdSorted.sort(bwd);
+    for (int i = 0; i < bwdSorted.size() - 1; i++) {
+      assertWithMessage("backward comparator must order by descending priority")
+          .that(bwdSorted.get(i).getPriority())
+          .isGreaterThan(bwdSorted.get(i + 1).getPriority());
     }
   }
 }

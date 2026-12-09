@@ -1193,6 +1193,37 @@ public final class RenameVarsTest extends CompilerTestCase {
     assertThat(renameVars.getVariableMap().lookupNewName("L 0")).isEqualTo("b");
   }
 
+  @Test
+  public void testRootWrappedMultiScriptExternsProtected() {
+    test(
+        externs(
+            """
+            var a;
+            function extFn(b) {}
+            """,
+            """
+            const {c, key: extDestruct} = extSource;
+            class ExtClass { method(d) {} }
+            """),
+        srcs(
+            """
+            var user1 = 1, user2 = 2;
+            extFn(user1, user2, extDestruct);
+            new ExtClass();
+            """),
+        expected(
+            """
+            var b = 1, d = 2;
+            extFn(b, d, extDestruct);
+            new ExtClass();
+            """));
+
+    Node root = getLastCompiler().getRoot();
+    Node externsRoot = root.getFirstChild();
+    assertThat(externsRoot.isRoot()).isTrue();
+    assertThat(externsRoot.getChildCount()).isAtLeast(2);
+  }
+
   private static String createManyVarFunction(int numVars) {
     List<String> locals = new ArrayList<>();
     for (int i = 0; i < numVars; i++) {

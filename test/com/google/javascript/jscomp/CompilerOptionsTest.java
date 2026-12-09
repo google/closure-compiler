@@ -388,4 +388,62 @@ public final class CompilerOptionsTest {
             + " warningsGuard=, wrapGoogModulesForWhitespaceOnly=true}";
     assertThat(s1).isEqualTo(expected);
   }
+
+  @Test
+  public void testPropertyReservedNamingCharsDefault() {
+    CompilerOptions options = new CompilerOptions();
+    assertThat(options.getPropertyReservedNamingFirstChars()).isEmpty();
+    assertThat(options.getPropertyReservedNamingNonFirstChars()).isEmpty();
+  }
+
+  @Test
+  public void testPropertyReservedNamingCharsWithAngularPass() {
+    CompilerOptions options = new CompilerOptions();
+    options.setAngularPass(true);
+    assertThat(options.getPropertyReservedNamingFirstChars()).containsExactly('$');
+    assertThat(options.getPropertyReservedNamingNonFirstChars()).isEmpty();
+  }
+
+  @Test
+  public void testPropertyReservedNamingCharsWithPolymerVersion2() {
+    CompilerOptions options = new CompilerOptions();
+    options.setPolymerVersion(2);
+    assertThat(options.getPropertyReservedNamingFirstChars())
+        .isEqualTo(CompilerOptions.getPolymerPropertyReservedFirstChars());
+    assertThat(options.getPropertyReservedNamingNonFirstChars()).containsExactly('_', '$');
+  }
+
+  @Test
+  public void testDefaultNameGeneratorWithPolymerReservedNamingChars() {
+    CompilerOptions options = new CompilerOptions();
+    options.setPolymerVersion(2);
+
+    // Polymer skips '_' between 'Z' and '0' in NONFIRST_CHAR so 'zZ' transitions directly to 'a0'
+    // (never 'a_').
+    DefaultNameGenerator nameGen = new DefaultNameGenerator();
+    nameGen.reset(
+        ImmutableSet.of(),
+        "",
+        options.getPropertyReservedNamingFirstChars(),
+        options.getPropertyReservedNamingNonFirstChars());
+    List<String> generated = new ArrayList<>(1700);
+    for (int i = 0; i < 1700; i++) {
+      generated.add(nameGen.generateNextName());
+    }
+    for (String name : generated) {
+      char firstChar = name.charAt(0);
+      assertWithMessage("unexpected first char in Polymer property name: %s", name)
+          .that(firstChar >= 'a' && firstChar <= 'z')
+          .isTrue();
+      assertWithMessage("Polymer reserved non-first char leaked into property name: %s", name)
+          .that(name)
+          .doesNotContain("_");
+      assertWithMessage("Polymer reserved non-first char leaked into property name: %s", name)
+          .that(name)
+          .doesNotContain("$");
+    }
+    int zzPos = generated.indexOf("zZ");
+    assertThat(zzPos).isAtLeast(0);
+    assertThat(generated.get(zzPos + 1)).isEqualTo("a0");
+  }
 }

@@ -17,14 +17,20 @@
 package com.google.javascript.jscomp;
 
 import static com.google.common.truth.Truth.assertThat;
+import static com.google.common.truth.Truth.assertWithMessage;
 import static org.junit.Assert.assertThrows;
 
 import com.google.common.base.Supplier;
 import com.google.common.base.Throwables;
 import com.google.javascript.jscomp.CompilerOptions.Reach;
 import com.google.javascript.jscomp.testing.JSChunkGraphBuilder;
+import com.google.javascript.rhino.Node;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.Before;
 import org.junit.Rule;
@@ -5915,6 +5921,124 @@ JSCompiler_temp_const$jscomp$v0.bug = JSCompiler_inline_result$jscomp$v1;
         }
         use(caller);
         """);
+  }
+
+  @Test
+  public void testDecomposedTernaryIifePreservesSourceInfo() {
+    test(
+        """
+        function test(cond) {
+          return cond ? 1 : (() => {
+            var x = chg();
+            var y = nochg();
+            return x + y;
+          })();
+        }
+        use(test);
+        """,
+        """
+        function test(cond) {
+          var JSCompiler_temp$jscomp$v0;
+          if (cond) {
+            JSCompiler_temp$jscomp$v0 = 1;
+          } else {
+            {
+              var x$jscomp$inline_0 = chg();
+              var y$jscomp$inline_1 = nochg();
+              JSCompiler_temp$jscomp$v0 = x$jscomp$inline_0 + y$jscomp$inline_1;
+            }
+          }
+          return JSCompiler_temp$jscomp$v0;
+        }
+        use(test);
+        """);
+    List<Integer> xLines = new ArrayList<>();
+    List<Integer> chgLines = new ArrayList<>();
+    List<Integer> yLines = new ArrayList<>();
+    List<Integer> nochgLines = new ArrayList<>();
+    Deque<Node> stack = new ArrayDeque<>();
+    stack.push(getLastCompiler().getJsRoot());
+    while (!stack.isEmpty()) {
+      Node n = stack.pop();
+      if (n.isName()) {
+        switch (n.getString()) {
+          case "x$jscomp$inline_0" -> xLines.add(n.getLineno());
+          case "chg" -> chgLines.add(n.getLineno());
+          case "y$jscomp$inline_1" -> yLines.add(n.getLineno());
+          case "nochg" -> nochgLines.add(n.getLineno());
+          default -> {}
+        }
+      }
+      for (Node c = n.getFirstChild(); c != null; c = c.getNext()) {
+        stack.push(c);
+      }
+    }
+    assertWithMessage("inlined ternary IIFE x must preserve lines [3, 5]")
+        .that(xLines)
+        .containsExactly(3, 5);
+    assertWithMessage("inlined ternary IIFE chg() must preserve line 3 instead of call-site line 2")
+        .that(chgLines)
+        .containsExactly(3);
+    assertWithMessage("inlined ternary IIFE y must preserve lines [4, 5]")
+        .that(yLines)
+        .containsExactly(4, 5);
+    assertWithMessage(
+            "inlined ternary IIFE nochg() must preserve line 4 instead of call-site line 2")
+        .that(nochgLines)
+        .containsExactly(4);
+  }
+
+  @Test
+  public void testDecomposedLogicalAndIifePreservesSourceInfo() {
+    test(
+        """
+        function test2(obj) {
+          return chg(obj) && (function(m1) {
+            var res = nochg(m1);
+            if (res) { chg(m1); }
+            return res;
+          })(obj);
+        }
+        use(test2);
+        """,
+        """
+        function test2(obj) {
+          var JSCompiler_temp$jscomp$v0;
+          if (JSCompiler_temp$jscomp$v0 = chg(obj)) {
+            {
+              var res$jscomp$inline_1 = nochg(obj);
+              if (res$jscomp$inline_1) { chg(obj); }
+              JSCompiler_temp$jscomp$v0 = res$jscomp$inline_1;
+            }
+          }
+          return JSCompiler_temp$jscomp$v0;
+        }
+        use(test2);
+        """);
+    List<Integer> resLines = new ArrayList<>();
+    List<Integer> nochgLines = new ArrayList<>();
+    Deque<Node> stack = new ArrayDeque<>();
+    stack.push(getLastCompiler().getJsRoot());
+    while (!stack.isEmpty()) {
+      Node n = stack.pop();
+      if (n.isName()) {
+        switch (n.getString()) {
+          case "res$jscomp$inline_1" -> resLines.add(n.getLineno());
+          case "nochg" -> nochgLines.add(n.getLineno());
+          default -> {}
+        }
+      }
+      for (Node c = n.getFirstChild(); c != null; c = c.getNext()) {
+        stack.push(c);
+      }
+    }
+    assertWithMessage("inlined &&-RHS IIFE res must preserve lines [3, 4, 5]")
+        .that(resLines)
+        .containsExactly(3, 4, 5);
+    assertWithMessage(
+            "inlined &&-RHS IIFE nochg() must preserve line 3 instead of call-site line 2")
+        .that(nochgLines)
+        .containsExactly(3);
   }
 }
 

@@ -2811,4 +2811,73 @@ var MSG_E = function(namem1146332801$0, devicem1146332801$0) {
         var MSG_B = goog.msgKind.MASCULINE ? 'B male {name}{NAME}' : 'B other {name}{NAME}';
         """);
   }
+
+  @Test
+  public void testGenderedMessageUpdatesCompilerUniqueIdSupplier() {
+    JsMessage.Builder builder = new JsMessage.Builder().setKey("MSG_A").setId("MSG_A");
+    builder.addGenderedMessageKey(JsMessage.GrammaticalGenderCase.MASCULINE);
+    builder.appendStringPart(JsMessage.GrammaticalGenderCase.MASCULINE, "Hi male ");
+    builder.appendJsPlaceholderReference(JsMessage.GrammaticalGenderCase.MASCULINE, "name");
+    builder.addGenderedMessageKey(JsMessage.GrammaticalGenderCase.OTHER);
+    builder.appendStringPart(JsMessage.GrammaticalGenderCase.OTHER, "Hi other ");
+    builder.appendJsPlaceholderReference(JsMessage.GrammaticalGenderCase.OTHER, "name");
+    registerMessage(builder.build());
+
+    testMode = TestMode.FULL_REPLACE;
+    test(
+        """
+        /** @desc d */
+        var MSG_A = goog.getMsg('Hi {$name}', {name: 'User'});
+        """,
+        """
+        /** @desc d */
+        var MSG_A = function(namem1146332801$0) {
+          return goog.msgKind.MASCULINE
+              ? 'Hi male ' + namem1146332801$0
+              : 'Hi other ' + namem1146332801$0;
+        }('User');
+        """);
+    Compiler compiler = getLastCompiler();
+    CompilerInput input = compiler.getInputsForTesting().get(0);
+    String nextId = compiler.getUniqueIdSupplier().getUniqueId(input);
+    assertThat(nextId).isEqualTo("m1146332801$1");
+  }
+
+  @Test
+  public void testReplaceProtectedGenderedFallbackAndNestedPlaceholder() {
+    for (String[] spec :
+        new String[][] {{"MSG_A", "Hi M ", "Hi O "}, {"MSG_B", "Bye M ", "Bye O "}}) {
+      JsMessage.Builder builder = new JsMessage.Builder().setKey(spec[0]).setId(spec[0]);
+      builder.addGenderedMessageKey(JsMessage.GrammaticalGenderCase.MASCULINE);
+      builder.appendStringPart(JsMessage.GrammaticalGenderCase.MASCULINE, spec[1]);
+      builder.appendJsPlaceholderReference(JsMessage.GrammaticalGenderCase.MASCULINE, "name");
+      builder.addGenderedMessageKey(JsMessage.GrammaticalGenderCase.OTHER);
+      builder.appendStringPart(JsMessage.GrammaticalGenderCase.OTHER, spec[2]);
+      builder.appendJsPlaceholderReference(JsMessage.GrammaticalGenderCase.OTHER, "name");
+      registerMessage(builder.build());
+    }
+    JsMessage.Builder outer = new JsMessage.Builder().setKey("MSG_OUTER").setId("MSG_OUTER");
+    outer.appendStringPart("Outer ");
+    outer.appendJsPlaceholderReference("inner");
+    registerMessage(outer.build());
+
+    testMode = TestMode.REPLACE_PROTECTED_MSGS;
+    test(
+        """
+        var x = __jscomp_msg_fallback__(
+          'MSG_A', __jscomp_define_msg__({'key': 'MSG_A', 'msg_text': 'a {$name}'}, {'name': u}),
+          'MSG_B', __jscomp_define_msg__({'key': 'MSG_B', 'msg_text': 'b {$name}'}, {'name': v}));
+        var y = __jscomp_define_msg__(
+          {'key': 'MSG_OUTER', 'msg_text': 'o {$inner}'},
+          {'inner': __jscomp_define_msg__({'key': 'MSG_A', 'msg_text': 'a {$name}'}, {'name': w})});
+        """,
+        """
+        var x = function(namem1146332801$0) {
+          return goog.msgKind.MASCULINE ? 'Hi M ' + namem1146332801$0 : 'Hi O ' + namem1146332801$0;
+        }(u);
+        var y = 'Outer ' + function(namem1146332801$2) {
+          return goog.msgKind.MASCULINE ? 'Hi M ' + namem1146332801$2 : 'Hi O ' + namem1146332801$2;
+        }(w);
+        """);
+  }
 }

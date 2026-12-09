@@ -23,6 +23,7 @@ import static org.junit.Assert.assertThrows;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.google.javascript.jscomp.NestedCompilerRunner.Mode;
+import com.google.javascript.jscomp.colors.StandardColors;
 import com.google.javascript.jscomp.parsing.parser.FeatureSet;
 import com.google.javascript.jscomp.testing.JSCompCorrespondences;
 import com.google.javascript.rhino.IR;
@@ -244,6 +245,81 @@ public class NestedCompilerRunnerTest {
 
     verifyCompilationSucceeded();
     assertNode(script).isEqualTo(parse("const x = 0;"));
+  }
+
+  @Test
+  public void preservesColorsAttachedDuringShadowCompilation() {
+    // Verify colors attached to nodes during shadow compilation (for example,
+    // StandardColors.UNKNOWN set by Es6NormalizeClasses when pushing a class expression into an
+    // IIFE) are preserved on the returned shadow script.
+    PassConfig attachColorPassConfig =
+        new PassConfig.PassConfigDelegate(new DefaultPassConfig(options)) {
+          @Override
+          public PassListBuilder getOptimizations() {
+            var passes = new PassListBuilder(options);
+            passes.maybeAdd(
+                PassFactory.builder()
+                    .setName("attachColorToIife")
+                    .setInternalFactory(compiler ->
+                        (externs, root) -> {
+                          Node shadowScript = root.getLastChild();
+                          Node fn = IR.function(IR.name(""), IR.paramList(), IR.block());
+                          fn.setColor(StandardColors.UNKNOWN);
+                          Node exprResult = IR.exprResult(IR.call(fn));
+                          shadowScript.addChildToBack(exprResult);
+                          compiler.reportChangeToEnclosingScope(exprResult);
+                        })
+                    .build());
+            return passes;
+          }
+        };
+    original.init(ImmutableList.of(), ImmutableList.of(), options);
+    Node script = createScript("");
+
+    NestedCompilerRunner.create(
+            original, options, Mode.TRANSPILE_AND_OPTIMIZE, attachColorPassConfig)
+        .addScript(script, "test")
+        .compile();
+
+    verifyCompilationSucceeded();
+    Node exprResult = script.getFirstChild();
+    assertNode(exprResult).isExprResult();
+    Node call = exprResult.getFirstChild();
+    assertNode(call).isCall();
+    Node fn = call.getFirstChild();
+    assertNode(fn).isFunction();
+    assertThat(fn.getColor()).isEqualTo(StandardColors.UNKNOWN);
+  }
+
+  @Test
+  public void preservesColorsAttachedDuringEs6ClassTranspilation() {
+    // End-to-end check with Es6NormalizeClasses pushing a class expression into a new IIFE.
+    options.setLanguageOut(CompilerOptions.LanguageMode.ECMASCRIPT5);
+    options.setPreventLibraryInjection(true);
+    original.init(ImmutableList.of(), ImmutableList.of(), options);
+
+    Node script = createScript("console.log(cond && class { m() {} });");
+
+    NestedCompilerRunner.create(
+            original, options, Mode.TRANSPILE_ONLY, new DefaultPassConfig(options))
+        .addScript(script, "test_class_iife")
+        .compile();
+
+    verifyCompilationSucceeded();
+    Node[] iifeFn = new Node[1];
+    NodeTraversal.traverse(
+        original,
+        script,
+        new NodeTraversal.AbstractPostOrderCallback() {
+          @Override
+          public void visit(NodeTraversal t, Node n, Node parent) {
+            if (iifeFn[0] == null && n.isFunction() && parent != null && parent.isCall()) {
+              iifeFn[0] = n;
+            }
+          }
+        });
+    assertThat(iifeFn[0]).isNotNull();
+    assertThat(iifeFn[0].getColor()).isEqualTo(StandardColors.UNKNOWN);
   }
 
   private Node createScript(String code) {

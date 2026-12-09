@@ -4788,6 +4788,65 @@ public final class NodeUtilTest {
     }
 
     @Test
+    public void testGetAllVarNamesDeclaredInModuleEsAndGoogModules() {
+      String esSrc =
+          """
+          import def, {a, b as c} from './m.js';
+          import * as ns from './n.js';
+          export const exConst = 1;
+          export let {d, e: f} = obj;
+          export var [g, ...h] = arr;
+          export function exFn() { var fnLocal = 1; }
+          export class ExClass {}
+          if (cond) { var hoistedVar = 2; let blockLet = 3; const blockConst = 4;
+            function blockFn() {} }
+          for (var forVar of items) { let loopLet = 5; }
+          try {} catch (err) { var catchHoisted = 6; let catchLet = 7; }
+          """;
+      Compiler compiler = new Compiler();
+      compiler.setLifeCycleStage(LifeCycleStage.NORMALIZED);
+      SyntacticScopeCreator scopeCreator = new SyntacticScopeCreator(compiler);
+      Node ast = parse(esSrc);
+      Node moduleBody = parseFirst(MODULE_BODY, esSrc);
+      Scope globalScope = Scope.createGlobalScope(ast);
+      Set<String> names =
+          NodeUtil.getAllVarNamesDeclaredInModule(moduleBody, compiler, scopeCreator, globalScope);
+      assertThat(names)
+          .containsExactly(
+              "ExClass",
+              "a",
+              "c",
+              "catchHoisted",
+              "d",
+              "def",
+              "exConst",
+              "exFn",
+              "f",
+              "forVar",
+              "g",
+              "h",
+              "hoistedVar",
+              "ns");
+
+      String googSrc =
+          """
+          goog.module('a.b');
+          const {X, Y: Z} = goog.require('c.d');
+          exports = {X, Z};
+          """;
+      Compiler compiler2 = new Compiler();
+      compiler2.setLifeCycleStage(LifeCycleStage.NORMALIZED);
+      SyntacticScopeCreator scopeCreator2 = new SyntacticScopeCreator(compiler2);
+      Node ast2 = parse(googSrc);
+      Node moduleBody2 = parseFirst(MODULE_BODY, googSrc);
+      Scope globalScope2 = Scope.createGlobalScope(ast2);
+      Set<String> names2 =
+          NodeUtil.getAllVarNamesDeclaredInModule(
+              moduleBody2, compiler2, scopeCreator2, globalScope2);
+      assertThat(names2).containsExactly("X", "Z");
+    }
+
+    @Test
     public void testGetAllVars1() {
       String fnString = "var h; function g(x, y) {var z; h = 2; {let a; const b = 1} let c}";
       Compiler compiler = new Compiler();
