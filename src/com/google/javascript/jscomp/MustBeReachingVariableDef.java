@@ -239,56 +239,16 @@ final class MustBeReachingVariableDef
         }
         return;
       }
-      case OPTCHAIN_GETPROP -> {
-        computeMustDef(n.getFirstChild(), cfgNode, output, conditional);
-        return;
-      }
-      case AND, OR, COALESCE, OPTCHAIN_GETELEM -> {
-        computeMustDef(n.getFirstChild(), cfgNode, output, conditional);
-        computeMustDef(n.getLastChild(), cfgNode, output, true);
-        return;
-      }
-      case OPTCHAIN_CALL -> {
-        computeMustDef(n.getFirstChild(), cfgNode, output, conditional);
-        for (Node c = n.getSecondChild(); c != null; c = c.getNext()) {
-          computeMustDef(c, cfgNode, output, true);
-        }
-        return;
-      }
-      case HOOK -> {
-        computeMustDef(n.getFirstChild(), cfgNode, output, conditional);
-        computeMustDef(n.getSecondChild(), cfgNode, output, true);
-        computeMustDef(n.getLastChild(), cfgNode, output, true);
-        return;
-      }
       case LET, CONST, VAR -> {
         for (Node c = n.getFirstChild(); c != null; c = c.getNext()) {
-          if (c.hasChildren()) {
-            if (c.isName()) {
-              computeMustDef(c.getFirstChild(), cfgNode, output, conditional);
-              addToDefIfLocal(
-                  c.getString(), conditional ? null : cfgNode, c.getFirstChild(), output);
-            } else {
-              checkState(c.isDestructuringLhs(), c);
-              computeMustDef(c.getSecondChild(), cfgNode, output, conditional);
-              computeMustDef(c.getFirstChild(), cfgNode, output, conditional);
-            }
+          if (c.isName() && c.hasChildren()) {
+            computeMustDef(c.getFirstChild(), cfgNode, output, conditional);
+            addToDefIfLocal(c.getString(), conditional ? null : cfgNode, c.getFirstChild(), output);
+          } else if (c.isDestructuringLhs()) {
+            computeMustDef(c, cfgNode, output, conditional);
           }
         }
         return;
-      }
-      case DEFAULT_VALUE -> {
-        if (n.getFirstChild().isDestructuringPattern()) {
-          computeMustDef(n.getSecondChild(), cfgNode, output, true);
-          computeMustDef(n.getFirstChild(), cfgNode, output, conditional);
-        } else if (n.getFirstChild().isName()) {
-          computeMustDef(n.getSecondChild(), cfgNode, output, true);
-          addToDefIfLocal(
-              n.getFirstChild().getString(), conditional ? null : cfgNode, null, output);
-        } else {
-          computeMustDef(n.getFirstChild(), cfgNode, output, conditional);
-          computeMustDef(n.getSecondChild(), cfgNode, output, true);
-        }
       }
       case NAME -> {
         if (NodeUtil.isLhsByDestructuring(n)) {
@@ -301,8 +261,9 @@ final class MustBeReachingVariableDef
       default -> {
         if (NodeUtil.isAssignmentOp(n)) {
           if (n.getFirstChild().isName()) {
+            checkState(!NodeUtil.isLogicalAssignmentOp(n), n);
             Node name = n.getFirstChild();
-            computeMustDef(name.getNext(), cfgNode, output, conditional);
+            computeMustDefOfChild(name.getNext(), cfgNode, output, conditional);
             addToDefIfLocal(
                 name.getString(), conditional ? null : cfgNode, n.getLastChild(), output);
             return;
@@ -316,10 +277,6 @@ final class MustBeReachingVariableDef
               // number.
               escapeParameters(output);
             }
-          } else if (n.getFirstChild().isDestructuringPattern()) {
-            computeMustDef(n.getSecondChild(), cfgNode, output, conditional);
-            computeMustDef(n.getFirstChild(), cfgNode, output, conditional);
-            return;
           }
         }
 
@@ -332,11 +289,24 @@ final class MustBeReachingVariableDef
           }
         }
 
-        for (Node c = n.getFirstChild(); c != null; c = c.getNext()) {
-          computeMustDef(c, cfgNode, output, conditional);
+        for (Node c = EvaluationOrder.getFirstEvaluatedChild(n);
+            c != null;
+            c = EvaluationOrder.getNextEvaluatedSibling(c)) {
+          computeMustDefOfChild(c, cfgNode, output, conditional);
         }
       }
     }
+  }
+
+  /**
+   * Computes the definitions in {@code child}, treating it as conditionally executed if its parent
+   * may skip evaluating it, e.g. the right-hand side of {@code &&} or the default value in a
+   * destructuring pattern.
+   */
+  private void computeMustDefOfChild(
+      Node child, Node cfgNode, MustDef output, boolean conditional) {
+    computeMustDef(
+        child, cfgNode, output, conditional || EvaluationOrder.isConditionalChild(child));
   }
 
   /**
