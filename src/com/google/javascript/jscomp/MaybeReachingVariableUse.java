@@ -294,35 +294,12 @@ class MaybeReachingVariableUse extends DataFlowAnalysis<Node, ReachingUses> {
         computeMayUse(rhs, cfgNode, output, conditional);
         return;
       }
-      case AND, OR, COALESCE, OPTCHAIN_GETPROP, OPTCHAIN_GETELEM -> {
-        computeMayUse(n.getLastChild(), cfgNode, output, /* conditional= */ true);
-        computeMayUse(n.getFirstChild(), cfgNode, output, conditional);
-        return;
-      }
-      case OPTCHAIN_CALL -> {
-        // As args are evaluated in AST order, we traverse in reverse AST order for backward
-        // dataflow analysis.
-        for (Node c = n.getLastChild(); c != n.getFirstChild(); c = c.getPrevious()) {
-          computeMayUse(c, cfgNode, output, /* conditional= */ true);
-        }
-        computeMayUse(n.getFirstChild(), cfgNode, output, conditional);
-        return;
-      }
-      case HOOK -> {
-        computeMayUse(n.getLastChild(), cfgNode, output, /* conditional= */ true);
-        computeMayUse(n.getSecondChild(), cfgNode, output, /* conditional= */ true);
-        computeMayUse(n.getFirstChild(), cfgNode, output, conditional);
-        return;
-      }
       case VAR, LET, CONST -> {
         Node varName = n.getFirstChild();
         checkState(n.hasChildren(), "AST should be normalized (%s)", n);
 
         if (varName.isDestructuringLhs()) {
-          // Note: since destructuring is evaluated in reverse AST order, we traverse the first
-          // child before the second in order to do our backwards data flow analysis.
-          computeMayUse(varName.getFirstChild(), cfgNode, output, conditional);
-          computeMayUse(varName.getSecondChild(), cfgNode, output, conditional);
+          computeMayUse(varName, cfgNode, output, conditional);
         } else if (varName.hasChildren()) {
           computeMayUse(varName.getFirstChild(), cfgNode, output, conditional);
           if (!conditional) {
@@ -330,21 +307,6 @@ class MaybeReachingVariableUse extends DataFlowAnalysis<Node, ReachingUses> {
           }
         } // else var name declaration with no initial value
         return;
-      }
-      case DEFAULT_VALUE -> {
-        if (n.getFirstChild().isDestructuringPattern()) {
-          computeMayUse(n.getFirstChild(), cfgNode, output, conditional);
-          computeMayUse(n.getSecondChild(), cfgNode, output, true);
-        } else if (n.getFirstChild().isName()) {
-          // assigning to the name occurs after evaluating the default value
-          if (!conditional) {
-            removeFromUseIfLocal(n.getFirstChild().getString(), output);
-          }
-          computeMayUse(n.getSecondChild(), cfgNode, output, true);
-        } else {
-          computeMayUse(n.getSecondChild(), cfgNode, output, true);
-          computeMayUse(n.getFirstChild(), cfgNode, output, conditional);
-        }
       }
       default -> {
         if (NodeUtil.isAssignmentOp(n) && n.getFirstChild().isName()) {
@@ -360,21 +322,32 @@ class MaybeReachingVariableUse extends DataFlowAnalysis<Node, ReachingUses> {
           }
 
           computeMayUse(name.getNext(), cfgNode, output, conditional);
-        } else if (n.isAssign() && n.getFirstChild().isDestructuringPattern()) {
-          // Note: the rhs of destructuring is evaluated before the lhs
-          computeMayUse(n.getFirstChild(), cfgNode, output, conditional);
-          computeMayUse(n.getSecondChild(), cfgNode, output, conditional);
+        } else if (EvaluationOrder.evaluatesLastChildFirst(n)) {
+          // This is a backward analysis, so visit the children in reverse evaluation order. n has
+          // two children and evaluates the last one first, e.g. the rhs of `[a] = rhs`.
+          computeMayUseOfChild(n.getFirstChild(), cfgNode, output, conditional);
+          computeMayUseOfChild(n.getLastChild(), cfgNode, output, conditional);
         } else {
           /*
            * We want to traverse in reverse order because we want the LAST
            * definition in the sub-tree.
            */
           for (Node c = n.getLastChild(); c != null; c = c.getPrevious()) {
-            computeMayUse(c, cfgNode, output, conditional);
+            computeMayUseOfChild(c, cfgNode, output, conditional);
           }
         }
       }
     }
+  }
+
+  /**
+   * Computes the upward exposed uses in {@code child}, treating it as conditionally executed if its
+   * parent may skip evaluating it, e.g. the right-hand side of {@code &&} or the default value in a
+   * destructuring pattern.
+   */
+  private void computeMayUseOfChild(
+      Node child, Node cfgNode, ReachingUses output, boolean conditional) {
+    computeMayUse(child, cfgNode, output, conditional || EvaluationOrder.isConditionalChild(child));
   }
 
   /**
