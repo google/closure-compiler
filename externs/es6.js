@@ -352,6 +352,14 @@ RegExp.escape = function(string) {};
  */
 RegExp.prototype.unicodeSets;
 
+/**
+ * @param {*} value
+ * @return {boolean} Whether `value` is a native Error instance.
+ * @nosideeffects
+ * @see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Error/isError
+ */
+Error.isError = function(value) {};
+
 // Well-known symbols
 
 /**
