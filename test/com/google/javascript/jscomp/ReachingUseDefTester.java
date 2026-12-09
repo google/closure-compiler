@@ -19,8 +19,8 @@ package com.google.javascript.jscomp;
 import static com.google.common.truth.Truth.assertThat;
 import static com.google.common.truth.Truth.assertWithMessage;
 
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
-import com.google.javascript.jscomp.AbstractCompiler.LifeCycleStage;
 import com.google.javascript.jscomp.CompilerOptions.LanguageMode;
 import com.google.javascript.jscomp.NodeTraversal.AbstractPostOrderCallback;
 import com.google.javascript.jscomp.NodeUtil.AllVarsDeclaredInFunction;
@@ -55,7 +55,6 @@ final class ReachingUseDefTester {
 
   private static Compiler createCompiler() {
     Compiler compiler = new Compiler();
-    compiler.setLifeCycleStage(LifeCycleStage.NORMALIZED);
     CompilerOptions options = new CompilerOptions();
     options.setCodingConvention(new GoogleCodingConvention());
     options.setLanguage(LanguageMode.UNSUPPORTED);
@@ -70,6 +69,8 @@ final class ReachingUseDefTester {
   void computeReachingUses(String src, boolean async) {
     Node script = parseScript(src, async);
     root = script.getFirstChild();
+    Normalize.createNormalizeForOptimizations(compiler)
+        .process(compiler.getExternsRoot(), compiler.getJsRoot());
     Scope funcBlockScope = computeFunctionBlockScope(script, root);
     ControlFlowGraph<Node> cfg = computeCfg(root);
     HashSet<Var> escaped = new HashSet<>();
@@ -90,6 +91,8 @@ final class ReachingUseDefTester {
   void computeReachingDef(String src) {
     Node script = parseScript(src, /* async= */ false);
     root = script.getFirstChild();
+    Normalize.createNormalizeForOptimizations(compiler)
+        .process(compiler.getExternsRoot(), compiler.getJsRoot());
     Scope funcBlockScope = computeFunctionBlockScope(script, root);
     ControlFlowGraph<Node> cfg = computeCfg(root);
     HashSet<Var> escaped = new HashSet<>();
@@ -105,9 +108,13 @@ final class ReachingUseDefTester {
 
   private Node parseScript(String src, boolean async) {
     src = (async ? "async " : "") + "function _FUNCTION(param1, param2){" + src + "}";
-    Node script = compiler.parseTestCode(src);
+    compiler.init(
+        ImmutableList.of(),
+        ImmutableList.of(SourceFile.fromCode("[testcode]", src)),
+        compiler.getOptions());
+    compiler.parse();
     assertThat(compiler.getErrors()).isEmpty();
-    return script;
+    return compiler.getJsRoot().getFirstChild();
   }
 
   private Scope computeFunctionBlockScope(Node script, Node fn) {
@@ -167,11 +174,20 @@ final class ReachingUseDefTester {
     @Override
     public void visit(NodeTraversal t, Node n, Node parent) {
       if (n.isLabel()) {
+        Node target = n.getLastChild();
+        // Normalize wraps non-loop labeled statements in a BLOCK (and may prepend temp
+        // declarations, e.g. for `var [x] = ...` or `y.p ||= ...`). Note that for multi-var
+        // declarations like `D: var x = 1, foo;`, Normalize splits them into `{ var x = 1; var foo;
+        // }` so getLastChild() binds to `var foo;` instead of `var x = 1;`; avoid multi-var
+        // declarations under D:/U: labels in new tests.
+        if (target.isBlock()) {
+          target = target.getLastChild();
+        }
         if (n.getFirstChild().getString().equals("D")) {
           assertWithMessage("Multiple D: labels in test src").that(extractedDef).isNull();
-          extractedDef = n.getLastChild();
+          extractedDef = target;
         } else if (n.getFirstChild().getString().startsWith("U")) {
-          extractedUses.add(n.getLastChild());
+          extractedUses.add(target);
         }
       }
     }

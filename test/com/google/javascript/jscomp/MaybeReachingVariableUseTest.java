@@ -260,6 +260,38 @@ public final class MaybeReachingVariableUseTest {
     assertNotMatch("D: var x; x = 3; [x] = 5; U: x;");
   }
 
+  @Test
+  public void testDestructuringEvaluationOrder() {
+    // The rhs is evaluated before the pattern writes x.
+    assertMatch("D: var x = 1; U: [x] = [x];");
+    assertMatch("D: var x = 1; U: var [y] = [x];");
+    assertNotMatch("D: var x = 1; [x] = []; U: x;");
+
+    // A default value is only conditionally evaluated, but its target is always written.
+    assertMatch("D: var x = 1; var y; [y = (x = 2)] = []; U: x;");
+    assertNotMatch("D: var x = 1; [x = 2] = []; U: x;");
+    assertNotMatch("D: var x = 1; var y; [[x] = y] = []; U: x;");
+
+    // A default value is evaluated before a name or pattern target is written.
+    assertMatch("D: var x = 1; U: [x = x] = [];");
+    assertMatch("D: var x = 1; U: [[x] = x] = [];");
+
+    // The target of a default value is evaluated before the default value.
+    assertMatch("D: var x = 1; var o = {}; U: [o[x] = (x = 2)] = [];");
+    assertNotMatch("D: var x = 1; var o = {}; U: [o[x = 2] = x] = [];");
+  }
+
+  @Test
+  public void testLogicalAssignmentToProperty() {
+    // The rhs of a logical assignment is only conditionally evaluated, so it doesn't hide the def.
+    assertMatch("D: var x = 1; var o = {}; o.p ||= (x = 2); U: x;");
+    assertMatch("D: var x = 1; var o = {}; o.p &&= (x = 2); U: x;");
+    assertMatch("D: var x = 1; var o = {}; o.p ??= (x = 2); U: x;");
+
+    // The lhs is always evaluated.
+    assertNotMatch("D: var x = 1; var o = {}; o[x = 2] ||= 3; U: x;");
+  }
+
   private void assertMatch(String src) {
     assertMatch(src, false);
   }

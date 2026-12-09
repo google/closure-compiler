@@ -218,6 +218,18 @@ public final class MustBeReachingVariableDefTest {
     assertMatch("var x; D: [x = x = 3] = []; U: x");
   }
 
+  @Test
+  public void testLogicalAssignment() {
+    // The rhs of a logical assignment is only conditionally evaluated.
+    assertNotMatch("var x = 0, y; D: y ||= (x = 1); U: x");
+    assertNotMatch("var x = 0, y; D: y &&= (x = 1); U: x");
+    assertNotMatch("var x = 0, y; D: y ??= (x = 1); U: x");
+    assertNotMatch("var x = 0, y = {}; D: y.p ||= (x = 1); U: x");
+
+    // The lhs is always evaluated.
+    assertMatch("var x = 0, y = {}; D: y[x = 1] ||= 2; U: x");
+  }
+
   /** Asserts that the use of x at U: is the definition of x at D:. */
   private void assertMatch(String src) {
     ReachingUseDefTester tester = ReachingUseDefTester.create();
