@@ -91,50 +91,39 @@ final class PolymerClassRewriter {
   private void insertGeneratedDeclarationCodeToGlobalScope(
       Node enclosingNode, Node declarationCode) {
     switch (enclosingNode.getToken()) {
-      case MODULE_BODY -> {
-        {
-          Node insertionPoint = getNodeForInsertion(enclosingNode.getParent());
-          insertionPoint.addChildToFront(declarationCode);
-          compiler.reportChangeToChangeScope(NodeUtil.getEnclosingScript(insertionPoint));
-        }
-      }
-      case SCRIPT -> {
-        {
-          enclosingNode.addChildToFront(declarationCode);
-          compiler.reportChangeToChangeScope(NodeUtil.getEnclosingScript(enclosingNode));
-        }
-      }
+      case MODULE_BODY ->
+          insertDeclarationAtFront(getNodeForInsertion(enclosingNode.getParent()), declarationCode);
+      case SCRIPT -> insertDeclarationAtFront(enclosingNode, declarationCode);
       case CALL -> {
-        {
-          // This case represents only the Polymer calls which are enclosed inside an IIFE
-          checkState(isIIFE(enclosingNode));
-          Node enclosingNodeForIIFE =
-              NodeUtil.getEnclosingNode(
-                  enclosingNode.getParent(), node -> node.isScript() || node.isModuleBody());
-          if (enclosingNodeForIIFE.isScript()) {
-            enclosingNodeForIIFE.addChildToFront(declarationCode);
-            compiler.reportChangeToChangeScope(NodeUtil.getEnclosingScript(enclosingNodeForIIFE));
-          } else {
-            checkState(enclosingNodeForIIFE.isModuleBody());
-            Node insertionPoint = getNodeForInsertion(enclosingNodeForIIFE.getParent());
-            insertionPoint.addChildToFront(declarationCode);
-            compiler.reportChangeToChangeScope(NodeUtil.getEnclosingScript(insertionPoint));
-          }
+        // This case represents only the Polymer calls which are enclosed inside an IIFE
+        checkState(isIIFE(enclosingNode));
+        Node enclosingNodeForIIFE =
+            NodeUtil.getEnclosingNode(
+                enclosingNode.getParent(), node -> node.isScript() || node.isModuleBody());
+        if (enclosingNodeForIIFE.isScript()) {
+          insertDeclarationAtFront(enclosingNodeForIIFE, declarationCode);
+        } else {
+          checkState(enclosingNodeForIIFE.isModuleBody());
+          insertDeclarationAtFront(
+              getNodeForInsertion(enclosingNodeForIIFE.getParent()), declarationCode);
         }
       }
       case FUNCTION -> {
-        {
-          // This case represents only the Polymer calls that are inside a function which is an arg
-          // to goog.loadModule
-          checkState(isFunctionArgInGoogLoadModule(enclosingNode));
-          Node enclosingScript = NodeUtil.getEnclosingScript(enclosingNode);
-          Node insertionPoint = getNodeForInsertion(enclosingScript);
-          insertionPoint.addChildToFront(declarationCode);
-          compiler.reportChangeToChangeScope(insertionPoint);
-        }
+        // This case represents only the Polymer calls that are inside a function which is an arg
+        // to goog.loadModule
+        checkState(isFunctionArgInGoogLoadModule(enclosingNode));
+        Node enclosingScript = NodeUtil.getEnclosingScript(enclosingNode);
+        insertDeclarationAtFront(getNodeForInsertion(enclosingScript), declarationCode);
       }
       default -> throw new RuntimeException("Enclosing node for Polymer is incorrect");
     }
+  }
+
+  private void insertDeclarationAtFront(Node insertionPoint, Node declarationCode) {
+    insertionPoint.addChildToFront(declarationCode);
+    // Generated Polymer declarations may include JSDoc tags (e.g. @interface, @export).
+    insertionPoint.clearScriptJsDocTags();
+    compiler.reportChangeToChangeScope(insertionPoint);
   }
 
   /**

@@ -28,8 +28,10 @@ import static com.google.javascript.jscomp.PolymerPassErrors.POLYMER_UNQUALIFIED
 import static com.google.javascript.jscomp.TypeValidator.TYPE_MISMATCH_WARNING;
 import static com.google.javascript.rhino.testing.NodeSubject.assertNode;
 
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.javascript.jscomp.NodeUtil.Visitor;
+import com.google.javascript.jscomp.modules.ModuleMapCreator;
 import com.google.javascript.jscomp.testing.TestExternsBuilder;
 import com.google.javascript.rhino.Node;
 import org.junit.Before;
@@ -6344,5 +6346,101 @@ PtTestComponentElement.prototype._abc = function() {
   @Test
   public void testTagNameToTypeReturnsCachedInstance() {
     assertThat(TagNameToType.getMap()).isSameInstanceAs(TagNameToType.getMap());
+  }
+
+  @Test
+  public void testPolymerPassClearsScriptJsDocTagsForCrossScriptSynthesizedExports() {
+    Compiler compiler = new Compiler();
+    CompilerOptions options = new CompilerOptions();
+    options.setPolymerVersion(2);
+    options.setGenerateExports(true);
+    options.setExportLocalPropertyDefinitions(true);
+    compiler.init(
+        ImmutableList.of(SourceFile.fromCode("externs.js", EXTERNS)),
+        ImmutableList.of(
+            SourceFile.fromCode(
+                "behavior.js",
+                """
+                // Unannotated behavior array exercises PolymerBehaviorExtractor cross-script
+                // key protection without PolymerPassSuppressBehaviorsAndProtectKeys running.
+                var MyBehavior = [{
+                  properties: {
+                    foo: {
+                      type: String,
+                      observer: 'onFooChanged',
+                    },
+                  },
+                  onFooChanged: function() {},
+                }];
+                """),
+            SourceFile.fromCode(
+                "element.js",
+                """
+                var X = Polymer({
+                  is: 'x-element',
+                  behaviors: [MyBehavior],
+                });
+                """)),
+        options);
+    compiler.parse();
+
+    Node behaviorScript = compiler.getJsRoot().getFirstChild();
+    Node elementScript = behaviorScript.getNext();
+    assertThat(behaviorScript.getScriptJsDocTags().hasExport()).isFalse();
+    assertThat(elementScript.getScriptJsDocTags().hasExport()).isFalse();
+
+    new GatherModuleMetadata(
+            compiler, options.getProcessCommonJSModules(), options.getModuleResolutionMode())
+        .process(compiler.getExternsRoot(), compiler.getJsRoot());
+    new ModuleMapCreator(compiler, compiler.getModuleMetadataMap())
+        .process(compiler.getExternsRoot(), compiler.getJsRoot());
+    new PolymerPass(compiler).process(compiler.getExternsRoot(), compiler.getJsRoot());
+
+    assertThat(behaviorScript.getScriptJsDocTags()).isNull();
+    assertThat(elementScript.getScriptJsDocTags()).isNull();
+
+    FindExportableNodes finder = new FindExportableNodes(compiler, /* allowLocalExports= */ true);
+    NodeTraversal.traverse(compiler, compiler.getJsRoot(), finder);
+    assertThat(finder.getLocalExports()).contains("onFooChanged");
+    assertThat(finder.getExports()).containsKey("X.prototype.onFooChanged");
+  }
+
+  @Test
+  public void testPolymer2TsicklePropsClearsScriptJsDocTagsForGenerateExports() {
+    Compiler compiler = new Compiler();
+    CompilerOptions options = new CompilerOptions();
+    options.setPolymerVersion(2);
+    options.setGenerateExports(true);
+    options.setExportLocalPropertyDefinitions(true);
+    compiler.init(
+        ImmutableList.of(SourceFile.fromCode("externs.js", EXTERNS)),
+        ImmutableList.of(
+            SourceFile.fromCode(
+                "element.js",
+                """
+                /** @polymer */
+                class MyEl extends Polymer.Element {}
+                if (false) {
+                  /** @type {string} */
+                  MyEl.prototype.myProp;
+                }
+                """)),
+        options);
+    compiler.parse();
+
+    Node elementScript = compiler.getJsRoot().getFirstChild();
+    assertThat(elementScript.getScriptJsDocTags().hasExport()).isFalse();
+
+    new GatherModuleMetadata(
+            compiler, options.getProcessCommonJSModules(), options.getModuleResolutionMode())
+        .process(compiler.getExternsRoot(), compiler.getJsRoot());
+    new ModuleMapCreator(compiler, compiler.getModuleMetadataMap())
+        .process(compiler.getExternsRoot(), compiler.getJsRoot());
+    new PolymerPass(compiler).process(compiler.getExternsRoot(), compiler.getJsRoot());
+
+    assertThat(elementScript.getScriptJsDocTags()).isNull();
+    FindExportableNodes finder = new FindExportableNodes(compiler, /* allowLocalExports= */ true);
+    NodeTraversal.traverse(compiler, compiler.getJsRoot(), finder);
+    assertThat(finder.getLocalExports()).contains("myProp");
   }
 }

@@ -51,6 +51,7 @@ import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Iterables;
 import com.google.errorprone.annotations.CanIgnoreReturnValue;
+import com.google.errorprone.annotations.Immutable;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -2954,6 +2955,78 @@ public class JSDocInfo implements Serializable {
         return populated = true;
       }
       return false;
+    }
+  }
+
+  /**
+   * Stage-1-only bitmask summary of boolean JSDoc tags seen anywhere in a {@code SCRIPT} node.
+   *
+   * <p>Populated by {@code IRFactory} during parsing and not serialized to TypedAST. When absent
+   * ({@code null}) on a {@code SCRIPT} node, passes must conservatively traverse the script.
+   */
+  @Immutable
+  public record SeenTags(long bits) {
+    private static final long INTERNAL_BITS_MASK =
+        Bit.INLINE_TYPE.mask | Bit.INCLUDE_DOCUMENTATION.mask;
+
+    public static final SeenTags EMPTY = new SeenTags(0L);
+
+    public SeenTags {
+      bits &= ~INTERNAL_BITS_MASK;
+    }
+
+    public static Builder builder() {
+      return new Builder();
+    }
+
+    private boolean checkBit(Bit bit) {
+      return (bits & bit.mask) != 0;
+    }
+
+    public boolean isEmpty() {
+      return bits == 0L;
+    }
+
+    // Only accessors currently useful to passes are added here; feel free to add additional ones
+    // as needed.
+
+    /** Returns whether any {@code @nosideeffects} annotation was seen in the script. */
+    public boolean hasNoSideEffects() {
+      return checkBit(Bit.NOSIDEEFFECTS);
+    }
+
+    /** Returns whether any {@code @ngInject} annotation was seen in the script. */
+    public boolean hasNgInject() {
+      return checkBit(Bit.NG_INJECT);
+    }
+
+    /** Returns whether any {@code @export} annotation was seen in the script. */
+    public boolean hasExport() {
+      return checkBit(Bit.EXPORT);
+    }
+
+    /** Returns whether any {@code @interface} or {@code @record} annotation was seen. */
+    public boolean hasInterface() {
+      return (bits & (Bit.INTERFACE.mask | Bit.RECORD.mask)) != 0;
+    }
+
+    /** Mutable accumulator for constructing a {@link SeenTags} summary while parsing a script. */
+    public static final class Builder {
+      private long bits;
+
+      private Builder() {}
+
+      @CanIgnoreReturnValue
+      public Builder record(@Nullable JSDocInfo info) {
+        if (info != null) {
+          this.bits |= (info.propertyBits & ~INTERNAL_BITS_MASK);
+        }
+        return this;
+      }
+
+      public SeenTags build() {
+        return bits == 0L ? EMPTY : new SeenTags(bits);
+      }
     }
   }
 

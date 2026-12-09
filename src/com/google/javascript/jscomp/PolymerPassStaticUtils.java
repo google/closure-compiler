@@ -247,6 +247,7 @@ final class PolymerPassStaticUtils {
     newDocs.recordNoCollapse();
     newDocs.recordExport();
     keyNode.setJSDocInfo(newDocs.build());
+    checkNotNull(NodeUtil.getEnclosingScript(keyNode), keyNode).clearScriptJsDocTags();
   }
 
   /**

@@ -268,6 +268,7 @@ class IRFactory {
   private boolean currentFileIsExterns = false;
 
   private FeatureSet features = FeatureSet.BARE_MINIMUM;
+  private final JSDocInfo.SeenTags.Builder seenJsDocTags = JSDocInfo.SeenTags.builder();
   private Node resultNode;
 
   /** Represents a line and column number in a file. */
@@ -422,6 +423,11 @@ class IRFactory {
     }
 
     irFactory.setFileOverviewJsDoc(n);
+
+    if (n.isScript()) {
+      irFactory.seenJsDocTags.record(n.getJSDocInfo());
+      n.setScriptJsDocTags(irFactory.seenJsDocTags.build());
+    }
 
     irFactory.validateAll(n);
     irFactory.resultNode = n;
@@ -877,7 +883,9 @@ class IRFactory {
       // JSDocInfo should not then be attached to a specific node, so we return null;
       return null;
     }
-    return jsDocParser.retrieveAndResetParsedJSDocInfo();
+    JSDocInfo info = jsDocParser.retrieveAndResetParsedJSDocInfo();
+    seenJsDocTags.record(info);
+    return info;
   }
 
   private @Nullable JSDocInfo parseJSDocInfoOnTree(ParseTree tree) {

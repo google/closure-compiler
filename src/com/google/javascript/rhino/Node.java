@@ -211,6 +211,9 @@ public class Node {
     // Indicates that this node is part of a subtree detached because it originated
     // from a Closure-unaware file.
     IS_IN_CLOSURE_UNAWARE_SUBTREE,
+    // Stage-1-only JSDocInfo.SeenTags bitmask summarizing boolean JSDoc tags seen in a SCRIPT.
+    // Not serialized to TypedAST; absent (null) conservatively means any tag may be present.
+    SCRIPT_JSDOC_TAGS,
   }
 
   // Avoid cloning "values" repeatedly in hot code, we save it off now.
@@ -1135,6 +1138,15 @@ public class Node {
             violationMessageConsumer.accept("CLOSURE_UNAWARE_SHADOW property must point to a Node");
           }
         }
+        case SCRIPT_JSDOC_TAGS -> {
+          if (!isScript()) {
+            violationMessageConsumer.accept("SCRIPT_JSDOC_TAGS on non-SCRIPT node");
+          } else if (!(propListItem instanceof Node.ObjectPropListItem)
+              || !(propListItem.getObjectValue() instanceof JSDocInfo.SeenTags)) {
+            violationMessageConsumer.accept(
+                "SCRIPT_JSDOC_TAGS property must be a JSDocInfo.SeenTags");
+          }
+        }
         default -> {
           // No validation is currently done for other properties
         }
@@ -1435,6 +1447,30 @@ public class Node {
     putProp(Prop.FEATURE_SET, featureSet);
   }
 
+  /**
+   * Returns the Stage-1-only summary of boolean JSDoc tags seen in this SCRIPT node, or {@code
+   * null} if unknown (e.g., for programmatic, rewritten, or deserialized scripts).
+   */
+  public final JSDocInfo.@Nullable SeenTags getScriptJsDocTags() {
+    checkState(isScript(), "SCRIPT_JSDOC_TAGS can only be read on SCRIPT nodes: %s", this);
+    return (JSDocInfo.SeenTags) getProp(Prop.SCRIPT_JSDOC_TAGS);
+  }
+
+  /** Sets the Stage-1-only summary of boolean JSDoc tags seen in this SCRIPT node. */
+  public final void setScriptJsDocTags(JSDocInfo.SeenTags tags) {
+    checkState(isScript(), "SCRIPT_JSDOC_TAGS can only be set on SCRIPT nodes: %s", this);
+    putProp(Prop.SCRIPT_JSDOC_TAGS, checkNotNull(tags));
+  }
+
+  /**
+   * Clears the Stage-1-only JSDoc tag summary on this SCRIPT node so downstream Stage-1 passes
+   * conservatively traverse it.
+   */
+  public final void clearScriptJsDocTags() {
+    checkState(isScript(), "SCRIPT_JSDOC_TAGS can only be cleared on SCRIPT nodes: %s", this);
+    removeProp(Prop.SCRIPT_JSDOC_TAGS);
+  }
+
   public final void removeDirectEvalProp() {
     removeProp(Prop.DIRECT_EVAL);
   }
@@ -1590,6 +1626,9 @@ public class Node {
         Prop type = propValues[keys[i]];
         if (type == Prop.CLOSURE_UNAWARE_SHADOW) {
           sb.append(" [is_shadow_host]");
+          continue;
+        }
+        if (type == Prop.SCRIPT_JSDOC_TAGS) {
           continue;
         }
         PropListItem x = lookupProperty(type);

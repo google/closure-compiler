@@ -65,7 +65,7 @@ final class CheckSideEffects extends AbstractPostOrderCallback implements Compil
 
   private final boolean protectSideEffectFreeCode;
 
-  /** Whether the synthetic extern for JSCOMPILER_PRESERVE has been injected */
+  /** Whether the synthetic extern for JSCOMPILER_PRESERVE has been seen in externs. */
   private boolean preserveFunctionInjected = false;
 
   CheckSideEffects(AbstractCompiler compiler, boolean report, boolean protectSideEffectFreeCode) {
@@ -255,7 +255,18 @@ final class CheckSideEffects extends AbstractPostOrderCallback implements Compil
    *
    * <p>TODO(ChadKillingsworth) Add support for object literals
    */
-  private class GetNoSideEffectExterns extends AbstractPostOrderCallback {
+  private class GetNoSideEffectExterns implements NodeTraversal.Callback {
+    @Override
+    public boolean shouldTraverse(NodeTraversal t, Node n, Node parent) {
+      if (n.isScript()) {
+        JSDocInfo.SeenTags seenTags = n.getScriptJsDocTags();
+        if (seenTags != null && !seenTags.hasNoSideEffects()) {
+          return false;
+        }
+      }
+      return true;
+    }
+
     @Override
     public void visit(NodeTraversal t, Node n, Node parent) {
       if (n.isFunction()) {
@@ -267,6 +278,9 @@ final class CheckSideEffects extends AbstractPostOrderCallback implements Compil
       }
 
       if (n.isName() && PROTECTOR_FN.equals(n.getString())) {
+        // VarCheck injects JSCOMPILER_PRESERVE into the synthesized externs script (which has no
+        // cached SeenTags and is always traversed). User externs should never define
+        // JSCOMPILER_PRESERVE, so skipped extern scripts are not scanned for it.
         preserveFunctionInjected = true;
       }
     }

@@ -19,6 +19,7 @@ package com.google.javascript.jscomp;
 import static com.google.common.truth.Truth.assertThat;
 import static com.google.javascript.rhino.testing.NodeSubject.assertNode;
 
+import com.google.javascript.rhino.JSDocInfo;
 import com.google.javascript.rhino.Node;
 import java.util.ArrayList;
 import java.util.List;
@@ -814,6 +815,25 @@ public final class GenerateExportsTest extends CompilerTestCase {
     FindExportableNodes pass = new FindExportableNodes(compiler, true);
     NodeTraversal.traverse(compiler, root, pass);
     assertThat(pass.getExports()).isNotEmpty();
+  }
+
+  @Test
+  public void testFindExportableNodesSkipsScriptWithoutExportTagUnlessSummaryCleared() {
+    Compiler compiler = new Compiler();
+    Node script = compiler.parseTestCode("function Foo() {}");
+    JSDocInfo.Builder doc = JSDocInfo.builder();
+    doc.recordExport();
+    script.getFirstChild().setJSDocInfo(doc.build());
+    assertThat(script.getScriptJsDocTags().hasExport()).isFalse();
+
+    FindExportableNodes skippedPass = new FindExportableNodes(compiler, true);
+    NodeTraversal.traverse(compiler, script, skippedPass);
+    assertThat(skippedPass.getExports()).isEmpty();
+
+    script.clearScriptJsDocTags();
+    FindExportableNodes fullPass = new FindExportableNodes(compiler, true);
+    NodeTraversal.traverse(compiler, script, fullPass);
+    assertThat(fullPass.getExports()).containsKey("Foo");
   }
 
   @Test

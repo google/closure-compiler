@@ -15,6 +15,8 @@
  */
 package com.google.javascript.jscomp;
 
+import static com.google.common.base.Preconditions.checkNotNull;
+
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.google.javascript.jscomp.NodeTraversal.ExternsSkippingCallback;
@@ -45,6 +47,8 @@ final class PolymerPassSuppressBehaviorsAndProtectKeys extends ExternsSkippingCa
         return;
       }
 
+      // protectObserverAndPropertyFunctionKeys may synthesize @export on keys in this script.
+      checkNotNull(t.getCurrentScript(), n).clearScriptJsDocTags();
       // Find listener and hostAttribute keys in the behavior, and mark them as quoted.
       // This ensures that the keys are not renamed.
       traverseBehaviorsAndProtectKeys(n);

@@ -16,6 +16,11 @@
 
 package com.google.javascript.jscomp;
 
+import static com.google.common.truth.Truth.assertThat;
+
+import com.google.javascript.rhino.IR;
+import com.google.javascript.rhino.JSDocInfo;
+import com.google.javascript.rhino.Node;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
@@ -654,5 +659,23 @@ public final class AngularPassTest extends CompilerTestCase {
         /** @public */
         A_1["$inject"] = ["foo"];
         """);
+  }
+
+  @Test
+  public void testSkipsScriptWithoutNgInjectTagUnlessSummaryCleared() {
+    Compiler compiler = new Compiler();
+    Node script = compiler.parseTestCode("function fn(a, b) {}");
+    JSDocInfo.Builder doc = JSDocInfo.builder();
+    doc.recordNgInject(true);
+    script.getFirstChild().setJSDocInfo(doc.build());
+    assertThat(script.getScriptJsDocTags().hasNgInject()).isFalse();
+
+    Node root = IR.root(script);
+    new AngularPass(compiler).process(IR.root(), root);
+    assertThat(script.hasOneChild()).isTrue();
+
+    script.clearScriptJsDocTags();
+    new AngularPass(compiler).process(IR.root(), root);
+    assertThat(script.hasTwoChildren()).isTrue();
   }
 }

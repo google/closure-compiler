@@ -53,6 +53,7 @@ import com.google.javascript.jscomp.serialization.TypedAst;
 import com.google.javascript.jscomp.testing.TestExternsBuilder;
 import com.google.javascript.rhino.IR;
 import com.google.javascript.rhino.InputId;
+import com.google.javascript.rhino.JSDocInfo;
 import com.google.javascript.rhino.Node;
 import com.google.javascript.rhino.StaticSourceFile;
 import com.google.javascript.rhino.StaticSourceFile.SourceKind;
@@ -4093,5 +4094,63 @@ public final class CompilerTest {
             .contains("SCRIPT node should be marked as containing feature let declaration");
       }
     }
+  }
+
+  @Test
+  public void testScriptJsDocTagsClearedOnSyntheticScriptsAndBeforeChecksCustomPass() {
+    CompilerOptions options = new CompilerOptions();
+    options.setCheckTypes(false);
+    Compiler compiler = new Compiler();
+    compiler.init(
+        ImmutableList.of(SourceFile.fromCode("ext.js", "var ext;")),
+        ImmutableList.of(SourceFile.fromCode("in1.js", "var x = 1;")),
+        options);
+    compiler.parse();
+
+    Node firstSource = compiler.getJsRoot().getFirstChild();
+    assertThat(firstSource.getScriptJsDocTags()).isEqualTo(JSDocInfo.SeenTags.EMPTY);
+
+    assertThat(compiler.getSynthesizedExternsInput().getAstRoot(compiler).getScriptJsDocTags())
+        .isNull();
+    assertThat(compiler.getSynthesizedTypeSummaryInput().getAstRoot(compiler).getScriptJsDocTags())
+        .isNull();
+
+    compiler.initializeSyntheticCodeInput();
+    Node syntheticScript = compiler.getJsRoot().getFirstChild();
+    assertThat(syntheticScript.getScriptJsDocTags()).isNull();
+
+    // Merging non-empty synthetic code invalidates the destination script's SeenTags.
+    syntheticScript.addChildToBack(
+        compiler.parseSyntheticCode("syn.js", "var syn = 1;").removeFirstChild());
+    compiler.mergeSyntheticCodeInput();
+    assertThat(firstSource.getScriptJsDocTags()).isNull();
+
+    // A BEFORE_CHECKS custom pass invalidates SeenTags on both externs and source scripts.
+    Compiler customCompiler = new Compiler();
+    CompilerOptions customOptions = new CompilerOptions();
+    customOptions.setCheckTypes(false);
+    customOptions.setAngularPass(true);
+    customOptions.addCustomPass(
+        CustomPassExecutionTime.BEFORE_CHECKS,
+        (externs, root) -> {
+          Node fn = root.getFirstFirstChild();
+          JSDocInfo.Builder doc = JSDocInfo.builder();
+          doc.recordNgInject(true);
+          fn.setJSDocInfo(doc.build());
+        });
+    customCompiler.init(
+        ImmutableList.of(SourceFile.fromCode("ext.js", "var ext;")),
+        ImmutableList.of(SourceFile.fromCode("in1.js", "function Ctrl(a) {}")),
+        customOptions);
+    customCompiler.parse();
+    assertThat(customCompiler.getExternsRoot().getFirstChild().getScriptJsDocTags())
+        .isEqualTo(JSDocInfo.SeenTags.EMPTY);
+    assertThat(customCompiler.getJsRoot().getFirstChild().getScriptJsDocTags())
+        .isEqualTo(JSDocInfo.SeenTags.EMPTY);
+
+    customCompiler.check();
+    assertThat(customCompiler.getExternsRoot().getFirstChild().getScriptJsDocTags()).isNull();
+    assertThat(customCompiler.getJsRoot().getFirstChild().getScriptJsDocTags()).isNull();
+    assertThat(customCompiler.toSource()).contains("$inject");
   }
 }

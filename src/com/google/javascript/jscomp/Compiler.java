@@ -1432,8 +1432,19 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
           runValidityCheck();
         }
       }
+      if (executionTime == CustomPassExecutionTime.BEFORE_CHECKS && !customPasses.isEmpty()) {
+        // Custom passes running before Stage-1 checks may synthesize or mutate JSDoc in any script.
+        clearScriptJsDocTags(externsRoot);
+        clearScriptJsDocTags(jsRoot);
+      }
     } finally {
       stopTracer(t, "runCustomPasses");
+    }
+  }
+
+  private static void clearScriptJsDocTags(Node root) {
+    for (Node child = root.getFirstChild(); child != null; child = child.getNext()) {
+      child.clearScriptJsDocTags();
     }
   }
 
@@ -4041,6 +4052,8 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
 
     CompilerInput input = new CompilerInput(SYNTHETIC_EXTERNS_FILE, /* isExtern= */ true);
     Node root = checkNotNull(input.getAstRoot(this));
+    // Passes may append synthesized externs with JSDoc tags after this script is created.
+    root.clearScriptJsDocTags();
     putCompilerInput(input);
     this.syntheticExternsInput = input;
     externsRoot.addChildToFront(root);
@@ -4063,6 +4076,8 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
 
     CompilerInput input = new CompilerInput(syntheticTypeSummaryFile, /* isExtern= */ true);
     Node root = checkNotNull(input.getAstRoot(this));
+    // Passes may append synthesized type summaries with JSDoc tags after this script is created.
+    root.clearScriptJsDocTags();
     putCompilerInput(input);
     this.syntheticTypeSummaryInput = input;
     externsRoot.addChildToFront(root);
@@ -4090,7 +4105,10 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
     if (inputsById.containsKey(ast.getInputId())) {
       throw new IllegalStateException("Conflicting synthetic id name");
     }
-    jsRoot.addChildToFront(checkNotNull(ast.getAstRoot(this)));
+    Node root = checkNotNull(ast.getAstRoot(this));
+    // Passes may inject synthetic code (e.g. runtime libraries) with JSDoc tags into this script.
+    root.clearScriptJsDocTags();
+    jsRoot.addChildToFront(root);
 
     JSChunk firstChunk = Iterables.getFirst(getChunks(), null);
     if (firstChunk.getName().equals(JSChunk.STRONG_CHUNK_NAME)) {
@@ -4142,6 +4160,8 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
         }
       }
       next.addChildrenToFront(astRoot.removeChildren());
+      // Merging synthetic code into `next` may introduce JSDoc tags not present when it was parsed.
+      next.clearScriptJsDocTags();
       reportChangeToChangeScope(next);
     }
 

@@ -29,6 +29,7 @@ import com.google.javascript.jscomp.js.RuntimeJsLibManager.RuntimeLibraryMode;
 import com.google.javascript.jscomp.parsing.parser.FeatureSet;
 import com.google.javascript.jscomp.parsing.parser.FeatureSet.Feature;
 import com.google.javascript.rhino.IR;
+import com.google.javascript.rhino.JSDocInfo;
 import com.google.javascript.rhino.Node;
 import com.google.javascript.rhino.StaticSourceFile.SourceKind;
 import org.junit.Test;
@@ -254,6 +255,22 @@ public class RuntimeJsLibManagerTest {
     assertNode(injected).isEqualTo(js("0;").getOnlyChild());
     assertNode(script).hasOneChild();
     assertThat(manager.getInjectedLibraries()).containsExactly("lib");
+  }
+
+  @Test
+  public void injectMode_clearsScriptJsDocTagsOnTargetScript() {
+    Node script = IR.script();
+    script.setScriptJsDocTags(JSDocInfo.SeenTags.EMPTY);
+    RuntimeJsLibManager manager =
+        RuntimeJsLibManager.create(
+            RuntimeLibraryMode.INJECT,
+            new StubResourceLoader(ImmutableMap.of("lib", "/** @record */ function R() {}")),
+            new ChangeTracker(),
+            () -> script);
+
+    manager.ensureLibraryInjected("lib", /* force= */ false);
+
+    assertThat(script.getScriptJsDocTags()).isNull();
   }
 
   @Test

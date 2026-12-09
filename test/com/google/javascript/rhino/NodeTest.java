@@ -1180,4 +1180,58 @@ public class NodeTest {
         .hasMessageThat()
         .contains("Cannot call getJSType() on a node with optimization Color");
   }
+
+  @Test
+  public void testScriptJsDocTagsProp() {
+    Node script = IR.script();
+    assertThat(script.getScriptJsDocTags()).isNull();
+
+    JSDocInfo.Builder internalOnlyDoc = JSDocInfo.builder().parseDocumentation();
+    internalOnlyDoc.recordType(new JSTypeExpression(IR.string("string"), "test.js"));
+    JSDocInfo.SeenTags emptyTags =
+        JSDocInfo.SeenTags.builder().record(null).record(internalOnlyDoc.build()).build();
+    assertThat(emptyTags).isSameInstanceAs(JSDocInfo.SeenTags.EMPTY);
+    assertThat(emptyTags.isEmpty()).isTrue();
+    assertThat(emptyTags.hasNoSideEffects()).isFalse();
+    assertThat(emptyTags.hasNgInject()).isFalse();
+    assertThat(emptyTags.hasExport()).isFalse();
+    assertThat(emptyTags.hasInterface()).isFalse();
+
+    JSDocInfo.Builder interfaceOnlyDoc = JSDocInfo.builder();
+    interfaceOnlyDoc.recordInterface();
+    JSDocInfo.SeenTags interfaceOnlyTags =
+        JSDocInfo.SeenTags.builder().record(interfaceOnlyDoc.build()).build();
+    assertThat(interfaceOnlyTags.isEmpty()).isFalse();
+    assertThat(interfaceOnlyTags.hasInterface()).isTrue();
+    assertThat(interfaceOnlyTags.hasNoSideEffects()).isFalse();
+    assertThat(interfaceOnlyTags.hasNgInject()).isFalse();
+    assertThat(interfaceOnlyTags.hasExport()).isFalse();
+
+    JSDocInfo.Builder tagsDoc = JSDocInfo.builder();
+    tagsDoc.recordNoSideEffects();
+    tagsDoc.recordNgInject(true);
+    tagsDoc.recordExport();
+    tagsDoc.recordImplicitMatch();
+    JSDocInfo.SeenTags seenTags = JSDocInfo.SeenTags.builder().record(tagsDoc.build()).build();
+    assertThat(seenTags.isEmpty()).isFalse();
+    assertThat(seenTags.hasNoSideEffects()).isTrue();
+    assertThat(seenTags.hasNgInject()).isTrue();
+    assertThat(seenTags.hasExport()).isTrue();
+    assertThat(seenTags.hasInterface()).isTrue();
+
+    script.setScriptJsDocTags(seenTags);
+    assertThat(script.getScriptJsDocTags()).isEqualTo(seenTags);
+    assertThat(getMessagesFromValidateProperties(script)).isEmpty();
+    assertThat(script.serializeProperties()).isEqualTo(0L);
+    assertThat(script.toString()).doesNotContain("script_jsdoc_tags");
+
+    script.clearScriptJsDocTags();
+    assertThat(script.getScriptJsDocTags()).isNull();
+
+    Node nonScript = IR.name("x");
+    assertThrows(IllegalStateException.class, nonScript::getScriptJsDocTags);
+    assertThrows(
+        IllegalStateException.class, () -> nonScript.setScriptJsDocTags(JSDocInfo.SeenTags.EMPTY));
+    assertThrows(IllegalStateException.class, nonScript::clearScriptJsDocTags);
+  }
 }

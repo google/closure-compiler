@@ -16,6 +16,12 @@
 
 package com.google.javascript.jscomp;
 
+import static com.google.common.truth.Truth.assertThat;
+
+import com.google.common.collect.ImmutableList;
+import com.google.javascript.rhino.IR;
+import com.google.javascript.rhino.JSDocInfo;
+import com.google.javascript.rhino.Node;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -461,5 +467,72 @@ public final class CheckSideEffectsTest extends CompilerTestCase {
   @Test
   public void testOptionalChainToStringWithRadixIsUselessCode() {
     testWarning("({})?.toString(16);", e);
+  }
+
+  @Test
+  public void testExternsWithoutPreserveOrNoSideEffectsSynthesizesPreserveExtern() {
+    Compiler compiler = new Compiler();
+    compiler.init(
+        ImmutableList.of(SourceFile.fromCode("externs.js", "var ext;")),
+        ImmutableList.of(SourceFile.fromCode("in.js", "x == bar();")),
+        new CompilerOptions());
+    compiler.parse();
+    Node externScript = compiler.getExternsRoot().getFirstChild();
+    assertThat(externScript.getScriptJsDocTags().hasNoSideEffects()).isFalse();
+
+    new CheckSideEffects(compiler, /* report= */ true, /* protectSideEffectFreeCode= */ true)
+        .process(compiler.getExternsRoot(), compiler.getJsRoot());
+
+    // JSCOMPILER_PRESERVE was absent from the skipped extern script, so addExtern synthesized it.
+    assertThat(compiler.getExternsRoot().getChildCount()).isEqualTo(2);
+    Node syntheticExterns = compiler.getSynthesizedExternsInput().getAstRoot(compiler);
+    assertThat(syntheticExterns.getChildCount()).isEqualTo(1);
+    assertThat(syntheticExterns.getFirstChild().getFirstChild().getString())
+        .isEqualTo(CheckSideEffects.PROTECTOR_FN);
+    assertThat(compiler.getWarnings()).hasSize(1);
+  }
+
+  @Test
+  public void testSyntheticExternsPreserveDetectedWithoutScanningSkippedExterns() {
+    Compiler compiler = new Compiler();
+    compiler.init(
+        ImmutableList.of(SourceFile.fromCode("externs.js", "var ext;")),
+        ImmutableList.of(SourceFile.fromCode("in.js", "x == bar();")),
+        new CompilerOptions());
+    compiler.parse();
+    // Simulate VarCheck injecting JSCOMPILER_PRESERVE into the synthesized externs script.
+    NodeUtil.createSynthesizedExternsSymbol(compiler, CheckSideEffects.PROTECTOR_FN);
+    Node syntheticExterns = compiler.getSynthesizedExternsInput().getAstRoot(compiler);
+    assertThat(syntheticExterns.getScriptJsDocTags()).isNull();
+    int initialSyntheticCount = syntheticExterns.getChildCount();
+
+    new CheckSideEffects(compiler, /* report= */ true, /* protectSideEffectFreeCode= */ true)
+        .process(compiler.getExternsRoot(), compiler.getJsRoot());
+
+    assertThat(syntheticExterns.getChildCount()).isEqualTo(initialSyntheticCount);
+    assertThat(compiler.getWarnings()).hasSize(1);
+  }
+
+  @Test
+  public void testGetNoSideEffectExternsSkipsScriptWithoutNoSideEffectsTag() {
+    Compiler compiler = new Compiler();
+    Node externScript = compiler.parseTestCode("function f() {}");
+    // Attach @nosideeffects programmatically while leaving SeenTags.EMPTY on the script.
+    JSDocInfo.Builder doc = JSDocInfo.builder();
+    doc.recordNoSideEffects();
+    externScript.getFirstChild().setJSDocInfo(doc.build());
+    assertThat(externScript.getScriptJsDocTags().hasNoSideEffects()).isFalse();
+
+    Node externsRoot = IR.root(externScript);
+    Node jsRoot = IR.root(compiler.parseTestCode("f();"));
+    new CheckSideEffects(compiler, /* report= */ true, /* protectSideEffectFreeCode= */ false)
+        .process(externsRoot, jsRoot);
+    assertThat(compiler.getWarnings()).isEmpty();
+
+    // Clearing the Stage-1 JSDoc tag summary falls back to traversing the externs script.
+    externScript.clearScriptJsDocTags();
+    new CheckSideEffects(compiler, /* report= */ true, /* protectSideEffectFreeCode= */ false)
+        .process(externsRoot, jsRoot);
+    assertThat(compiler.getWarnings()).hasSize(1);
   }
 }

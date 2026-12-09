@@ -411,6 +411,9 @@ public final class RuntimeJsLibManager {
     } else {
       parent.addChildrenAfter(firstChild, lastInjectedLibrary);
     }
+    // Injected runtime libraries may contain JSDoc tags (e.g. @nosideeffects, @record) not present
+    // when `parent` was originally parsed.
+    parent.clearScriptJsDocTags();
     lastInjectedLibrary = endOfLib;
 
     changeTracker.reportChangeToEnclosingScope(parent);

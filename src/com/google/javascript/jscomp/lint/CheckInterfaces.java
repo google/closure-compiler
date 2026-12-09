@@ -21,14 +21,13 @@ import com.google.javascript.jscomp.AbstractCompiler;
 import com.google.javascript.jscomp.CompilerPass;
 import com.google.javascript.jscomp.DiagnosticType;
 import com.google.javascript.jscomp.NodeTraversal;
-import com.google.javascript.jscomp.NodeTraversal.AbstractPostOrderCallback;
 import com.google.javascript.jscomp.NodeUtil;
 import com.google.javascript.rhino.JSDocInfo;
 import com.google.javascript.rhino.Node;
 import org.jspecify.annotations.Nullable;
 
 /** Checks for errors related to interfaces. */
-public final class CheckInterfaces extends AbstractPostOrderCallback implements CompilerPass {
+public final class CheckInterfaces implements NodeTraversal.Callback, CompilerPass {
   // Placeholder class name for error reporting on anonymous classes.
   private static final String ANONYMOUS_CLASSNAME = "<anonymous>";
 
@@ -79,6 +78,17 @@ public final class CheckInterfaces extends AbstractPostOrderCallback implements 
   /** Whether jsDoc is present and has an {@code @interface} or {@code @record} annotation */
   private static boolean isInterface(JSDocInfo jsDoc) {
     return jsDoc != null && jsDoc.isInterface();
+  }
+
+  @Override
+  public boolean shouldTraverse(NodeTraversal t, Node n, Node parent) {
+    if (n.isScript()) {
+      JSDocInfo.SeenTags seenTags = n.getScriptJsDocTags();
+      if (seenTags != null && !seenTags.hasInterface()) {
+        return false;
+      }
+    }
+    return true;
   }
 
   @Override

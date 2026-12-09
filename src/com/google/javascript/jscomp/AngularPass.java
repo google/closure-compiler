@@ -19,7 +19,6 @@ package com.google.javascript.jscomp;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkNotNull;
 
-import com.google.javascript.jscomp.NodeTraversal.AbstractPostOrderCallback;
 import com.google.javascript.rhino.IR;
 import com.google.javascript.rhino.JSDocInfo;
 import com.google.javascript.rhino.JSDocInfo.Visibility;
@@ -74,7 +73,7 @@ import org.jspecify.annotations.Nullable;
  *
  * </code></pre>
  */
-class AngularPass extends AbstractPostOrderCallback implements CompilerPass {
+class AngularPass implements NodeTraversal.Callback, CompilerPass {
   final AbstractCompiler compiler;
 
   /** Nodes annotated with @ngInject */
@@ -191,6 +190,17 @@ class AngularPass extends AbstractPostOrderCallback implements CompilerPass {
       param = param.getNext();
     }
     return names;
+  }
+
+  @Override
+  public boolean shouldTraverse(NodeTraversal t, Node n, Node parent) {
+    if (n.isScript()) {
+      JSDocInfo.SeenTags seenTags = n.getScriptJsDocTags();
+      if (seenTags != null && !seenTags.hasNgInject()) {
+        return false;
+      }
+    }
+    return true;
   }
 
   @Override

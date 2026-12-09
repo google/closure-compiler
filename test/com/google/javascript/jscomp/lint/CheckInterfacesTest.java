@@ -16,12 +16,18 @@
 
 package com.google.javascript.jscomp.lint;
 
+import static com.google.common.truth.Truth.assertThat;
+
 import com.google.javascript.jscomp.CheckLevel;
 import com.google.javascript.jscomp.Compiler;
 import com.google.javascript.jscomp.CompilerOptions;
 import com.google.javascript.jscomp.CompilerPass;
 import com.google.javascript.jscomp.CompilerTestCase;
 import com.google.javascript.jscomp.DiagnosticGroups;
+import com.google.javascript.jscomp.SourceFile;
+import com.google.javascript.rhino.IR;
+import com.google.javascript.rhino.JSDocInfo;
+import com.google.javascript.rhino.Node;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
@@ -311,5 +317,27 @@ public final class CheckInterfacesTest extends CompilerTestCase {
         }
         """,
         CheckInterfaces.NON_DECLARATION_STATEMENT_IN_INTERFACE);
+  }
+
+  @Test
+  public void testSkipsScriptWithoutInterfaceOrRecordTagUnlessSummaryCleared() {
+    Compiler compiler = new Compiler();
+    CompilerOptions options = new CompilerOptions();
+    options.setWarningLevel(DiagnosticGroups.LINT_CHECKS, CheckLevel.WARNING);
+    compiler.initOptions(options);
+
+    Node script = compiler.parse(SourceFile.fromCode("test.js", "function A(x) {}"));
+    JSDocInfo.Builder doc = JSDocInfo.builder();
+    doc.recordInterface();
+    script.getFirstChild().setJSDocInfo(doc.build());
+    assertThat(script.getScriptJsDocTags().hasInterface()).isFalse();
+
+    Node root = IR.root(script);
+    new CheckInterfaces(compiler).process(IR.root(), root);
+    assertThat(compiler.getWarnings()).isEmpty();
+
+    script.clearScriptJsDocTags();
+    new CheckInterfaces(compiler).process(IR.root(), root);
+    assertThat(compiler.getWarnings()).hasSize(1);
   }
 }

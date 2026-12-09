@@ -19,7 +19,6 @@ package com.google.javascript.jscomp;
 import static com.google.common.base.Preconditions.checkNotNull;
 import static com.google.common.base.Preconditions.checkState;
 
-import com.google.javascript.jscomp.NodeTraversal.AbstractPostOrderCallback;
 import com.google.javascript.rhino.JSDocInfo;
 import com.google.javascript.rhino.Node;
 import java.util.LinkedHashMap;
@@ -34,7 +33,7 @@ import java.util.LinkedHashSet;
  * <p>FOO = BAR = 5; and var FOO = BAR = 5; are not supported because the annotation is ambiguous to
  * whether it applies to all the variables or only the first one.
  */
-class FindExportableNodes extends AbstractPostOrderCallback {
+class FindExportableNodes implements NodeTraversal.Callback {
 
   static final DiagnosticType NON_GLOBAL_ERROR =
       DiagnosticType.error(
@@ -69,6 +68,17 @@ class FindExportableNodes extends AbstractPostOrderCallback {
   FindExportableNodes(AbstractCompiler compiler, boolean allowLocalExports) {
     this.compiler = compiler;
     this.allowLocalExports = allowLocalExports;
+  }
+
+  @Override
+  public boolean shouldTraverse(NodeTraversal t, Node n, Node parent) {
+    if (n.isScript()) {
+      JSDocInfo.SeenTags seenTags = n.getScriptJsDocTags();
+      if (seenTags != null && !seenTags.hasExport()) {
+        return false;
+      }
+    }
+    return true;
   }
 
   @Override

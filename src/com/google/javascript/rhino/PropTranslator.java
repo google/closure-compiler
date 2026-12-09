@@ -126,6 +126,9 @@ final class PropTranslator {
           // be re-synthesized when we deserialize nodes later, as it is inferrable from the AST
           // shape.
           IS_IN_CLOSURE_UNAWARE_SUBTREE,
+          // Stage-1-only JSDoc summary for skipping check passes; not serialized to TypedAST
+          // (absent/null conservatively defaults to traversing the script).
+          SCRIPT_JSDOC_TAGS,
           SIDE_EFFECT_FLAGS,
           DECLARED_TYPE_EXPR,
           FEATURE_SET,

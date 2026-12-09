@@ -157,6 +157,9 @@ final class PolymerPass extends ExternsSkippingCallback implements CompilerPass 
         PolymerClassDefinition.extractFromCallNode(
             node, compiler, getModuleMetadata(traversal), getBehaviorExtractor());
     if (def != null) {
+      // Rewriting a Polymer element may synthesize @export or copy behavior JSDoc from other
+      // scripts.
+      checkNotNull(traversal.getCurrentScript(), node).clearScriptJsDocTags();
       if (def.nativeBaseElement != null) {
         appendPolymerElementExterns(def);
       }
@@ -169,6 +172,8 @@ final class PolymerPass extends ExternsSkippingCallback implements CompilerPass 
   private void rewritePolymer2ClassDefinition(Node node, NodeTraversal traversal) {
     PolymerClassDefinition def = PolymerClassDefinition.extractFromClassNode(node, compiler);
     if (def != null) {
+      // Rewriting a Polymer class may synthesize @export or @interface annotations in this script.
+      checkNotNull(traversal.getCurrentScript(), node).clearScriptJsDocTags();
       PolymerClassRewriter rewriter = new PolymerClassRewriter(compiler);
       rewriter.propertySinkExternInjected = propertySinkExternInjected;
       rewriter.rewritePolymerClassDeclaration(node, traversal, def);
@@ -232,6 +237,8 @@ final class PolymerPass extends ExternsSkippingCallback implements CompilerPass 
     Node parent = polymerElementExterns.getParent();
     Node stmts = block.removeChildren();
     parent.addChildrenAfter(stmts, polymerElementExterns);
+    // Appended native-element externs may introduce JSDoc tags (e.g. @interface) into this script.
+    checkNotNull(NodeUtil.getEnclosingScript(parent), parent).clearScriptJsDocTags();
 
     compiler.reportChangeToEnclosingScope(stmts);
   }

@@ -9491,4 +9491,41 @@ console.log(new X(1));
         "class C { static { new.target; } }",
         IRFactory.NEW_DOT_TARGET_IN_CLASS_FIELD_OR_STATIC_BLOCK);
   }
+
+  @Test
+  public void testScriptJsDocTagsSummary() {
+    JSDocInfo.SeenTags plainTags = parse("var x = 1;").getScriptJsDocTags();
+    assertThat(plainTags).isEqualTo(JSDocInfo.SeenTags.EMPTY);
+
+    JSDocInfo.SeenTags inlineTypeTags =
+        parse("function f(/** string */ x) {}").getScriptJsDocTags();
+    assertThat(inlineTypeTags).isEqualTo(JSDocInfo.SeenTags.EMPTY);
+
+    JSDocInfo.SeenTags noSideEffectsTags =
+        parse("/** @nosideeffects */ function pureExtern() {}").getScriptJsDocTags();
+    assertThat(noSideEffectsTags.hasNoSideEffects()).isTrue();
+    assertThat(noSideEffectsTags.hasNgInject()).isFalse();
+    assertThat(noSideEffectsTags.hasExport()).isFalse();
+
+    JSDocInfo.SeenTags ngInjectTags =
+        parse("/** @ngInject */ function Ctrl(a) {}").getScriptJsDocTags();
+    assertThat(ngInjectTags.hasNgInject()).isTrue();
+    assertThat(ngInjectTags.hasExport()).isFalse();
+
+    JSDocInfo.SeenTags exportTags = parse("/** @export */ function Foo() {}").getScriptJsDocTags();
+    assertThat(exportTags.hasExport()).isTrue();
+    assertThat(exportTags.hasInterface()).isFalse();
+
+    JSDocInfo.SeenTags interfaceTags =
+        parse("/** @interface */ function I() {}").getScriptJsDocTags();
+    assertThat(interfaceTags.hasInterface()).isTrue();
+
+    JSDocInfo.SeenTags recordTags = parse("/** @record */ function R() {}").getScriptJsDocTags();
+    assertThat(recordTags.hasInterface()).isTrue();
+
+    JSDocInfo.SeenTags fileOverviewTags =
+        parse("/** @fileoverview @nosideeffects */ var x = 1;").getScriptJsDocTags();
+    assertThat(fileOverviewTags.hasNoSideEffects()).isTrue();
+    assertThat(fileOverviewTags.hasExport()).isFalse();
+  }
 }
