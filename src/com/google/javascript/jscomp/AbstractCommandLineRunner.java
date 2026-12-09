@@ -52,6 +52,7 @@ import com.google.javascript.jscomp.CompilerOptions.TweakProcessing;
 import com.google.javascript.jscomp.deps.ModuleLoader;
 import com.google.javascript.jscomp.deps.SourceCodeEscapers;
 import com.google.javascript.jscomp.ijs.IjsErrors;
+import com.google.javascript.jscomp.ijs.IjsManifest;
 import com.google.javascript.jscomp.js.RuntimeJsLibManager;
 import com.google.javascript.jscomp.parsing.Config;
 import com.google.javascript.rhino.Node;
@@ -75,6 +76,7 @@ import java.io.StringWriter;
 import java.io.Writer;
 import java.lang.reflect.Type;
 import java.nio.charset.Charset;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -700,6 +702,42 @@ public abstract class AbstractCommandLineRunner<A extends Compiler, B extends Co
   }
 
   /**
+   * Manifest pruning pass on input --ijs files: rejects any --ijs file whose normalized
+   * root-relative source path is not present in the manifest produced by JsTrimmer.
+   *
+   * @throws FlagUsageException If there are both input --ijs files and chunk specs.
+   */
+  private void filterIjsFilesByManifest(
+      List<FlagEntry<JsSourceType>> files,
+      List<String> moduleRoots,
+      String manifestPath,
+      boolean hasChunkSpecs)
+      throws IOException {
+    IjsManifest manifest = IjsManifest.fromFile(Path.of(manifestPath));
+    int writeIdx = 0;
+    for (int i = 0; i < files.size(); i++) {
+      FlagEntry<JsSourceType> file = files.get(i);
+      boolean keep = true;
+      if (file.flag == JsSourceType.IJS) {
+        if (hasChunkSpecs) {
+          throw new FlagUsageException("--ijs is incompatible with --chunk or --module.");
+        }
+        String relativeName = getModuleRootRelativeName(file.value, moduleRoots);
+        keep = manifest.allowsIjsPath(relativeName);
+      }
+      if (keep) {
+        if (writeIdx != i) {
+          files.set(writeIdx, file);
+        }
+        writeIdx++;
+      }
+    }
+    if (writeIdx < files.size()) {
+      files.subList(writeIdx, files.size()).clear();
+    }
+  }
+
+  /**
    * Removes input --ijs files whose basename matches an input --js or --weakdep file.
    *
    * @throws FlagUsageException If there are both input --ijs files and chunk specs.
@@ -772,6 +810,10 @@ public abstract class AbstractCommandLineRunner<A extends Compiler, B extends Co
     if (files.isEmpty() && jsonFiles == null && config.defaultToStdin) {
       // Request to read from stdin.
       files = ImmutableList.of(new FlagEntry<JsSourceType>(JsSourceType.JS, "-"));
+    }
+
+    if (!Strings.isNullOrEmpty(config.ijsManifest)) {
+      filterIjsFilesByManifest(files, moduleRoots, config.ijsManifest, !jsChunkSpecs.isEmpty());
     }
 
     for (JSError error : deduplicateIjsFiles(files, moduleRoots, !jsChunkSpecs.isEmpty())) {
@@ -2555,6 +2597,15 @@ public abstract class AbstractCommandLineRunner<A extends Compiler, B extends Co
       return shouldSaveAfterStage1()
           || shouldRestoreAndPerformStage2AndSave()
           || shouldRestoreTypedAstsPerformStage2AndSave();
+    }
+
+    private @Nullable String ijsManifest = null;
+
+    /** Sets a manifest file listing allowed root-relative .js paths for filtering --ijs inputs. */
+    @CanIgnoreReturnValue
+    public CommandLineConfig setIjsManifest(@Nullable String ijsManifest) {
+      this.ijsManifest = ijsManifest;
+      return this;
     }
 
     private @Nullable String typedAstListInputFilename;
