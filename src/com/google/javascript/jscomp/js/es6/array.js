@@ -29,6 +29,7 @@
 'require es6/array/flat';
 'require es6/array/flatmap';
 'require es6/array/from';
+'require es6/array/fromasync';
 'require es6/array/includes';
 'require es6/array/keys';
 'require es6/array/of';

@@ -1313,6 +1313,16 @@ Array.of = function(var_args) {};
 Array.from = function(arrayLike, opt_mapFn, opt_this) {};
 
 /**
+ * @see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/fromAsync
+ * @param {string|!IArrayLike<T>|!Iterable<T>|!AsyncIterable<T>} asyncItems
+ * @param {function(this:S, ?, number): ?=} mapfn
+ * @param {S=} thisArg
+ * @return {!Promise<!Array<?>>}
+ * @template T,S
+ */
+Array.fromAsync = function(asyncItems, mapfn, thisArg) {};
+
+/**
  * @type {!Object<string, boolean>}
  * @see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/Symbol.unscopables
  */
