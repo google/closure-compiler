@@ -5960,4 +5960,31 @@ public final class CheckConformanceTest extends CompilerTestCase {
         warning(CheckConformance.CONFORMANCE_VIOLATION)
             .withMessage("Violation: ReadableStream async iteration banned"));
   }
+
+  @Test
+  public void testBanUnknownTypedClassPropsRecordExtendingFunctionPrototype() {
+    configuration = config(rule("BanUnknownTypedClassPropsReferences"), "My rule message");
+    String externs =
+        EXTERNS
+            + """
+
+            /** @record @extends {Function} @suppress {checkTypes} */
+            function PatchedFunction() {}
+            """;
+    testWarning(
+        externs(externs),
+        srcs(
+            """
+            /**
+             * @param {!PatchedFunction} oldFunction
+             * @param {!Function} newFunction
+             */
+            function patchFunction(oldFunction, newFunction) {
+              alert(newFunction.prototype);
+              alert(oldFunction.prototype);
+            }
+            """),
+        CheckConformance.CONFORMANCE_VIOLATION,
+        "Violation: My rule message\nThe property \"prototype\" on type \"PatchedFunction\"");
+  }
 }

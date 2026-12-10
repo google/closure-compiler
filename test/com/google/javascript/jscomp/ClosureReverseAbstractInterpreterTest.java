@@ -17,6 +17,7 @@
 package com.google.javascript.jscomp;
 
 import static com.google.common.truth.Truth.assertThat;
+import static com.google.javascript.rhino.testing.MapBasedScope.emptyScope;
 import static com.google.javascript.rhino.testing.TypeSubject.assertType;
 
 import com.google.javascript.jscomp.type.ClosureReverseAbstractInterpreter;
@@ -26,6 +27,8 @@ import com.google.javascript.rhino.Node;
 import com.google.javascript.rhino.Outcome;
 import com.google.javascript.rhino.Token;
 import com.google.javascript.rhino.jstype.JSType;
+import com.google.javascript.rhino.jstype.JSTypeResolver;
+import com.google.javascript.rhino.jstype.NamedType;
 import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -94,6 +97,23 @@ public final class ClosureReverseAbstractInterpreterTest extends CompilerTypeTes
         getNativeUnknownType(),
         getNativeNoObjectType(), // ? Should this be CHECKED_UNKNOWN?
         getNativeCheckedUnknownType());
+  }
+
+  @Test
+  public void testGoogIsObjectNoResolvedUnion() {
+    compiler.forwardDeclareType("MissingExternalType");
+    NamedType namedType;
+    try (JSTypeResolver.Closer closer = registry.getResolver().openForDefinition()) {
+      namedType = registry.createNamedType(emptyScope(), "MissingExternalType", "test", 1, 0);
+    }
+    JSType unresolved = namedType.getReferencedType();
+    assertThat(unresolved.isNoResolvedType()).isTrue();
+
+    JSType nullType = getNativeNullType();
+    JSType inputType = createUnionType(unresolved, nullType);
+    // NoResolvedType extends ObjectType (not NoObjectType) and visits caseObjectType,
+    // so goog.isObject narrows (NoResolvedType|null) to NoResolvedType on true and null on false.
+    testClosureFunction("goog.isObject", inputType, unresolved, nullType);
   }
 
   private void testClosureFunction(

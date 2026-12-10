@@ -1194,4 +1194,38 @@ override: function(this:Foo): string
             """)
         .run();
   }
+
+  // TODO(b/187989034): This locks down existing behavior where TemplateTypeReplacer
+  // .caseFunctionTypeUnguarded drops `isAbstract` (via `.withIsAbstract(false)`) when substituting
+  // `RENDER_ARGUMENT` in `renderStrict`'s signature during
+  // `TypeValidator.expectAbstractMethodsImplemented`, so concrete `FilterSuggestionsRenderer`
+  // extending `@abstract Renderer` without implementing `renderStrict` emits no diagnostic for
+  // `renderStrict`, while still flagging non-templatized `@abstract` method `name`.
+  @Test
+  public void testAbstractTemplatizedSuperclassUnparameterizedExtendsPartialReplacement() {
+    newTest()
+        .addSource(
+            """
+            /** @abstract */
+            class BaseObject {}
+            /** @abstract @template RENDER_ARGUMENT */
+            class Renderer extends BaseObject {
+              /** @abstract @param {RENDER_ARGUMENT=} opt_data @return {!Object} */
+              render(opt_data) {}
+              /** @abstract @param {RENDER_ARGUMENT=} opt_data @return {!Object} */
+              renderStrict(opt_data) {}
+              /** @abstract @return {string} */
+              name() {}
+            }
+            class FilterSuggestionsRenderer extends Renderer {
+              /** @override @param {*=} opt_data @return {!Object} */
+              render(opt_data) { return {}; }
+            }
+            """)
+        .includeDefaultExterns()
+        .addDiagnostic(
+            "property name on abstract class Renderer is not implemented by type"
+                + " FilterSuggestionsRenderer")
+        .run();
+  }
 }

@@ -762,6 +762,44 @@ public final class JSTypeReconserializerTest extends CompilerTestCase {
                 .build());
   }
 
+  @Test
+  public void testLazyPrototypeMaterializedAfterHasherInitAndForwardExtends() {
+    String externs =
+        DEFAULT_EXTERNS
+            + """
+
+            /** @constructor @extends {SVGGradientElement} */
+            function SVGLinearGradientElement() {}
+            /** @const {number} */
+            SVGLinearGradientElement.SVG_SPREADMETHOD_PAD;
+            /** @constructor */
+            function SVGGradientElement() {}
+            """;
+    TypePool typePool = compileToTypePool(externs, "CTOR: SVGLinearGradientElement;\n");
+    ObjectTypeProto ctor = typePool.getType(trimOffset(pointerForLabel("CTOR"))).getObject();
+    assertThat(ctor.getMarkedConstructor()).isTrue();
+    assertThat(ctor.getPrototypeCount()).isEqualTo(1);
+    assertThat(isAxiomatic(ctor.getPrototype(0))).isFalse();
+  }
+
+  @Test
+  public void testMultiHopUnknownExtendsPrototypeChainSerializesToUnknown() {
+    ignoreWarnings(DiagnosticGroups.CHECK_TYPES);
+    var unused =
+        compileToTypePool(
+            """
+            /** @constructor @extends {MissingSuper} */
+            function Mid() {}
+            /** @constructor @extends {Mid} */
+            function Sub() {}
+            SUB_PROTO: Sub.prototype;
+            """);
+    int subProtoPointer = pointerForLabel("SUB_PROTO");
+    assertThat(isAxiomatic(subProtoPointer)).isTrue();
+    assertThat(TypePointers.OFFSET_TO_AXIOMATIC_COLOR.get(subProtoPointer))
+        .isEqualTo(StandardColors.UNKNOWN);
+  }
+
   private List<TypeProto> compileToTypes(String source) {
     return compileToTypePool(source).getTypeList();
   }

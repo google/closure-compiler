@@ -1426,4 +1426,236 @@ public final class TypeCheckBugsAndIssuesTest {
         .addDiagnostic(TypeCheck.INEXISTENT_PROPERTY)
         .run();
   }
+
+  @Test
+  public void testRecordTypeInferredPropertyRegistrationStrictMissingPropertyParity() {
+    String withRecordWrite =
+        """
+        /** @typedef {{a: number}} */
+        var SourceRec;
+
+        /** @param {!SourceRec} r */
+        function writeDynProp(r) {
+          r.dynProp = 1;
+        }
+
+        /** @param {!Object} target */
+        function readDynProp(target) {
+          return target.dynProp;
+        }
+        """;
+
+    // With `r.dynProp = 1` and STRICT_MISSING_PROPERTIES suppressed: 0 diagnostics (loose match
+    // via sentinel object literal registration).
+    newTest().addSource(withRecordWrite).suppress(DiagnosticGroups.STRICT_MISSING_PROPERTIES).run();
+
+    // With `r.dynProp = 1` and STRICT_MISSING_PROPERTIES enabled: both the write on `SourceRec`
+    // and the read on `Object` report STRICT_INEXISTENT_PROPERTY (not INEXISTENT_PROPERTY).
+    newTest()
+        .addSource(withRecordWrite)
+        .addDiagnostic(TypeCheck.STRICT_INEXISTENT_PROPERTY)
+        .addDiagnostic(TypeCheck.STRICT_INEXISTENT_PROPERTY)
+        .run();
+
+    // Negative control: without `r.dynProp = 1`, `target.dynProp` on `!Object` reports
+    // POSSIBLE_INEXISTENT_PROPERTY even with STRICT_MISSING_PROPERTIES suppressed.
+    newTest()
+        .addSource(
+            """
+            /** @param {!Object} target */
+            function readDynProp(target) {
+              return target.dynProp;
+            }
+            """)
+        .suppress(DiagnosticGroups.STRICT_MISSING_PROPERTIES)
+        .addDiagnostic(TypeCheck.POSSIBLE_INEXISTENT_PROPERTY)
+        .run();
+  }
+
+  @Test
+  public void testNullishCoalescingUnknownNarrowsToNoTypeOnRhs() {
+    // Positive: on the RHS of `??`, `Outcome.NULLISH` narrows `unknownVal` (`?`) to `NoType`,
+    // so accessing `.missingProp` emits no `STRICT_INEXISTENT_PROPERTY`.
+    newTest()
+        .addSource(
+            """
+            /** @param {?} unknownVal */
+            function readOnRhs(unknownVal) {
+              return unknownVal ?? unknownVal.missingProp;
+            }
+            """)
+        .run();
+
+    // Negative control: before `??` narrowing, accessing `.missingProp` on `?` fails with
+    // `STRICT_INEXISTENT_PROPERTY`.
+    newTest()
+        .addSource(
+            """
+            /** @param {?} unknownVal */
+            function readOnLhs(unknownVal) {
+              return unknownVal.missingProp ?? '';
+            }
+            """)
+        .addDiagnostic(TypeCheck.STRICT_INEXISTENT_PROPERTY)
+        .run();
+  }
+
+  @Test
+  public void testMatchConstraintAnonymousFunctionInUnionInfersRecordProperty() {
+    // Note: `return spec.type;` passes with zero diagnostics only because `handleSpec(spec)`
+    // triggers `PrototypeObjectType.matchConstraint` (intended for object literals) on the
+    // anonymous `FunctionType` alternate and mutates it in place to add `type`.
+    newTest()
+        .addSource(
+            """
+            /** @typedef {{type: !Spec}|function(): void} */
+            var Spec;
+
+            /** @param {!Spec} spec */
+            function handleSpec(spec) {}
+
+            /** @param {!Spec} spec */
+            function inspectSpec(spec) {
+              handleSpec(spec);
+              if (typeof spec === 'function') {
+                return spec.type;
+              }
+              return undefined;
+            }
+            """)
+        .run();
+  }
+
+  @Test
+  public void testNewConstructorReturningUnionYieldsUnknownWithoutMismatch() {
+    newTest()
+        .addSource(
+            """
+            class ReqA {
+              /** @return {string} */
+              serializeBinary() { return 'a'; }
+            }
+            class ReqB {
+              /** @return {string} */
+              serializeBinary() { return 'b'; }
+            }
+            /** @record */
+            function Meta() {}
+            /** @const {function(new:(!ReqA|!ReqB))} */
+            Meta.prototype.getRequest;
+
+            /**
+             * @param {!Meta} meta
+             * @return {string}
+             */
+            function run(meta) {
+              /** @type {(!ReqA|!ReqB)} */
+              const req = new meta.getRequest();
+              return req.serializeBinary();
+            }
+            """)
+        .addDiagnostic("constructed type must be an object type")
+        .run();
+  }
+
+  @Test
+  public void testAssignPropertyOnTypedefParentNoTypeMismatch() {
+    newTest()
+        .addExterns(
+            """
+            /** @const */
+            let ns = {};
+            /** @typedef {!{a: !Function}} */
+            ns.zoom = {};
+            /** @typedef {!{b: !Function}} */
+            ns.zoom.strategies = {};
+
+            /** @typedef {!ns.simpl} */
+            ns.simpl;
+            /** @typedef {!ns.simpl.x509} */
+            ns.simpl.x509 = {};
+
+            /** @constructor */
+            var DataTable = function() {};
+            /** @typedef {Object} */
+            DataTable.Api;
+            /** @return {Object} */
+            DataTable.Api.page = {};
+            /** @return {number} */
+            DataTable.Api.page.len = function() {};
+            """)
+        .addSource("")
+        .run();
+  }
+
+  @Test
+  public void testRecordExtendingFunctionLazyApplyShadowingParity() {
+    String externs =
+        """
+        /** @param {...*} var_args @return {*} */
+        Function.prototype.apply = function(var_args) {};
+        """;
+    String sharedDecls =
+        """
+        /** @record @extends {Function} @template T */
+        function ActionType() {}
+        /** @type {string} */
+        ActionType.prototype.tag;
+
+        /** @constructor */
+        function Store() {}
+        /** @template T @param {!ActionType<T>} action */
+        Store.prototype.on = function(action) {};
+
+        class SetEntities {
+          constructor() {}
+        }
+        /** @type {string} */
+        SetEntities.tag = 'set';
+        """;
+
+    // Positive case: accessing `fn.apply` materializes lazy `apply` on `Function`, shadowing
+    // `Function.prototype.apply` on `ActionType` so `SetEntities` satisfies `ActionType<?>`.
+    newTest()
+        .addExterns(externs)
+        .addSource(
+            sharedDecls
+                + """
+                /** @param {!Store} store @param {!Function} fn */
+                function wire(store, fn) {
+                  fn.apply(null);
+                  /** @type {!ActionType<?>} */
+                  const a2 = SetEntities;
+                  store.on(a2);
+                }
+                """)
+        .addDiagnostic("ActionType cannot extend this type; interfaces can only extend interfaces")
+        .run();
+
+    // Negative control: without accessing `Function.apply` first, `ActionType` resolves `apply`
+    // from `Function.prototype.apply` (`function(...*): *`), so `SetEntities` fails structural
+    // subtyping on `[apply]` (and `tag` blocks the `Function.prototype <: ActionType<?>` fallback).
+    newTest()
+        .addExterns(externs)
+        .addSource(
+            sharedDecls
+                + """
+                /** @param {!Store} store @param {!Function} fn */
+                function wire(store, fn) {
+                  /** @type {!ActionType<?>} */
+                  const a2 = SetEntities;
+                  store.on(a2);
+                }
+                """)
+        .addDiagnostic("ActionType cannot extend this type; interfaces can only extend interfaces")
+        .addDiagnostic(
+            """
+            initializing variable
+            found   : (typeof SetEntities)
+            required: ActionType<?>
+            missing : []
+            mismatch: [apply]\
+            """)
+        .run();
+  }
 }

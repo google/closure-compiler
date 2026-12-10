@@ -9005,6 +9005,43 @@ public final class TypedScopeCreatorTest extends CompilerTestCase {
     assertThat(ctorPrototypeType).isSameInstanceAs(nativeFnInstancePrototype);
   }
 
+  @Test
+  public void testFindOverriddenPropertyDoesNotSubstituteNonTemplatizedOwnerMap() {
+    testSame(
+        externs(
+            """
+            /** @constructor @template LISTENER */
+            function ChromeEvent() {}
+            /** @param {LISTENER} listener */
+            ChromeEvent.prototype.addListener = function(listener) {};
+            /** @constructor @extends {ChromeEvent<function(): void>} */
+            function ChromeWebRequestEvent() {}
+            /** @type {!ChromeWebRequestEvent} */
+            var onBeforeRequest;
+            /** @type {!ChromeEvent<function(): void>} */
+            var templatizedEvent;
+            """),
+        srcs(
+            """
+            onBeforeRequest.addListener = function(listener) {
+              NON_TEMPLATIZED_PARAM: listener;
+            };
+            templatizedEvent.addListener = function(listener) {
+              TEMPLATIZED_PARAM: listener;
+            };
+            """));
+
+    // InstanceObjectType (non-TemplatizedType) with an inherited TemplateTypeMap does not
+    // substitute LISTENER via ObjectType.getPropertyType.
+    Node nonTemplatizedParam =
+        getLabeledStatement("NON_TEMPLATIZED_PARAM").statementNode.getOnlyChild();
+    assertNode(nonTemplatizedParam).hasJSTypeThat().toStringIsEqualTo("LISTENER");
+
+    // TemplatizedType.getPropertyType substitutes LISTENER.
+    Node templatizedParam = getLabeledStatement("TEMPLATIZED_PARAM").statementNode.getOnlyChild();
+    assertNode(templatizedParam).hasJSTypeThat().toStringIsEqualTo("function(): undefined");
+  }
+
   private static Node createEmptyRoot() {
     Node script = IR.script();
     Node root = IR.root(IR.root(), IR.root(script));

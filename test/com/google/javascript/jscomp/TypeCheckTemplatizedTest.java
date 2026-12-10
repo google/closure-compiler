@@ -1071,4 +1071,80 @@ public final class TypeCheckTemplatizedTest extends TypeCheckTestCase {
         .addDiagnostic("Too many template parameters\nFound 1, required at most 0")
         .run();
   }
+
+  // Locks down existing SubtypeChecker.checkPropertyPresence behavior: it calls
+  // ObjectType.getPropertyType, which does not substitute inherited TemplateTypeMaps on
+  // non-TemplatizedType InstanceObjectTypes (UAChartHandler, StringBox), unlike
+  // TemplatizedType.getPropertyType. As a result, `h1 = u` and `b1 = {x: 123}` emit no
+  // diagnostics, whereas `h2 = t` and `b2 = {x: 123}` do.
+  @Test
+  public void testStructuralSubtypingNonTemplatizedSubclassAndRecordExtensionParity() {
+    newTest()
+        .addSource(
+            """
+            /** @record */
+            function ChartSpecHandler() {}
+            /** @param {?} s @return {!BaseChartController<!Object, ?>} */
+            ChartSpecHandler.prototype.updateController = function(s) {};
+
+            /** @abstract @template T, DataType */
+            class BaseChartController {}
+
+            /** @abstract @extends {BaseChartController<ViewType, DataType>} @template DataType, ViewType */
+            class StandardChartController extends BaseChartController {}
+
+            class UAView {}
+            class UAPayload {}
+
+            /** @extends {StandardChartController<!UAPayload, !UAView>} */
+            class UAController extends StandardChartController {}
+
+            /** @abstract @implements {ChartSpecHandler} @template SpecType, DataType, ControllerType, ViewType */
+            class StandardChartHandler {
+              /** @override @param {SpecType} s @return {ControllerType} */
+              updateController(s) {}
+            }
+
+            /** @extends {StandardChartHandler<?, !UAPayload, !UAController, !UAView>} */
+            class UAChartHandler extends StandardChartHandler {}
+
+            const u = new UAChartHandler();
+            /** @type {!ChartSpecHandler} */
+            const h1 = u;
+            /** @type {!StandardChartHandler<?, !UAPayload, !UAController, !UAView>} */
+            const t = u;
+            /** @type {!ChartSpecHandler} */
+            const h2 = t;
+
+            /** @record @template T */
+            function Box() {}
+            /** @type {T} */
+            Box.prototype.x;
+
+            /** @record @extends {Box<string>} */
+            function StringBox() {}
+
+            /** @type {!StringBox} */
+            const b1 = {x: 123};
+            /** @type {!Box<string>} */
+            const b2 = {x: 123};
+            """)
+        .addDiagnostic(
+            """
+            initializing variable
+            found   : StandardChartHandler<?,UAPayload,UAController,UAView>
+            required: ChartSpecHandler
+            missing : []
+            mismatch: [updateController]
+            """)
+        .addDiagnostic(
+            """
+            initializing variable
+            found   : {x: number}
+            required: Box<string>
+            missing : []
+            mismatch: [x]
+            """)
+        .run();
+  }
 }

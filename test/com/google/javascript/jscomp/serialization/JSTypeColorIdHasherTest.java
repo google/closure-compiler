@@ -470,4 +470,53 @@ public final class JSTypeColorIdHasherTest extends CompilerTestCase {
 
     assertThat(propId).isNotEqualTo(plainId);
   }
+
+  @Test
+  public void haveSameIds_anonymousCtorWithAndWithoutPrototypeAccess() {
+    // 1. Accessing `B.prototype` during TypeCheck materializes the lazy "prototype" slot on
+    //    `function(new:Foo): ?`.
+    testSame(
+        """
+        /** @constructor */
+        function Foo() {}
+
+        /** @return {function(new:Foo): ?} */
+        function makeCtor() {
+          return Foo;
+        }
+
+        const B = makeCtor();
+        void B.prototype;
+        TARGET: B;
+        """);
+    Compiler compilerWith = getLastCompiler();
+    JSType bTypeWith = compilerWith.getTopScope().getSlot("B").getType();
+    assertThat(bTypeWith.isFunctionType()).isTrue();
+    assertThat(bTypeWith.toMaybeObjectType().getOwnPropertyNames()).contains("prototype");
+    ColorId hashedIdWith = labelToColorId.get("TARGET");
+
+    // 2. Negative control: without `B.prototype`, the slot remains uninitialized, while
+    //    JSTypeColorIdHasher produces the same ColorId because lazy "prototype" is excluded.
+    testSame(
+        """
+        /** @constructor */
+        function Foo() {}
+
+        /** @return {function(new:Foo): ?} */
+        function makeCtor() {
+          return Foo;
+        }
+
+        const B = makeCtor();
+        void B;
+        TARGET: B;
+        """);
+    Compiler compilerWithout = getLastCompiler();
+    JSType bTypeWithout = compilerWithout.getTopScope().getSlot("B").getType();
+    assertThat(bTypeWithout.isFunctionType()).isTrue();
+    assertThat(bTypeWithout.toMaybeObjectType().getOwnPropertyNames()).doesNotContain("prototype");
+    ColorId hashedIdWithout = labelToColorId.get("TARGET");
+
+    assertThat(hashedIdWith).isEqualTo(hashedIdWithout);
+  }
 }
