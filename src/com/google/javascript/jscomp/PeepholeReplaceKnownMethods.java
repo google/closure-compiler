@@ -101,6 +101,9 @@ class PeepholeReplaceKnownMethods extends AbstractPeepholeOptimization {
             case "Number" -> {
               return tryFoldKnownNumberMethods(subtree, callTarget);
             }
+            case "String" -> {
+              return tryFoldStringFromCharCode(subtree, callTarget);
+            }
             default -> {}
           }
         }
@@ -111,6 +114,31 @@ class PeepholeReplaceKnownMethods extends AbstractPeepholeOptimization {
     }
 
     return subtree;
+  }
+
+  private Node tryFoldStringFromCharCode(Node subtree, Node callTarget) {
+    if (!callTarget.getString().equals("fromCharCode")) {
+      return subtree;
+    }
+
+    StringBuilder result = new StringBuilder();
+    for (Node arg = callTarget.getNext(); arg != null; arg = arg.getNext()) {
+      if (!NodeUtil.isNumericLiteral(arg)) {
+        return subtree;
+      }
+      // Narrowing the ToInt32 result to char keeps the low 16 bits, as required by ToUint16.
+      result.append((char) ecmascriptToInt32(NodeUtil.getNumericLiteralValue(arg)));
+    }
+
+    Node replacement = IR.string(result.toString()).srcref(subtree);
+    // Include escapes and the full built-in name when comparing the compact output.
+    int callSize = new CodePrinter.Builder(subtree).build().length();
+    if (new CodePrinter.Builder(replacement).build().length() > callSize) {
+      return subtree;
+    }
+    subtree.replaceWith(replacement);
+    reportChangeToEnclosingScope(replacement);
+    return replacement;
   }
 
   /** Tries to evaluate a method on the Array object */
