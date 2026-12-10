@@ -1348,7 +1348,7 @@ public final class ConformanceRules {
                   compiler, n.getParent(), r.restrictedCallType, isCallInvocation)) {
             return ConformanceResult.POSSIBLE_VIOLATION_DUE_TO_LOOSE_TYPES;
           }
-        } else if (targetType.isSubtypeOf(methodClassType)) {
+        } else if (!targetType.isEmptyType() && targetType.isSubtypeOf(methodClassType)) {
           if (!ConformanceUtil.validateCall(
               compiler, n.getParent(), r.restrictedCallType, isCallInvocation)) {
             return ConformanceResult.VIOLATION;

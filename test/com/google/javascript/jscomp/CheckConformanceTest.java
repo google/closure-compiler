@@ -4858,6 +4858,11 @@ public final class CheckConformanceTest extends CompilerTestCase {
     testWarning(code + "new C().m?.('str');", CheckConformance.CONFORMANCE_VIOLATION);
     testWarning(code + "new C()?.m.call(new C(), 'str');", CheckConformance.CONFORMANCE_VIOLATION);
 
+    // A receiver narrowed to null or undefined restricts to NO_TYPE, which is a subtype of every
+    // type. These calls never run, so they aren't violations.
+    testNoWarning(code + "const x = null; x?.m('str');");
+    testNoWarning(code + "undefined?.m('str');");
+
     configuration =
         """
         requirement: {
