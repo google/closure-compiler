@@ -18,7 +18,6 @@ package com.google.javascript.jscomp;
 import static com.google.common.collect.ImmutableSortedMap.toImmutableSortedMap;
 import static java.util.Comparator.naturalOrder;
 
-import com.google.common.annotations.VisibleForTesting;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSortedMap;
 import com.google.gson.Gson;
@@ -56,7 +55,6 @@ public final class DiagnosticToSuppressionMapper {
     }
   }
 
-  @VisibleForTesting
   ImmutableSortedMap<String, String> createSuppressionMap() {
     Set<String> validSuppressions = new HashSet<>(this.validSuppressions);
     // deprecated in favor of "visibility"

@@ -345,7 +345,15 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
   /** Creates a message formatter instance corresponding to the value of {@link CompilerOptions}. */
   private MessageFormatter createMessageFormatter() {
     boolean colorize = options.shouldColorizeErrorOutput();
-    return options.getErrorFormat().toFormatter(this, colorize);
+    MessageFormatter formatter = options.getErrorFormat().toFormatter(this, colorize);
+    if (options.shouldShowSuppressionHints()
+        && formatter instanceof LightweightMessageFormatter textFormatter) {
+      textFormatter.setSuppressionHints(
+          new DiagnosticToSuppressionMapper(
+                  ParserRunner.getSuppressionNames(), DiagnosticGroups.getRegisteredGroups())
+              .createSuppressionMap());
+    }
+    return formatter;
   }
 
   private void initExperimentalOutputFeatureSetOptions(CompilerOptions options) {

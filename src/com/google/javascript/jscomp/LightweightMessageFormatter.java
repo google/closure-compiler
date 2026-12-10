@@ -22,6 +22,7 @@ import static java.lang.Math.max;
 import static java.lang.Math.min;
 
 import com.google.common.base.Splitter;
+import com.google.common.collect.ImmutableMap;
 import com.google.debugging.sourcemap.proto.Mapping.OriginalMapping;
 import com.google.errorprone.annotations.CanIgnoreReturnValue;
 import com.google.javascript.jscomp.SourceExcerptProvider.ExcerptFormatter;
@@ -41,6 +42,7 @@ public final class LightweightMessageFormatter extends AbstractMessageFormatter 
       new LineNumberingFormatter();
   private boolean includeLocation = true;
   private boolean includeLevel = true;
+  private ImmutableMap<String, String> suppressionHints = ImmutableMap.of();
   private static final int MAX_MULTILINE_ERROR_LENGTH = 4; // must be even.
 
   /**
@@ -75,6 +77,10 @@ public final class LightweightMessageFormatter extends AbstractMessageFormatter 
   public LightweightMessageFormatter setIncludeLevel(boolean includeLevel) {
     this.includeLevel = includeLevel;
     return this;
+  }
+
+  void setSuppressionHints(ImmutableMap<String, String> suppressionHints) {
+    this.suppressionHints = suppressionHints;
   }
 
   @Override
@@ -128,6 +134,11 @@ public final class LightweightMessageFormatter extends AbstractMessageFormatter 
 
     b.append(maybeEmbolden(boldLine.toString()));
     b.append('\n');
+
+    String suppression = suppressionHints.get(error.type().key);
+    if (suppression != null) {
+      b.append("  To suppress this diagnostic, use @suppress {").append(suppression).append("}\n");
+    }
 
     // For reverse-mapped sources, fall back to a single line excerpt because the excerpt length
     // cannot be reliably mapped.

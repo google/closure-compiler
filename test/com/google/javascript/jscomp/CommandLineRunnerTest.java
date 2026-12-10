@@ -3929,6 +3929,50 @@ Expected --production_instrumentation_array_name to be set when --instrument_for
   }
 
   @Test
+  public void testShowsSuppressionHintWhenEnabled() {
+    args.add("--jscomp_warning=uselessCode");
+    args.add("--show_suppression_hints");
+
+    test("function f() { return; alert('unreachable'); }", CheckUnreachableCode.UNREACHABLE_CODE);
+
+    assertThat(new String(errReader.toByteArray(), UTF_8))
+        .contains("To suppress this diagnostic, use @suppress {uselessCode}");
+  }
+
+  @Test
+  public void testSuppressionHintsHiddenByDefault() {
+    args.add("--jscomp_warning=uselessCode");
+
+    test("function f() { return; alert('unreachable'); }", CheckUnreachableCode.UNREACHABLE_CODE);
+
+    String diagnostics = new String(errReader.toByteArray(), UTF_8);
+    assertThat(diagnostics).contains("WARNING - [JSC_UNREACHABLE_CODE] unreachable code");
+    assertThat(diagnostics).doesNotContain("@suppress");
+  }
+
+  @Test
+  public void testNoSuppressionHintForParseError() {
+    args.add("--show_suppression_hints");
+
+    test("var x = ", RhinoErrorReporter.PARSE_ERROR);
+
+    assertThat(new String(errReader.toByteArray(), UTF_8)).doesNotContain("@suppress");
+  }
+
+  @Test
+  public void testSuppressionHintsOmittedFromJsonDiagnostics() {
+    args.add("--jscomp_warning=uselessCode");
+    args.add("--show_suppression_hints");
+    args.add("--error_format=JSON");
+
+    test("function f() { return; alert('unreachable'); }", CheckUnreachableCode.UNREACHABLE_CODE);
+
+    String diagnostics = new String(errReader.toByteArray(), UTF_8);
+    assertThat(diagnostics).contains("\"key\":\"JSC_UNREACHABLE_CODE\"");
+    assertThat(diagnostics).doesNotContain("@suppress");
+  }
+
+  @Test
   public void testExpectedDiagnostics_matchErrorAndWarning() {
     args.add("--jscomp_error=checkTypes");
     args.add("--jscomp_warning=uselessCode");
