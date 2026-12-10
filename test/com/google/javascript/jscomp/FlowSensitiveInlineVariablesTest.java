@@ -1122,6 +1122,25 @@ public final class FlowSensitiveInlineVariablesTest extends CompilerTestCase {
   }
 
   @Test
+  public void testDestructuringEvaluationOrder_earlierNestedPatternWritesDependency_knownBug() {
+    // `[x]` is written before the default value `y` is evaluated, so `y` can't be replaced with
+    // `x`.
+    // TODO(b/586571469): This is wrong: `y` should not be inlined.
+    inline(
+        "var x = 1; if (true) { x = 2; } var y = x; var z; [[x], z = y] = [[3]]; print(z);",
+        "var x = 1; if (true) { x = 2; } var y    ; var z; [[x], z = x] = [[3]]; print(z);");
+    noInline("var x = 1; if (true) { x = 2; } var y = x; var z; ({a: {x}, z = y} = {}); print(z);");
+  }
+
+  @Test
+  public void
+      testDestructuringEvaluationOrder_defaultValueEvaluatedBeforeNameTargetWritten_knownBug() {
+    // In `[x = y]`, the default value `y` is evaluated before `x` is written.
+    // TODO(b/586571469): `y` could be inlined here.
+    noInline("var x = 1; if (true) { x = 2; } var y = x; [x = y] = [];");
+  }
+
+  @Test
   public void testDestructuringWithSideEffects() {
     noInline("function f() { x++; }  var x = 2; var {y = x} = {key: f()}");
 
