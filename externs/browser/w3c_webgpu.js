@@ -819,6 +819,8 @@ GPUCompilationInfo.prototype.messages;
 function GPUPipelineLayoutDescriptor() {}
 /** @type {!Array<!GPUBindGroupLayout|null>} */
 GPUPipelineLayoutDescriptor.prototype.bindGroupLayouts;
+/** @type {!GPUSize32|undefined} */
+GPUPipelineLayoutDescriptor.prototype.immediateSize;
 
 /**
  * @constructor
