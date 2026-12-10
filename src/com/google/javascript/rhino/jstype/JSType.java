@@ -1550,6 +1550,11 @@ public abstract class JSType {
     return this.resolveResult != null;
   }
 
+  /** Returns the cached resolution result if resolved, or {@code this} if not yet resolved. */
+  final JSType getResolvedOrSelf() {
+    return this.resolveResult != null ? this.resolveResult : this;
+  }
+
   /** Returns whether the type has undergone resolution and resolved to a "useful" type. */
   public final boolean isSuccessfullyResolved() {
     return isResolved() && !isNoResolvedType();

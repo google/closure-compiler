@@ -49,6 +49,9 @@ import com.google.javascript.jscomp.base.Tri;
 import com.google.javascript.rhino.testing.Asserts;
 import com.google.javascript.rhino.testing.BaseJSTypeTestCase;
 import com.google.javascript.rhino.testing.MapBasedScope;
+import com.google.javascript.rhino.testing.TestErrorReporter;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -549,7 +552,7 @@ public class UnionTypeTest extends BaseJSTypeTestCase {
   }
 
   @Test
-  public void testUnionResolvePreservesOriginalAlternateIdentities() {
+  public void testUnionResolveUsesResolvedAlternates() {
     JSTypeRegistry reg =
         new JSTypeRegistry(errorReporter, ImmutableSet.of("xid.String", "ns.MissingCtor"));
     JSType strType = reg.getNativeType(JSTypeNative.STRING_TYPE);
@@ -585,28 +588,120 @@ public class UnionTypeTest extends BaseJSTypeTestCase {
     Correspondence<JSType, JSType> isSameInstance =
         Correspondence.from(JSCompObjects::identical, "is same instance as");
 
-    assertThat(origMap.resolve(errorReporter)).isNotSameInstanceAs(origMap);
-    assertThat(uTypedef.getAlternates()).comparingElementsUsing(isSameInstance).contains(origMap);
+    JSType resolvedMap = origMap.resolve(errorReporter);
+    assertThat(resolvedMap).isNotSameInstanceAs(origMap);
+    assertThat(uTypedef.getAlternates())
+        .comparingElementsUsing(isSameInstance)
+        .containsExactly(resolvedMap, voidType);
 
-    assertThat(origObj.resolve(errorReporter)).isNotSameInstanceAs(origObj);
-    assertThat(uParam.getAlternates()).comparingElementsUsing(isSameInstance).contains(origObj);
+    JSType resolvedObj = origObj.resolve(errorReporter);
+    assertThat(resolvedObj).isNotSameInstanceAs(origObj);
+    assertThat(uParam.getAlternates()).comparingElementsUsing(isSameInstance).contains(resolvedObj);
     JSType uParamObj =
         uParam.getAlternates().stream()
-            .filter(t -> JSCompObjects.identical(t, origObj))
+            .filter(t -> JSCompObjects.identical(t, resolvedObj))
             .findFirst()
             .orElseThrow();
-    assertThat(uParamObj.toMaybeTemplatizedType().getTemplateTypes().get(0).isNamedType()).isTrue();
+    JSType uParamTemplateArg = uParamObj.toMaybeTemplatizedType().getTemplateTypes().get(0);
+    assertThat(uParamTemplateArg.isNoResolvedType()).isTrue();
+    assertThat(uParamTemplateArg.isNamedType()).isFalse();
 
-    assertThat(uFwd.getAlternates()).comparingElementsUsing(isSameInstance).contains(fwdNamed);
-    JSType uFwdNamed =
-        uFwd.getAlternates().stream()
-            .filter(t -> JSCompObjects.identical(t, fwdNamed))
-            .findFirst()
-            .orElseThrow();
-    assertThat(uFwdNamed.getPossibleToBooleanOutcomes()).isEqualTo(BooleanLiteralSet.TRUE);
-    JSType resolvedFwd = fwdNamed.resolve(errorReporter);
-    assertThat(resolvedFwd.isNoResolvedType()).isTrue();
-    assertThat(resolvedFwd.getPossibleToBooleanOutcomes()).isEqualTo(BooleanLiteralSet.BOTH);
+    // NamedType alternates resolve in place and keep their NamedType wrapper inside unions.
+    assertThat(uFwd.getAlternates())
+        .comparingElementsUsing(isSameInstance)
+        .containsExactly(voidType, fwdNamed);
+    assertThat(fwdNamed.isNamedType()).isTrue();
+    assertThat(fwdNamed.isNoResolvedType()).isTrue();
+    assertThat(fwdNamed.getReferenceName()).isEqualTo("ns.MissingCtor");
+
+    // An unrecognized NamedType inside a union must also stay wrapped instead of collapsing the
+    // union to UNKNOWN_TYPE.
+    TestErrorReporter unknownReporter = new TestErrorReporter();
+    JSTypeRegistry unknownReg = new JSTypeRegistry(unknownReporter);
+    JSType unknownVoid = unknownReg.getNativeType(JSTypeNative.VOID_TYPE);
+    NamedType unknownNamed;
+    JSType unknownUnion;
+    try (JSTypeResolver.Closer closer = unknownReg.getResolver().openForDefinition()) {
+      unknownNamed =
+          (NamedType) unknownReg.createNamedType(EMPTY_SCOPE, "ns.Undeclared", "d.js", 1, 0);
+      unknownUnion = unknownReg.createUnionType(unknownVoid, unknownNamed);
+    }
+    assertThat(unknownUnion.isUnionType()).isTrue();
+    assertThat(unknownUnion.toMaybeUnionType().getAlternates())
+        .comparingElementsUsing(isSameInstance)
+        .containsExactly(unknownVoid, unknownNamed);
+    assertThat(unknownNamed.isNamedType()).isTrue();
+    assertThat(unknownNamed.isUnknownType()).isTrue();
+    assertThat(unknownNamed.getReferenceName()).isEqualTo("ns.Undeclared");
+  }
+
+  @Test
+  public void testUnionGetAlternatesDuringResolutionUsesResolvedAlternates() {
+    JSTypeRegistry reg =
+        new JSTypeRegistry(
+            errorReporter, ImmutableSet.of("ns.ResolvedFwd", "ns.Trigger", "ns.Other"));
+    JSType strType = reg.getNativeType(JSTypeNative.STRING_TYPE);
+    JSType voidType = reg.getNativeType(JSTypeNative.VOID_TYPE);
+    ObjectType arrType = reg.getNativeObjectType(JSTypeNative.ARRAY_TYPE);
+
+    TemplatizedType origArr;
+    NamedType resolvedFwdNamed;
+    NamedType otherUnresolved;
+    UnionType partialUnion;
+    UnionType readyUnion;
+    AtomicBoolean callbackRan = new AtomicBoolean(false);
+    AtomicReference<ImmutableList<JSType>> midPartialAlternates = new AtomicReference<>();
+    AtomicReference<ImmutableList<JSType>> midReadyAlternates = new AtomicReference<>();
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      JSType strAlias = reg.createNamedType(EMPTY_SCOPE, "StrAlias", "a.js", 1, 0);
+      origArr = reg.createTemplatizedType(arrType, ImmutableList.of(strAlias));
+      reg.declareType(null, "StrAlias", strType);
+      resolvedFwdNamed =
+          (NamedType) reg.createNamedType(EMPTY_SCOPE, "ns.ResolvedFwd", "a.js", 1, 0);
+      NamedType triggerNamed =
+          (NamedType) reg.createNamedType(EMPTY_SCOPE, "ns.Trigger", "a.js", 2, 0);
+      otherUnresolved = (NamedType) reg.createNamedType(EMPTY_SCOPE, "ns.Other", "a.js", 3, 0);
+      partialUnion =
+          (UnionType) reg.createUnionType(voidType, origArr, resolvedFwdNamed, otherUnresolved);
+      readyUnion = (UnionType) reg.createUnionType(voidType, origArr, resolvedFwdNamed);
+      // Read alternates before resolution completes so the initial resolved-count baseline is set.
+      assertThat(partialUnion.getAlternates()).hasSize(4);
+      assertThat(readyUnion.getAlternates()).hasSize(3);
+
+      // FIFO resolution resolves strAlias, origArr, and resolvedFwdNamed first, then runs
+      // triggerNamed's validator before otherUnresolved, partialUnion, or readyUnion resolve.
+      assertThat(
+              triggerNamed.setValidator(t -> {
+                callbackRan.set(true);
+                assertThat(origArr.isResolved()).isTrue();
+                assertThat(resolvedFwdNamed.isResolved()).isTrue();
+                assertThat(resolvedFwdNamed.getResolvedOrSelf())
+                    .isNotSameInstanceAs(resolvedFwdNamed);
+                assertThat(otherUnresolved.isResolved()).isFalse();
+                assertThat(partialUnion.isResolved()).isFalse();
+                assertThat(readyUnion.isResolved()).isFalse();
+                midPartialAlternates.set(partialUnion.getAlternates());
+                midReadyAlternates.set(readyUnion.getAlternates());
+                return true;
+              }))
+          .isTrue();
+    }
+
+    assertThat(callbackRan.get()).isTrue();
+    Correspondence<JSType, JSType> isSameInstance =
+        Correspondence.from(JSCompObjects::identical, "is same instance as");
+    JSType resolvedArr = origArr.resolve(errorReporter);
+    assertThat(resolvedArr).isNotSameInstanceAs(origArr);
+
+    assertThat(midPartialAlternates.get())
+        .comparingElementsUsing(isSameInstance)
+        .containsExactly(voidType, resolvedArr, resolvedFwdNamed, otherUnresolved);
+    assertThat(midReadyAlternates.get())
+        .comparingElementsUsing(isSameInstance)
+        .containsExactly(voidType, resolvedArr, resolvedFwdNamed);
+    assertThat(readyUnion.getAlternates())
+        .comparingElementsUsing(isSameInstance)
+        .containsExactly(voidType, resolvedArr, resolvedFwdNamed);
   }
 
   @Test

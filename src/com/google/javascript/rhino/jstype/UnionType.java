@@ -158,7 +158,13 @@ public final class UnionType extends JSType {
       if (resolvedAlternates != this.resolvedAlternatesAtLastBuild) {
         this.resolvedAlternatesAtLastBuild = resolvedAlternates;
 
-        Builder b = new Builder(this).addAlternates(this.alternates);
+        Builder b = new Builder(this);
+        for (int i = 0; i < this.alternates.size(); i++) {
+          JSType alternate = this.alternates.get(i);
+          // NamedType resolves in place by updating its referencedType; preserve the wrapper so
+          // unresolved NamedTypes keep their original name and do not collapse unions to UNKNOWN.
+          b.addAlternate(alternate.isNamedType() ? alternate : alternate.getResolvedOrSelf());
+        }
         // Double checked rebuilds, in case the union is involved in a cycle.
         if (!this.isResolved() && !this.alternatesResolvedBeforeBuild) {
           b.build();
@@ -609,10 +615,28 @@ public final class UnionType extends JSType {
       return this;
     }
 
-    for (int i = 0; i < this.alternates.size(); i++) {
-      this.alternates.get(i).resolve(reporter);
+    ImmutableList<JSType> currentAlternates = this.alternates;
+    int size = currentAlternates.size();
+    List<JSType> resolvedAlternates = null;
+    for (int i = 0; i < size; i++) {
+      JSType original = currentAlternates.get(i);
+      JSType resolved = original.resolve(reporter);
+      // NamedType resolves in place by updating its referencedType; preserve the wrapper so
+      // unresolved NamedTypes keep their original name and do not collapse unions to UNKNOWN.
+      JSType replacement = original.isNamedType() ? original : resolved;
+      if (resolvedAlternates == null && !identical(replacement, original)) {
+        resolvedAlternates = new ArrayList<>(size);
+        for (int j = 0; j < i; j++) {
+          resolvedAlternates.add(currentAlternates.get(j));
+        }
+      }
+      if (resolvedAlternates != null) {
+        resolvedAlternates.add(replacement);
+      }
     }
-    return new Builder(this).addAlternates(this.alternates).build();
+    return new Builder(this)
+        .addAlternates(resolvedAlternates != null ? resolvedAlternates : currentAlternates)
+        .build();
   }
 
   @Override
@@ -867,7 +891,7 @@ public final class UnionType extends JSType {
             if (isSubtype(alternate, current)) {
               // case 1, 2
               return this;
-              }
+            }
             // case 3: leave current, add alternate
           } else if (!alternate.isTemplatizedType()) {
             if (isSubtype(current, alternate)) {
