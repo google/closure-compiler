@@ -4912,4 +4912,146 @@ public final class CodePrinterTest extends CodePrinterTestBase {
     assertThat(printNode(parse("class C extends (a ??= b) {}")))
         .isEqualTo("class C extends(a??=b){}");
   }
+
+  @Test
+  public void testNonGenericSubclassDoesNotEmitInheritedTemplateKey() {
+    // NonGenericSubclass inherits BaseType from BaseWithTemplate<string>; TypedCodeGenerator must
+    // not re-emit the inherited @template key on the subclass.
+    assertTypeAnnotations(
+        """
+        /**
+         * @constructor
+         * @template BaseType
+         */
+        function BaseWithTemplate() {}
+        /**
+         * @constructor
+         * @extends {BaseWithTemplate<string>}
+         */
+        function NonGenericSubclass() {}
+        """,
+        """
+        /**
+         * @constructor
+         * @template BaseType
+         */
+        function BaseWithTemplate() {
+        }
+        /**
+         * @extends {BaseWithTemplate}
+         * @constructor
+         */
+        function NonGenericSubclass() {
+        }
+        """);
+  }
+
+  @Test
+  public void testGenericSubclassEmitsOnlyOwnTemplateKey() {
+    // GenericSubclass declares @template OwnType while extending BaseWithTemplate<string> and
+    // implementing InterfaceWithTemplate<string>; only OwnType should be emitted.
+    assertTypeAnnotations(
+        """
+        /**
+         * @constructor
+         * @template BaseType
+         */
+        function BaseWithTemplate() {}
+        /**
+         * @interface
+         * @template InterfaceType
+         */
+        function InterfaceWithTemplate() {}
+        /**
+         * @constructor
+         * @extends {BaseWithTemplate<string>}
+         * @implements {InterfaceWithTemplate<string>}
+         * @template OwnType
+         */
+        function GenericSubclass() {}
+        """,
+        """
+        /**
+         * @constructor
+         * @template BaseType
+         */
+        function BaseWithTemplate() {
+        }
+        /**
+         * @interface
+         * @template InterfaceType
+         */
+        function InterfaceWithTemplate() {
+        }
+        /**
+         * @extends {BaseWithTemplate}
+         * @implements {InterfaceWithTemplate<string>}
+         * @constructor
+         * @template OwnType
+         */
+        function GenericSubclass() {
+        }
+        """);
+  }
+
+  @Test
+  public void testClassAndMethodsEmitOnlyOwnTemplateKeys() {
+    // ES6 classes and their methods must emit only their own @template keys, omitting keys
+    // inherited from the superclass, implemented interfaces, or enclosing class.
+    assertTypeAnnotations(
+        """
+        /**
+         * @constructor
+         * @template BaseType
+         */
+        function BaseWithTemplate() {}
+        /**
+         * @interface
+         * @template InterfaceType
+         */
+        function InterfaceWithTemplate() {}
+        /**
+         * @extends {BaseWithTemplate<string>}
+         * @implements {InterfaceWithTemplate<string>}
+         * @template ClassType
+         */
+        class GenericClass extends BaseWithTemplate {
+          nonGenericMethod() {}
+          /** @template MethodType */
+          genericMethod() {}
+        }
+        """,
+        """
+        /**
+         * @constructor
+         * @template BaseType
+         */
+        function BaseWithTemplate() {
+        }
+        /**
+         * @interface
+         * @template InterfaceType
+         */
+        function InterfaceWithTemplate() {
+        }
+        /**
+         * @extends {BaseWithTemplate}
+         * @implements {InterfaceWithTemplate<string>}
+         * @template ClassType
+         */
+        class GenericClass extends BaseWithTemplate {
+          /**
+           * @return {undefined}
+           */
+          nonGenericMethod() {
+          }
+          /**
+           * @template MethodType
+           * @return {undefined}
+           */
+          genericMethod() {
+          }
+        }
+        """);
+  }
 }

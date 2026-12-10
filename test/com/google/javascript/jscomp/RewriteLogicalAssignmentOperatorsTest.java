@@ -15,6 +15,14 @@
  */
 package com.google.javascript.jscomp;
 
+import static com.google.common.truth.Truth.assertThat;
+
+import com.google.common.collect.ImmutableList;
+import com.google.javascript.jscomp.CompilerOptions.LanguageMode;
+import com.google.javascript.rhino.Node;
+import com.google.javascript.rhino.Token;
+import com.google.javascript.rhino.jstype.JSType;
+import com.google.javascript.rhino.jstype.JSTypeNative;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -292,5 +300,36 @@ public final class RewriteLogicalAssignmentOperatorsTest extends CompilerTestCas
                   [$jscomp$logical$assign$tmpindexm1146332801$0] = 1);
             };
             """));
+  }
+
+  @Test
+  public void testLhsNameLogicalAssignAttachesJsTypeAfterTypeChecking() {
+    Compiler compiler = new Compiler();
+    CompilerOptions options = new CompilerOptions();
+    options.setLanguageIn(LanguageMode.ECMASCRIPT_NEXT);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT_2019);
+    compiler.init(
+        ImmutableList.of(SourceFile.fromCode("externs.js", "")),
+        ImmutableList.of(SourceFile.fromCode("test.js", "let x = null; x ??= 42;")),
+        options);
+    compiler.parseInputs();
+    JSType numberType = compiler.getTypeRegistry().getNativeType(JSTypeNative.NUMBER_TYPE);
+    compiler.setTypeCheckingHasRun(true);
+
+    Node externsRoot = compiler.getExternsRoot();
+    Node jsRoot = compiler.getJsRoot();
+    Node script = jsRoot.getFirstChild();
+    Node assignStmt = script.getSecondChild();
+    Node coalesceAssign = assignStmt.getFirstChild();
+    Node rhsLit = coalesceAssign.getLastChild();
+    rhsLit.setJSType(numberType);
+
+    new RewriteLogicalAssignmentOperatorsPass(compiler).process(externsRoot, jsRoot);
+
+    Node rewrittenCoalesce = assignStmt.getFirstChild();
+    assertThat(rewrittenCoalesce.getToken()).isEqualTo(Token.COALESCE);
+    Node synthesizedAssign = rewrittenCoalesce.getLastChild();
+    assertThat(synthesizedAssign.getToken()).isEqualTo(Token.ASSIGN);
+    assertThat(synthesizedAssign.getJSType()).isEqualTo(numberType);
   }
 }

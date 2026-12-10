@@ -15,7 +15,15 @@
  */
 package com.google.javascript.jscomp;
 
+import static com.google.common.truth.Truth.assertThat;
+import static com.google.javascript.rhino.testing.NodeSubject.assertNode;
+
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.javascript.jscomp.AbstractCompiler.LifeCycleStage;
+import com.google.javascript.rhino.Node;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -3001,6 +3009,81 @@ public final class InstrumentAsyncContextTest extends CompilerTestCase {
           }();
         }
         """);
+  }
+
+  @Test
+  public void testReentranceReusesPlaceholderPropagatingArgOriginalName() {
+    Compiler compiler = new Compiler();
+    compiler.init(
+        ImmutableList.of(SourceFile.fromCode("externs.js", EXTERNS)),
+        ImmutableList.of(
+            SourceFile.fromCode(
+                "test.js",
+                """
+                const v = new AsyncContext.Variable();
+                v.run(100, () => {});
+                function* gen(node$0) {
+                  const x = yield node$0;
+                  return x;
+                }
+                async function afn(iter$0) {
+                  for await (const item of iter$0) {
+                    console.log(item);
+                  }
+                }
+                """)),
+        getOptions());
+    compiler.parseInputs();
+    compiler.setLifeCycleStage(LifeCycleStage.NORMALIZED);
+
+    Node externsRoot = compiler.getExternsRoot();
+    Node jsRoot = compiler.getJsRoot();
+
+    Deque<Node> tagStack = new ArrayDeque<>();
+    tagStack.push(jsRoot);
+    while (!tagStack.isEmpty()) {
+      Node cur = tagStack.pop();
+      if (cur.isName()) {
+        if (cur.getString().equals("node$0")) {
+          cur.setOriginalName("node");
+        } else if (cur.getString().equals("iter$0")) {
+          cur.setOriginalName("iter");
+        }
+      }
+      for (Node child = cur.getFirstChild(); child != null; child = child.getNext()) {
+        tagStack.push(child);
+      }
+    }
+
+    getProcessor(compiler).process(externsRoot, jsRoot);
+
+    Deque<Node> stack = new ArrayDeque<>();
+    stack.push(jsRoot);
+    boolean foundResumeCallOrig = false;
+    boolean foundForAwaitBodyOrig = false;
+    while (!stack.isEmpty()) {
+      Node cur = stack.pop();
+      if (cur.isCall()) {
+        Node callee = cur.getFirstChild();
+        if (callee != null && callee.isName() && callee.getString().startsWith("ᵃᶜresume")) {
+          Node arg = callee.getNext();
+          if (arg != null && arg.isYield()) {
+            assertNode(cur).hasOriginalName("node");
+            foundResumeCallOrig = true;
+          }
+        }
+      }
+      if (cur.isForAwaitOf()) {
+        Node body = cur.getLastChild();
+        assertNode(body).hasOriginalName("iter");
+        foundForAwaitBodyOrig = true;
+      }
+      for (Node child = cur.getFirstChild(); child != null; child = child.getNext()) {
+        stack.push(child);
+      }
+    }
+    assertThat(foundResumeCallOrig).isTrue();
+    assertThat(foundForAwaitBodyOrig).isTrue();
   }
 }
 

@@ -16,12 +16,16 @@
 
 package com.google.javascript.jscomp;
 
+import static com.google.common.truth.Truth.assertThat;
 import static com.google.javascript.jscomp.ConvertChunksToESModules.ASSIGNMENT_TO_IMPORT;
 import static com.google.javascript.jscomp.ConvertChunksToESModules.DYNAMIC_IMPORT_CALLBACK_FN;
 import static com.google.javascript.jscomp.ConvertChunksToESModules.UNABLE_TO_COMPUTE_RELATIVE_PATH;
 import static com.google.javascript.jscomp.ConvertChunksToESModules.UNRECOGNIZED_DYNAMIC_IMPORT_CALLBACK;
 import static com.google.javascript.jscomp.deps.ModuleLoader.LOAD_WARNING;
 
+import com.google.common.collect.ImmutableList;
+import com.google.javascript.jscomp.parsing.parser.FeatureSet;
+import com.google.javascript.jscomp.parsing.parser.FeatureSet.Feature;
 import com.google.javascript.jscomp.testing.JSChunkGraphBuilder;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -451,5 +455,23 @@ public final class ConvertChunksToESModulesTest extends CompilerTestCase {
             .withMessage(
                 "Dynamic import callback encountered wih an invalid format. "
                     + "Unable to find valid callback function."));
+  }
+
+  @Test
+  public void testConvertChunksToEsModulesAddsModulesToAllowableFeatures() {
+    Compiler compiler = new Compiler();
+    JSChunk[] chunks = JSChunkGraphBuilder.forStar().addChunk("var a = 1;").addChunk("a;").build();
+    compiler.initChunks(ImmutableList.of(), ImmutableList.copyOf(chunks), new CompilerOptions());
+    compiler.parseInputs();
+    assertThat(compiler.getErrors()).isEmpty();
+
+    compiler.setAllowableFeatures(FeatureSet.ES5);
+    assertThat(compiler.getAllowableFeatures().contains(Feature.MODULES)).isFalse();
+
+    ConvertChunksToESModules pass = new ConvertChunksToESModules(compiler);
+    pass.process(compiler.getExternsRoot(), compiler.getJsRoot());
+
+    assertThat(compiler.getErrors()).isEmpty();
+    assertThat(compiler.getAllowableFeatures().contains(Feature.MODULES)).isTrue();
   }
 }

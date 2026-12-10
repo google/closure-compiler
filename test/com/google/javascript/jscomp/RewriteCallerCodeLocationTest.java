@@ -16,12 +16,17 @@
 
 package com.google.javascript.jscomp;
 
+import static com.google.common.truth.Truth.assertThat;
 import static com.google.javascript.jscomp.RewriteCallerCodeLocation.JSC_ANONYMOUS_FUNCTION_CODE_LOCATION_ERROR;
 import static com.google.javascript.jscomp.RewriteCallerCodeLocation.JSC_CALLER_LOCATION_MISUSE_ERROR;
 import static com.google.javascript.jscomp.RewriteCallerCodeLocation.JSC_CALLER_LOCATION_POSITION_ERROR;
 import static com.google.javascript.jscomp.RewriteCallerCodeLocation.JSC_UNDEFINED_CODE_LOCATION_ERROR;
 
+import com.google.common.collect.ImmutableList;
+import com.google.javascript.jscomp.CompilerOptions.LanguageMode;
 import com.google.javascript.rhino.Node;
+import com.google.javascript.rhino.jstype.JSType;
+import com.google.javascript.rhino.jstype.JSTypeNative;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
@@ -482,5 +487,38 @@ public final class RewriteCallerCodeLocationTest extends CompilerTestCase {
             """),
         srcs("signal();"),
         expected("signal(goog.callerLocationIdInternalDoNotCallOrElse('testcode:1:0'));"));
+  }
+
+  @Test
+  public void testRewrittenCallerLocationAttachesJsTypesInStage1JsTypeMode() {
+    Compiler compiler = new Compiler();
+    CompilerOptions options = new CompilerOptions();
+    options.setLanguageIn(LanguageMode.ECMASCRIPT_NEXT);
+    compiler.init(
+        ImmutableList.of(
+            SourceFile.fromCode(
+                "externs.js", "var goog = {}; goog.callerLocation = function() {};")),
+        ImmutableList.of(
+            SourceFile.fromCode(
+                "app.js", "function signal(val, here = goog.callerLocation()) {} signal(0);")),
+        options);
+    compiler.parseInputs();
+    JSType unknownType = compiler.getTypeRegistry().getNativeType(JSTypeNative.UNKNOWN_TYPE);
+    JSType stringType = compiler.getTypeRegistry().getNativeType(JSTypeNative.STRING_TYPE);
+    compiler.setTypeCheckingHasRun(true);
+
+    Node externsRoot = compiler.getExternsRoot();
+    Node jsRoot = compiler.getJsRoot();
+    new RewriteCallerCodeLocation(compiler).process(externsRoot, jsRoot);
+
+    Node script = jsRoot.getFirstChild();
+    Node callStmt = script.getSecondChild();
+    Node signalCall = callStmt.getFirstChild();
+    Node xidCall = signalCall.getLastChild();
+    assertThat(xidCall.isCall()).isTrue();
+    assertThat(xidCall.getJSType()).isEqualTo(unknownType);
+    Node locStr = xidCall.getLastChild();
+    assertThat(locStr.isStringLit()).isTrue();
+    assertThat(locStr.getJSType()).isEqualTo(stringType);
   }
 }

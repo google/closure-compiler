@@ -6443,4 +6443,29 @@ PtTestComponentElement.prototype._abc = function() {
     NodeTraversal.traverse(compiler, compiler.getJsRoot(), finder);
     assertThat(finder.getLocalExports()).contains("myProp");
   }
+
+  @Test
+  public void testRecordTypePropertyDummyVarsPreserveInsertionOrder() {
+    String js =
+        """
+        var FooElement = Polymer({
+          is: 'foo',
+          properties: {
+            /** @type {!Array<?{sectionName: string, keyboardShortcuts: !Array<string>}>} */
+            sectionModel: Object
+          }
+        });
+        """;
+    testExternChanges(
+        externs(INPUT_EXTERNS),
+        srcs(js),
+        expected(
+            """
+            /** @interface */ var PolymerFooElementInterface$m1146332801$0 = function() {};
+            /** @type {{sectionName:?}} */ var PolymerDummyVar0;
+            /** @type {{keyboardShortcuts:?}} */ var PolymerDummyVar1;
+            /** @type {?} */ PolymerFooElementInterface$m1146332801$0.prototype.sectionModel;
+            """,
+            INPUT_EXTERNS));
+  }
 }

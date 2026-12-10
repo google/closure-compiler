@@ -7757,4 +7757,27 @@ public final class RewriteClassMembersTest extends CompilerTestCase {
         C.STATIC_INIT$0();
         """);
   }
+
+  @Test
+  public void testTopLevelThisAndArrowThisWithClass() {
+    // Intentionally in a top-level SCRIPT (not a module) so the closest `this`-binding scope root
+    // is ROOT (whose parent is null), exercising Es6NormalizeClasses.visitThisAndSuper without
+    // crashing or rewriting top-level `this`.
+    testSame(
+        """
+        class C {}
+        this.x = 1;
+        """);
+    test(
+        """
+        class C {}
+        const f = () => this;
+        """,
+        """
+        class C {}
+        const f = () => {
+          return this;
+        };
+        """);
+  }
 }

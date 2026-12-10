@@ -23,13 +23,17 @@ import static org.junit.Assert.assertThrows;
 import com.google.common.base.Throwables;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.javascript.jscomp.AbstractCompiler.LifeCycleStage;
 import com.google.javascript.jscomp.CompilerOptions.LanguageMode;
 import com.google.javascript.jscomp.colors.Color;
 import com.google.javascript.jscomp.colors.ColorId;
 import com.google.javascript.jscomp.colors.StandardColors;
+import com.google.javascript.jscomp.js.RuntimeJsLibManager.RuntimeLibraryMode;
 import com.google.javascript.jscomp.testing.CodeSubTree;
 import com.google.javascript.jscomp.testing.TestExternsBuilder;
+import com.google.javascript.rhino.IR;
 import com.google.javascript.rhino.Node;
+import com.google.javascript.rhino.StaticScope;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -1116,5 +1120,59 @@ public class RewriteAsyncFunctionsTest extends CompilerTestCase {
     Throwable root = Throwables.getRootCause(e);
     assertThat(root).isInstanceOf(NullPointerException.class);
     assertThat(root).hasMessageThat().contains("Node.isClass()");
+  }
+
+  @Test
+  public void testProcessPreinitializesTranspilationNamespaceBeforeScriptFeatureGate() {
+    // 1. Output lacks ASYNC_FUNCTIONS (ES2015), plain script without async functions ->
+    //    transpilation namespace is pre-initialized when rewriteAsyncFunctions runs.
+    Compiler compiler = new Compiler();
+    CompilerOptions options = new CompilerOptions();
+    options.setLanguageIn(LanguageMode.ECMASCRIPT_NEXT);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT_2015);
+    options.setRuntimeLibraryMode(RuntimeLibraryMode.RECORD_ONLY);
+    compiler.init(
+        ImmutableList.of(SourceFile.fromCode("externs.js", "")),
+        ImmutableList.of(SourceFile.fromCode("plain.js", "var preExistingGlobal = 1;")),
+        options);
+    compiler.parseInputs();
+    compiler.setLifeCycleStage(LifeCycleStage.NORMALIZED);
+    Node externsRoot = compiler.getExternsRoot();
+    Node jsRoot = compiler.getJsRoot();
+    Node script = jsRoot.getFirstChild();
+
+    PassListBuilder passes = new PassListBuilder(options);
+    TranspilationPasses.addTranspilationPasses(passes, options);
+    assertThat(passes.contains(TranspilationPasses.rewriteAsyncFunctions)).isTrue();
+    TranspilationPasses.rewriteAsyncFunctions.create(compiler).process(externsRoot, jsRoot);
+
+    script.addChildToBack(IR.var(IR.name("addedAfterProcess")));
+    StaticScope ns = compiler.getTranspilationNamespace();
+    assertThat(ns.getOwnSlot("preExistingGlobal")).isNotNull();
+    assertThat(ns.getOwnSlot("addedAfterProcess")).isNull();
+
+    // 2. Output already supports ASYNC_FUNCTIONS (ES2017) -> rewriteAsyncFunctions is not scheduled
+    //    and transpilation namespace is not pre-initialized.
+    Compiler skipCompiler = new Compiler();
+    CompilerOptions skipOptions = new CompilerOptions();
+    skipOptions.setLanguageIn(LanguageMode.ECMASCRIPT_NEXT);
+    skipOptions.setLanguageOut(LanguageMode.ECMASCRIPT_2017);
+    skipOptions.setRuntimeLibraryMode(RuntimeLibraryMode.RECORD_ONLY);
+    skipCompiler.init(
+        ImmutableList.of(SourceFile.fromCode("externs.js", "")),
+        ImmutableList.of(SourceFile.fromCode("plain.js", "var preExistingGlobal = 1;")),
+        skipOptions);
+    skipCompiler.parseInputs();
+    skipCompiler.setLifeCycleStage(LifeCycleStage.NORMALIZED);
+    Node skipScript = skipCompiler.getJsRoot().getFirstChild();
+
+    PassListBuilder skipPasses = new PassListBuilder(skipOptions);
+    TranspilationPasses.addTranspilationPasses(skipPasses, skipOptions);
+    assertThat(skipPasses.contains(TranspilationPasses.rewriteAsyncFunctions)).isFalse();
+
+    skipScript.addChildToBack(IR.var(IR.name("addedAfterProcess")));
+    StaticScope skipNs = skipCompiler.getTranspilationNamespace();
+    assertThat(skipNs.getOwnSlot("preExistingGlobal")).isNotNull();
+    assertThat(skipNs.getOwnSlot("addedAfterProcess")).isNotNull();
   }
 }

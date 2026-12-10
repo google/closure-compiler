@@ -189,4 +189,11 @@ public final class RewriteJsonToModuleTest extends CompilerTestCase {
             "/a/b.js", "/./c/d.js",
             "/server.js", "/client.js");
   }
+
+  @Test
+  public void testInvalidJsonReportsUnexpectedToken() {
+    testError(
+        srcs(SourceFile.fromCode("/bad.json", "{ unquoted: 1 }")),
+        error(RewriteJsonToModule.JSON_UNEXPECTED_TOKEN));
+  }
 }

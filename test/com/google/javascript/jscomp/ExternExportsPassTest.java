@@ -1755,6 +1755,64 @@ public final class ExternExportsPassTest extends CompilerTestCase {
     compileAndExportExterns(librarySource);
   }
 
+  @Test
+  public void testExportNestedSymbolPathPrefixesConstAndLeafJsdoc() {
+    compileAndCheck(
+        """
+        /**
+         * @constructor
+         * @param {number} x
+         */
+        function Foo(x) {}
+        /**
+         * @param {string} y
+         * @return {boolean}
+         */
+        Foo.prototype.bar = function(y) { return y.length > 0; };
+        goog.exportSymbol('a.b.Foo', Foo);
+        goog.exportProperty(Foo.prototype, 'bar', Foo.prototype.bar);
+        /**
+         * @param {number} z
+         * @return {string}
+         */
+        function fn(z) { return '' + z; }
+        goog.exportSymbol('c.d.fn', fn);
+        """,
+        """
+        /**
+         * @const
+         * @suppress {const,duplicate}
+         */
+        var a = {};
+        /**
+         * @const
+         * @suppress {const,duplicate}
+         */
+        a.b = {};
+        /**
+         * @param {number} x
+         * @constructor
+         */
+        a.b.Foo = function(x) {
+        };
+        /**
+         * @param {string} y
+         * @return {boolean}
+         * @this {!Foo}
+         */
+        a.b.Foo.prototype.bar = function(y) {
+        };
+        var c;
+        c.d;
+        /**
+         * @param {number} z
+         * @return {string}
+         */
+        c.d.fn = function(z) {
+        };
+        """);
+  }
+
   /**
    * Compiles the passed in JavaScript and returns the new externs exported by the this pass.
    *

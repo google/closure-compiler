@@ -16,10 +16,12 @@
 package com.google.javascript.jscomp;
 
 import static com.google.common.base.Preconditions.checkState;
+import static com.google.common.truth.Truth.assertThat;
 
 import com.google.common.collect.ImmutableMap;
 import com.google.javascript.jscomp.CompilerOptions.LanguageMode;
 import com.google.javascript.jscomp.testing.TestExternsBuilder;
+import com.google.javascript.rhino.JSDocInfo;
 import com.google.javascript.rhino.Node;
 import org.junit.Before;
 import org.junit.Test;
@@ -620,6 +622,109 @@ try {
           $jscomp.iteratorClose(ITER$0, KEY$1$x);
         }
         """);
+  }
+
+  private CompilerTestCase createUntypedForOfTest() throws Exception {
+    CompilerTestCase untypedTest =
+        new CompilerTestCase(EXTERNS_BASE) {
+          @Override
+          protected CompilerPass getProcessor(Compiler compiler) {
+            return Es6ForOfConverterTest.this.getProcessor(compiler);
+          }
+        };
+    untypedTest.setUp();
+    untypedTest.enableNormalize();
+    untypedTest.disableMultistageCompilation();
+    untypedTest.setAcceptedLanguage(LanguageMode.ECMASCRIPT_2015);
+    untypedTest.setLanguageOut(LanguageMode.ECMASCRIPT3);
+    untypedTest.enableParseTypeInfo();
+    untypedTest.disableTypeCheck();
+    untypedTest.disableTypeInfoValidation();
+    untypedTest.setGenericNameReplacements(
+        ImmutableMap.of(
+            "KEY", "$jscomp$key$",
+            "ITER", "$jscomp$iter$"));
+    return untypedTest;
+  }
+
+  @Test
+  public void testForOfInlineJsdocPreservedOnLoweredDeclaration() throws Exception {
+    CompilerTestCase untypedTest = createUntypedForOfTest();
+    untypedTest.test(
+        """
+        for (/** @type {string} */ const x of ['a']) {
+          alert(x);
+        }
+        """,
+        """
+        var ITER$0 = (0, $jscomp.makeIterator)(['a']);
+        var KEY$1$x = ITER$0.next();
+        try {
+          for (;
+              !KEY$1$x.done; KEY$1$x = ITER$0.next()) {
+            /** @type {string} */
+            const x = KEY$1$x.value;
+            {
+              alert(x);
+            }
+          }
+        } finally {
+          $jscomp.iteratorClose(ITER$0, KEY$1$x);
+        }
+        """);
+    Node script = untypedTest.getLastCompiler().getJsRoot().getOnlyChild();
+    Node tryFinally = script.getLastChild();
+    Node tryBlock = tryFinally.getFirstChild();
+    Node forLoop = tryBlock.getFirstChild();
+    Node forBody = forLoop.getLastChild();
+    Node declaration = forBody.getFirstChild();
+    assertThat(declaration.isConst()).isTrue();
+    JSDocInfo jsdoc = declaration.getJSDocInfo();
+    assertThat(jsdoc).isNotNull();
+    assertThat(jsdoc.hasType()).isTrue();
+    Node name = declaration.getFirstChild();
+    assertThat(name.getBooleanProp(Node.IS_CONSTANT_NAME)).isTrue();
+  }
+
+  @Test
+  public void testForOfInlineJsdocPreservedOnLoweredAssign() throws Exception {
+    CompilerTestCase untypedTest = createUntypedForOfTest();
+    untypedTest.test(
+        """
+        let y = '';
+        for (/** @type {string} */ y of ['a']) {
+          alert(y);
+        }
+        """,
+        """
+        let y = '';
+        var ITER$0 = (0, $jscomp.makeIterator)(['a']);
+        var KEY$1$y = ITER$0.next();
+        try {
+          for (;
+              !KEY$1$y.done; KEY$1$y = ITER$0.next()) {
+            /** @type {string} */
+            y = KEY$1$y.value;
+            {
+              alert(y);
+            }
+          }
+        } finally {
+          $jscomp.iteratorClose(ITER$0, KEY$1$y);
+        }
+        """);
+    Node script = untypedTest.getLastCompiler().getJsRoot().getOnlyChild();
+    Node tryFinally = script.getLastChild();
+    Node tryBlock = tryFinally.getFirstChild();
+    Node forLoop = tryBlock.getFirstChild();
+    Node forBody = forLoop.getLastChild();
+    Node exprResult = forBody.getFirstChild();
+    assertThat(exprResult.isExprResult()).isTrue();
+    Node assign = exprResult.getFirstChild();
+    assertThat(assign.isAssign()).isTrue();
+    JSDocInfo jsdoc = assign.getJSDocInfo();
+    assertThat(jsdoc).isNotNull();
+    assertThat(jsdoc.hasType()).isTrue();
   }
 }
 
