@@ -19,6 +19,7 @@ package com.google.javascript.jscomp;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkNotNull;
 import static com.google.common.base.Preconditions.checkState;
+import static com.google.javascript.jscomp.base.JSCompObjects.identical;
 
 import com.google.common.base.Predicate;
 import com.google.common.base.Predicates;
@@ -676,10 +677,6 @@ class FlowSensitiveInlineVariables implements CompilerPass, ScopedCallback {
    * Given an expression by its root and sub-expression n, return true if the predicate is true for
    * some expression evaluated after n.
    *
-   * <p>NOTE: this doesn't correctly check destructuring patterns, because their order of evaluation
-   * is different from AST traversal order,  but currently this is ok because
-   * FlowSensitiveInlineVariables never inlines variable assignments inside destructuring.
-   *
    * <p>Example:
    *
    * <p>NotChecked(), NotChecked(), n, Checked(), Checked();
@@ -687,7 +684,9 @@ class FlowSensitiveInlineVariables implements CompilerPass, ScopedCallback {
   private static boolean checkPostExpressions(
       Node n, Node expressionRoot, Predicate<Node> predicate) {
     for (Node p = n; p != expressionRoot; p = p.getParent()) {
-      for (Node cur = p.getNext(); cur != null; cur = cur.getNext()) {
+      for (Node cur = EvaluationOrder.getNextEvaluatedSibling(p);
+          cur != null;
+          cur = EvaluationOrder.getNextEvaluatedSibling(cur)) {
         if (predicate.apply(cur)) {
           return true;
         }
@@ -700,9 +699,6 @@ class FlowSensitiveInlineVariables implements CompilerPass, ScopedCallback {
    * Given an expression by its root and sub-expression n, return true if the predicate is true for
    * some expression evaluated before n.
    *
-   * <p>In most cases evaluation order follows left-to-right AST order. Destructuring pattern
-   * evaluation is an exception.
-   *
    * <p>Example:
    *
    * <p>Checked(), Checked(), n, NotChecked(), NotChecked();
@@ -710,17 +706,9 @@ class FlowSensitiveInlineVariables implements CompilerPass, ScopedCallback {
   private static boolean checkPreExpressions(
       Node n, Node expressionRoot, Predicate<Node> predicate) {
     for (Node p = n; p != expressionRoot; p = p.getParent()) {
-      Node oldestSibling = p.getParent().getFirstChild();
-      // Evaluate a destructuring assignment right-to-left.
-      if (oldestSibling.isDestructuringPattern()) {
-        if (p.isDestructuringPattern()) {
-          if (p.getNext() != null && predicate.apply(p.getNext())) {
-            return true;
-          }
-        }
-        continue;
-      }
-      for (Node cur = oldestSibling; cur != p; cur = cur.getNext()) {
+      for (Node cur = EvaluationOrder.getFirstEvaluatedChild(p.getParent());
+          !identical(cur, p);
+          cur = EvaluationOrder.getNextEvaluatedSibling(cur)) {
         if (predicate.apply(cur)) {
           return true;
         }
