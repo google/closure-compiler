@@ -455,6 +455,14 @@ Intl.PluralRules.prototype.resolvedOptions = function() {};
 Intl.PluralRules.prototype.select = function(number) {};
 
 /**
+ * @see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/PluralRules/selectRange
+ * @param {number} start
+ * @param {number} end
+ * @return {string}
+ */
+Intl.PluralRules.prototype.selectRange = function(start, end) {};
+
+/**
  * @constructor
  * @see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/RelativeTimeFormat#Syntax
  * @param {string|Array<string>=} locales

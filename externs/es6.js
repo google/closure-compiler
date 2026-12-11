@@ -2421,3 +2421,12 @@ AsyncDisposableStack.prototype.defer = function(onDispose) {};
  * @return {!AsyncDisposableStack}
  */
 AsyncDisposableStack.prototype.move = function() {};
+
+/**
+ * @interface
+ * @see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/AbstractModuleSource
+ */
+function AbstractModuleSource() {}
+
+/** @const {string} */
+AbstractModuleSource.prototype[Symbol.toStringTag];
