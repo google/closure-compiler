@@ -16,7 +16,13 @@
 
 package com.google.javascript.jscomp;
 
+import static com.google.common.collect.Iterables.getOnlyElement;
+import static com.google.common.truth.Truth.assertThat;
+
 import com.google.javascript.jscomp.CompilerOptions.LanguageMode;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.util.List;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -735,6 +741,34 @@ public final class PeepholeReplaceKnownMethodsTest extends CompilerTestCase {
     fold("x = String.fromCharCode(0xFEFF)", "x = '\\uFEFF'");
     fold("x = String.fromCharCode(4294967361.5, -65470.9)", "x = 'AB'");
     fold("x = String.fromCharCode(0xD83D, 0xDE00)", "x = '\\uD83D\\uDE00'");
+  }
+
+  @Test
+  public void testFoldStringFromCharCodeNul() throws Exception {
+    assertFoldedStringSurvivesCompilerState("String.fromCharCode(0)", "\\x00");
+  }
+
+  @Test
+  public void testFoldStringFromCharCodeLoneSurrogate() throws Exception {
+    assertFoldedStringSurvivesCompilerState("String.fromCharCode(0xD800)", "\\ud800");
+  }
+
+  private void assertFoldedStringSurvivesCompilerState(String call, String escape)
+      throws Exception {
+    String expected = "x=\"" + escape + "\";";
+    fold("x=" + call, expected);
+
+    Compiler compiler = getLastCompiler();
+    ByteArrayOutputStream state = new ByteArrayOutputStream();
+    compiler.saveState(state);
+
+    Compiler restored = createCompiler();
+    restored.init(
+        compiler.getExternsInOrder().stream().map(CompilerInput::getSourceFile).toList(),
+        List.of(getOnlyElement(compiler.getInputsInOrder()).getSourceFile()),
+        compiler.getOptions());
+    restored.restoreState(new ByteArrayInputStream(state.toByteArray()));
+    assertThat(restored.toSource()).isEqualTo(expected);
   }
 
   @Test
