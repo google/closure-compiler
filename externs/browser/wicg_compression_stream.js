@@ -58,3 +58,10 @@ DecompressionStream.prototype.readable;
  * @type {!WritableStream<OUT_VALUE>}
  */
 DecompressionStream.prototype.writable;
+
+/**
+ * @typedef {string}
+ * Valid values: 'brotli', 'deflate', 'deflate-raw', 'gzip'.
+ * @see https://compression.spec.whatwg.org/#enumdef-compressionformat
+ */
+var CompressionFormat;

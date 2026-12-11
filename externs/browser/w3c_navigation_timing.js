@@ -92,6 +92,11 @@ PerformanceResourceTiming.prototype.workerStart;
 /** @type {string} */ PerformanceResourceTiming.prototype.nextHopProtocol;
 /** @type {!Array<!PerformanceServerTiming>} */ PerformanceResourceTiming.prototype.serverTiming;
 /** @type {string} */ PerformanceResourceTiming.prototype.deliveryType;
+/** @type {string} */ PerformanceResourceTiming.prototype.contentType;
+/** @type {!DOMHighResTimeStamp} */ PerformanceResourceTiming.prototype
+    .finalResponseHeadersStart;
+/** @type {!DOMHighResTimeStamp} */ PerformanceResourceTiming.prototype
+    .firstInterimResponseStart;
 
 /**
  * https://w3c.github.io/server-timing/#dom-performanceservertiming

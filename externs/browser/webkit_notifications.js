@@ -79,6 +79,11 @@ function Notification(title, opt_options) {}
 Notification.permission;
 
 /**
+ * @type {number}
+ */
+Notification.maxActions;
+
+/**
  * @param {NotificationPermissionCallback=} opt_callback
  * @return {!Promise<string>}
  */
@@ -128,6 +133,11 @@ Notification.prototype.replaceId;
  * @type {*}
  */
 Notification.prototype.data;
+
+/**
+ * @type {!ReadonlyArray<!NotificationAction>}
+ */
+Notification.prototype.actions;
 
 /**
  * The string used by clients to specify the directionality (rtl/ltr) of the
