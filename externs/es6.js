@@ -1184,6 +1184,20 @@ Promise.AllSettledResultElement.prototype.reason;
  */
 Promise.allSettled = function(iterable) {};
 
+/**
+ * @param {!Object} promises
+ * @return {!Promise<!Object<string|symbol, *>>}
+ * @see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise/allKeyed
+ */
+Promise.allKeyed = function(promises) {};
+
+/**
+ * @param {!Object} promises
+ * @return {!Promise<!Object<string|symbol, !Promise.AllSettledResultElement<*>>>}
+ * @see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise/allSettledKeyed
+ */
+Promise.allSettledKeyed = function(promises) {};
+
 
 /**
  * @see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise
