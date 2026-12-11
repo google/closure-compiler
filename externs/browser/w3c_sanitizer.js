@@ -32,6 +32,20 @@ SanitizerAttributeNamespace.prototype.namespace;
 
 /**
  * @record
+ * @see https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#sanitizerprocessinginstruction
+ */
+function SanitizerProcessingInstruction() {}
+/** @type {string} */
+SanitizerProcessingInstruction.prototype.target;
+
+/**
+ * @typedef {string|!SanitizerProcessingInstruction}
+ * @see https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#sanitizerpi
+ */
+var SanitizerPI;
+
+/**
+ * @record
  * @see https://wicg.github.io/sanitizer-api/#dictdef-sanitizerconfig
  */
 function SanitizerConfig() {}
@@ -43,10 +57,14 @@ SanitizerConfig.prototype.comments;
 SanitizerConfig.prototype.dataAttributes;
 /** @type {!Array<!SanitizerElementWithAttributes>|undefined} */
 SanitizerConfig.prototype.elements;
+/** @type {!Array<!SanitizerPI>|undefined} */
+SanitizerConfig.prototype.processingInstructions;
 /** @type {!Array<!SanitizerAttribute>|undefined} */
 SanitizerConfig.prototype.removeAttributes;
 /** @type {!Array<!SanitizerElement>|undefined} */
 SanitizerConfig.prototype.removeElements;
+/** @type {!Array<!SanitizerPI>|undefined} */
+SanitizerConfig.prototype.removeProcessingInstructions;
 /** @type {!Array<!SanitizerElement>|undefined} */
 SanitizerConfig.prototype.replaceWithChildrenElements;
 
@@ -155,3 +173,30 @@ var SanitizerElementWithAttributes;
  * @see https://wicg.github.io/sanitizer-api/#enumdef-sanitizerpresets
  */
 var SanitizerPresets;
+
+/**
+ * @record
+ * @see https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#parsehtmlunsafeoptions
+ */
+function ParseHTMLUnsafeOptions() {}
+
+/** @type {!Sanitizer|!SanitizerConfig|!SanitizerPresets|undefined} */
+ParseHTMLUnsafeOptions.prototype.sanitizer;
+
+/**
+ * @record
+ * @see https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#sethtmloptions
+ */
+function SetHTMLOptions() {}
+
+/** @type {!Sanitizer|!SanitizerConfig|!SanitizerPresets|undefined} */
+SetHTMLOptions.prototype.sanitizer;
+
+/**
+ * @record
+ * @see https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#sethtmlunsafeoptions
+ */
+function SetHTMLUnsafeOptions() {}
+
+/** @type {!Sanitizer|!SanitizerConfig|!SanitizerPresets|undefined} */
+SetHTMLUnsafeOptions.prototype.sanitizer;
