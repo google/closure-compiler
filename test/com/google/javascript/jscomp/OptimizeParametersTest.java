@@ -2668,4 +2668,100 @@ public final class OptimizeParametersTest extends CompilerTestCase {
         g();
         """);
   }
+
+  @Test
+  public void testGenerator_immutableCallArgStillMovedIntoBody() {
+    test(
+        """
+        function* g(a) {
+          yield a;
+        }
+        g(1);
+        g(1);
+        """,
+        """
+        function* g() {
+          var a = 1;
+          yield a;
+        }
+        g();
+        g();
+        """);
+  }
+
+  @Test
+  public void testGenerator_doNotMoveConstantArgIntoDestructuringParam_knownBug() {
+    // TODO(b/573183650): destructuring parameter moved into generator body.
+    test(
+        """
+        function* g({a}) {
+          yield a;
+        }
+        g(null);
+        g(null);
+        """,
+        """
+        function* g() {
+          ({a} = null);
+          var a;
+          yield a;
+        }
+        g();
+        g();
+        """);
+
+    // TODO(b/573183650): destructuring parameter with default value moved into generator body.
+    test(
+        """
+        function* g({a} = {a: 1}) {
+          yield a;
+        }
+        g(null);
+        """,
+        """
+        function* g() {
+          ({a} = null);
+          var a;
+          yield a;
+        }
+        g();
+        """);
+  }
+
+  @Test
+  public void testGenerator_doNotMoveDestructuringRestParamIntoBody_knownBug() {
+    // TODO(b/573183650): unpassed destructuring rest parameter moved into generator body.
+    test(
+        """
+        function* g(...[a = alert(1)]) {
+          yield a;
+        }
+        g();
+        """,
+        """
+        function* g() {
+          ([a = alert(1)] = []);
+          var a;
+          yield a;
+        }
+        g();
+        """);
+
+    // TODO(b/573183650): destructuring rest parameter with constant arg moved into generator body.
+    test(
+        """
+        function* g(...[a = alert(1)]) {
+          yield a;
+        }
+        g(void 0);
+        """,
+        """
+        function* g() {
+          ([a = alert(1)] = [void 0]);
+          var a;
+          yield a;
+        }
+        g();
+        """);
+  }
 }
