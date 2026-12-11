@@ -640,6 +640,170 @@ public final class CoalesceVariableNamesTest extends CompilerTestCase {
   }
 
   @Test
+  public void testNestedForLoopUninitializedLet_outerLoopReentry() {
+    test(
+        """
+        function f() {
+          while (g()) {
+            for (let x; h(); ) {
+              use(x);
+              x = 1;
+            }
+          }
+          let y = k();
+          use(y);
+        }
+        """,
+        // TODO(b/595594882): Should reset `x` to `void 0` (`for (var x = void 0; h(); )`) so that
+        // re-entering the inner loop on subsequent outer iterations does not observe `x = 1`.
+        """
+        function f() {
+          for (; g(); ) {
+            for (var x; h(); ) {
+              use(x);
+              x = 1;
+            }
+          }
+          x = k();
+          use(x);
+        }
+        """);
+  }
+
+  @Test
+  public void testNestedForLoopUninitializedLet_coalescedWithEarlierVar() {
+    test(
+        """
+        function f() {
+          var y;
+          while (g()) {
+            for (let x; h(); ) {
+              use(x);
+              x = 1;
+            }
+          }
+          y = k();
+          use(y);
+        }
+        """,
+        // TODO(b/595594882): Should reset `y` to `void 0` (`for (y = void 0; h(); )`) instead of
+        // dropping the declaration completely.
+        """
+        function f() {
+          var y;
+          for (; g(); ) {
+            for (; h(); ) {
+              use(y);
+              y = 1;
+            }
+          }
+          y = k();
+          use(y);
+        }
+        """);
+  }
+
+  @Test
+  public void testTopLevelForLoopUninitializedLet_doesNotNeedReset() {
+    test(
+        """
+        function f() {
+          for (let x; h(); ) {
+            use(x);
+            x = 1;
+          }
+          let y = k();
+          use(y);
+        }
+        """,
+        """
+        function f() {
+          for (var x; h(); ) {
+            use(x);
+            x = 1;
+          }
+          x = k();
+          use(x);
+        }
+        """);
+  }
+
+  @Test
+  public void testNestedEnhancedForLoopLet_doesNotAddVoidZeroInitializer() {
+    test(
+        """
+        function f() {
+          while (g()) {
+            for (let x in o) {
+              use(x);
+            }
+          }
+          let y = k();
+          use(y);
+        }
+        """,
+        """
+        function f() {
+          for (; g(); ) {
+            for (var x in o) {
+              use(x);
+            }
+          }
+          x = k();
+          use(x);
+        }
+        """);
+
+    test(
+        """
+        function f() {
+          while (g()) {
+            for (let x of o) {
+              use(x);
+            }
+          }
+          let y = k();
+          use(y);
+        }
+        """,
+        """
+        function f() {
+          for (; g(); ) {
+            for (var x of o) {
+              use(x);
+            }
+          }
+          x = k();
+          use(x);
+        }
+        """);
+
+    test(
+        """
+        async function f() {
+          while (g()) {
+            for await (let x of o) {
+              use(x);
+            }
+          }
+          let y = k();
+          use(y);
+        }
+        """,
+        """
+        async function f() {
+          for (; g(); ) {
+            for await (var x of o) {
+              use(x);
+            }
+          }
+          x = k();
+          use(x);
+        }
+        """);
+  }
+
+  @Test
   public void testUsePseudoName_forWithUninitializedLetInside2() {
     usePseudoName = true;
     String src =
