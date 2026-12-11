@@ -713,25 +713,35 @@ public final class TypeCheck implements NodeTraversal.Callback, CompilerPass {
         //
         // This heuristic here is not perfect, but should catch cases we
         // care about without too many false negatives.
-        JSType leftTypeRestricted = leftType.restrictByNotNullOrUndefined();
-        JSType rightTypeRestricted = rightType.restrictByNotNullOrUndefined();
+        //
+        // Do not warn if either operand is already an empty type (e.g., None in
+        // unreachable code); restricting null/undefined below also produces NO_TYPE,
+        // which would otherwise be indistinguishable from null == null.
+        if (!leftType.isEmptyType() && !rightType.isEmptyType()) {
+          JSType leftTypeRestricted = leftType.restrictByNotNullOrUndefined();
+          JSType rightTypeRestricted = rightType.restrictByNotNullOrUndefined();
 
-        Tri result = Tri.UNKNOWN;
-        if (n.isEQ() || n.isNE()) {
-          result = leftTypeRestricted.testForEquality(rightTypeRestricted);
-          if (n.isNE()) {
-            result = result.not();
+          Tri result = Tri.UNKNOWN;
+          if (n.isEQ() || n.isNE()) {
+            result = leftTypeRestricted.testForEquality(rightTypeRestricted);
+            if (n.isNE()) {
+              result = result.not();
+            }
+          } else {
+            // SHEQ or SHNE
+            if (!leftTypeRestricted.canTestForShallowEqualityWith(rightTypeRestricted)) {
+              result = n.isSHEQ() ? Tri.FALSE : Tri.TRUE;
+            }
           }
-        } else {
-          // SHEQ or SHNE
-          if (!leftTypeRestricted.canTestForShallowEqualityWith(rightTypeRestricted)) {
-            result = n.isSHEQ() ? Tri.FALSE : Tri.TRUE;
-          }
-        }
 
-        if (result != Tri.UNKNOWN) {
-          report(
-              n, DETERMINISTIC_TEST, leftType.toString(), rightType.toString(), result.toString());
+          if (result != Tri.UNKNOWN) {
+            report(
+                n,
+                DETERMINISTIC_TEST,
+                leftType.toString(),
+                rightType.toString(),
+                result.toString());
+          }
         }
         ensureTyped(n, BOOLEAN_TYPE);
       }

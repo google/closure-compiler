@@ -6154,6 +6154,98 @@ public final class TypeCheckTest extends TypeCheckTestCase {
   }
 
   @Test
+  public void testComparisonWithEmptyType_noTypeAndNull() {
+    newTest()
+        .addSource(
+            """
+            var x = null;
+            var y = null;
+            function f() {
+              if (!x) return;
+              if (x == y) throw '';
+              if (y == x) throw '';
+              if (x != y) throw '';
+              if (y != x) throw '';
+              if (x === y) throw '';
+              if (y === x) throw '';
+              if (x !== y) throw '';
+              if (y !== x) throw '';
+            }
+            """)
+        .run();
+  }
+
+  @Test
+  public void testComparisonWithEmptyType_noTypeAndUndefined() {
+    newTest()
+        .addSource(
+            """
+            var x = null;
+            var y = undefined;
+            function f() {
+              if (!x) return;
+              if (x == y) {}
+              if (y == x) {}
+              if (x != y) {}
+              if (y != x) {}
+              if (x === y) {}
+              if (y === x) {}
+              if (x !== y) {}
+              if (y !== x) {}
+            }
+            """)
+        .run();
+  }
+
+  @Test
+  public void testComparisonWithEmptyType_bothNoType() {
+    newTest()
+        .addSource(
+            """
+            var x = null;
+            var y = null;
+            function f() {
+              if (!x || !y) return;
+              if (x == y) {}
+              if (x != y) {}
+              if (x === y) {}
+              if (x !== y) {}
+            }
+            """)
+        .run();
+  }
+
+  @Test
+  public void testComparisonWithEmptyType_noObject() {
+    newTest()
+        .addSource(
+            """
+            /** @constructor */
+            function A() {}
+            /** @constructor */
+            function B() {}
+            /** @param {!A} x */
+            function f(x) {
+              if (x instanceof B) {
+                if (x == null) {}
+                if (null == x) {}
+                if (x != null) {}
+                if (null != x) {}
+                if (x == undefined) {}
+                if (x == x) {}
+                if (x === null) {}
+                if (x !== null) {}
+                if (x === 'a') {}
+                if ('a' === x) {}
+                if (x !== 'a') {}
+                if ('a' !== x) {}
+              }
+            }
+            """)
+        .run();
+  }
+
+  @Test
   public void testDeleteOperator1() {
     newTest()
         .addSource(
