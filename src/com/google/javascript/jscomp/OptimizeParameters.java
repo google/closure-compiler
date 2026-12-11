@@ -693,6 +693,9 @@ class OptimizeParameters implements CompilerPass, OptimizeCalls.CallGraphCompile
             && !NodeUtil.doesFunctionReferenceOwnArgumentsObject(n)
             // In `function f(a, b = a) { ... }` it's very difficult to determine if `a` is movable.
             && !mayReferenceParamBeforeBody(n)
+            // Calling a generator evaluates default and destructuring parameters synchronously at
+            // call time, while its body doesn't run until `.next()`.
+            && !(n.isGeneratorFunction() && hasDefaultOrDestructuringParam(n))
             // `/** @usedViaDotConstructor */ function f(a) {...}` means back off.
             && !isUsedViaDotConstructor(n);
       }
@@ -760,6 +763,24 @@ class OptimizeParameters implements CompilerPass, OptimizeCalls.CallGraphCompile
       }
     }
 
+    return false;
+  }
+
+  /**
+   * Returns whether the function declares any default or destructuring formal parameter (including
+   * a destructuring rest parameter), whose evaluation may have side effects or throw.
+   */
+  private static boolean hasDefaultOrDestructuringParam(Node function) {
+    Node paramList = NodeUtil.getFunctionParameters(function);
+    for (Node param = paramList.getFirstChild(); param != null; param = param.getNext()) {
+      if (param.isDefaultValue()) {
+        return true;
+      }
+      Node target = param.isRest() ? param.getFirstChild() : param;
+      if (target.isDestructuringPattern()) {
+        return true;
+      }
+    }
     return false;
   }
 
@@ -935,8 +956,16 @@ class OptimizeParameters implements CompilerPass, OptimizeCalls.CallGraphCompile
     boolean seenUnmovableSideEffects = false;
     boolean seenUnmoveableSideEffected = false;
     boolean allRestValueRemovable = true;
+    // Calling a generator evaluates its arguments immediately but doesn't run its body until the
+    // first `.next()`, so only side-effect-free arguments that cannot be side-effected can move
+    // into the body without changing when they are evaluated.
+    boolean isGenerator = fn.isGeneratorFunction();
     for (int i = parameters.size() - 1; i >= 0; i--) {
       Parameter current = parameters.get(i);
+
+      if (isGenerator && (current.hasSideEffects() || current.canBeSideEffected())) {
+        current.shouldRemove = false;
+      }
 
       // back-off for default values whose default value maybe needed.
       // TODO(johnlenz): handle used default
