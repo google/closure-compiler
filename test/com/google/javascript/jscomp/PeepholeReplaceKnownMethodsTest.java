@@ -788,6 +788,13 @@ public final class PeepholeReplaceKnownMethodsTest extends CompilerTestCase {
   }
 
   @Test
+  public void testStringFromCharCodeCountsNegativeSigns() {
+    fold(
+        "x = String.fromCharCode(-1, -1, -1, -1, -1, -1)",
+        "x = '\\uffff\\uffff\\uffff\\uffff\\uffff\\uffff'");
+  }
+
+  @Test
   public void testFoldStringCharCodeAt() {
     fold("x = 'abcde'.charCodeAt(0)", "x = 97");
     fold("x = 'abcde'.charCodeAt(1)", "x = 98");
