@@ -4077,7 +4077,7 @@ class IRFactory {
           } else {
             // Escape with braces can have any number of hex digits: \\u{XXXXXXX}
             escapeEnd = cur + 2;
-            while (Character.digit(value.charAt(escapeEnd), 0x10) >= 0) {
+            while (isHexDigit(value.charAt(escapeEnd))) {
               escapeEnd++;
             }
             hexDigits = value.substring(cur + 2, escapeEnd);
@@ -4273,6 +4273,10 @@ class IRFactory {
       return (c - '0');
     }
     throw new IllegalStateException("unexpected: " + c);
+  }
+
+  private static boolean isHexDigit(char c) {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
   }
 
   private static int hexdigit(char c) {

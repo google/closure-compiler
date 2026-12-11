@@ -5515,6 +5515,29 @@ public final class ParserTest extends BaseJSTypeTestCase {
   }
 
   @Test
+  public void testNonAsciiHexDigitsRejected() {
+    // HexDigit is ASCII 0-9, a-f and A-F. The scanner used to recognize hex digits with
+    // Character.digit(ch, 16), which also accepts the digits of every other script and the
+    // fullwidth forms of a-f. Fullwidth FOUR and ONE (U+FF14, U+FF11) below, and the Java escapes
+    // are the Arabic-Indic digits for 0041.
+    parseError("var i = '\\x４１'", "Hex digit expected");
+    parseError("var i = '\\u００４１'", "Hex digit expected");
+    parseError("var i = '\\u{４１}'", "Hex digit expected");
+    parseError("var i = `\\x４１`", "Hex digit expected");
+    parseError("var i = `\\u００４１`", "Hex digit expected");
+    parseError("var i = `\\u{４１}`", "Hex digit expected");
+    parseError("var i = 0x４１", "Hex Integer Literal must contain at least one digit");
+    parseError("var \\u００４１ = 1", "Invalid escape sequence");
+    parseError("var \\u{４１} = 1", "Invalid escape sequence");
+
+    parseError("var i = '\\x\u0664\u0661'", "Hex digit expected");
+    parseError("var i = '\\u\u0660\u0660\u0664\u0661'", "Hex digit expected");
+    parseError("var i = '\\u{\u0664\u0661}'", "Hex digit expected");
+    parseError("var i = 0x\u0664\u0661", "Hex Integer Literal must contain at least one digit");
+    parseError("var \\u\u0660\u0660\u0664\u0661 = 1", "Invalid escape sequence");
+  }
+
+  @Test
   public void testEs2018LiftIllegalEscapeSequenceRestrictionOnTaggedTemplates() {
     // These should not generate errors, even though they contain illegal escape sequences.
     // https://github.com/tc39/proposal-template-literal-revision
