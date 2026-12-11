@@ -122,9 +122,6 @@ public abstract class AbstractCompiler implements SourceExcerptProvider, Compile
   /** Sets the css names found during compilation. */
   public abstract void setCssNames(Set<String> newCssNames);
 
-  /** Sets the mapping for instrumentation parameter encoding. */
-  public abstract void setInstrumentationMapping(VariableMap instrumentationMapping);
-
   /** Sets the id generator for cross-chunk motion. */
   public abstract void setIdGeneratorMap(String serializedIdMappings);
 

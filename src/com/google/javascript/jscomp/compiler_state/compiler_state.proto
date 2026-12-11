@@ -44,8 +44,8 @@ message JSCompilerStateProto {
   optional AccessorSummaryProto accessor_summary = 19;
   bool has_string_map = 20;
   repeated VariableMapEntryProto string_map = 21;
-  bool has_instrumentation_mapping = 22;
-  repeated VariableMapEntryProto instrumentation_mapping = 23;
+  reserved 22, 23;
+  reserved "has_instrumentation_mapping", "instrumentation_mapping";
 
   // JSCompilerState fields
   repeated ConformanceViolationsProto conformance_violations = 24;

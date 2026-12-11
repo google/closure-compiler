@@ -22,7 +22,6 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import com.google.common.base.Ascii;
 import com.google.common.base.Joiner;
 import com.google.common.base.Splitter;
-import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableMultimap;
@@ -283,15 +282,6 @@ public class CommandLineRunner extends AbstractCommandLineRunner<Compiler, Compi
             "File where the serialized version of the variable "
                 + "renaming map produced should be saved")
     private String variableMapOutputFile = "";
-
-    @Option(
-        name = "--instrument_mapping_report",
-        usage =
-            "File where the encoded parameters created by Production Instrumentation are mapped to"
-                + " their pre-encoded values. The %outname% placeholder will expand to the name of"
-                + " the output file that the source map corresponds to. Must be used in tandem with"
-                + " --instrument_for_coverage_option=PRODUCTION")
-    private String instrumentationMappingOutputFile = "";
 
     @Option(
         name = "--create_renaming_reports",
@@ -880,18 +870,8 @@ public class CommandLineRunner extends AbstractCommandLineRunner<Compiler, Compi
             Enable code instrumentation to perform code coverage analysis. Options are:
              1. NONE (default)
              2. LINE - Instrument code by line.
-             3. PRODUCTION - Function Instrumentation on compiled JS code.
             """)
     private String instrumentForCoverageOption = "NONE";
-
-    @Option(
-        name = "--production_instrumentation_array_name",
-        usage =
-            "Name of the global array used by production instrumentation. The array name should be"
-                + " declared as an extern so it is not renamed by the compiler. A function that"
-                + " parses the global array should also be included. This flag is to be used in"
-                + " tandem with --instrument_code=PRODUCTION")
-    private String productionInstrumentationArrayName = "";
 
     @Option(
         name = "--chunk_output_type",
@@ -1759,7 +1739,6 @@ public class CommandLineRunner extends AbstractCommandLineRunner<Compiler, Compi
           .setExpectedDiagnostics(flags.expectedDiagnostics)
           .setPropertyMapInputFile(flags.propertyMapInputFile)
           .setVariableMapInputFile(flags.variableMapInputFile)
-          .setInstrumentationMappingFile(flags.instrumentationMappingOutputFile)
           .setCodingConvention(conv)
           .setSummaryDetailLevel(flags.summaryDetailLevel)
           .setOutputWrapper(flags.outputWrapper)
@@ -1994,28 +1973,7 @@ public class CommandLineRunner extends AbstractCommandLineRunner<Compiler, Compi
       options.setPropertyRenaming(PropertyRenamingPolicy.OFF);
     }
 
-    if (flags.instrumentCodeParsed == InstrumentOption.PRODUCTION
-        && Strings.isNullOrEmpty(flags.instrumentationMappingOutputFile)) {
-      throw new FlagUsageException(
-          "Expected --instrument_mapping_report to be set when "
-              + "--instrument_for_coverage_option is set to Production");
-    }
-
-    if (!Strings.isNullOrEmpty(flags.instrumentationMappingOutputFile)
-        && flags.instrumentCodeParsed != InstrumentOption.PRODUCTION) {
-      throw new FlagUsageException(
-          "Expected --instrument_for_coverage_option to be passed with PRODUCTION "
-              + "when --instrument_mapping_report is set");
-    }
-
-    if (Strings.isNullOrEmpty(flags.productionInstrumentationArrayName)
-        && flags.instrumentCodeParsed == InstrumentOption.PRODUCTION) {
-      throw new FlagUsageException(
-          "Expected --production_instrumentation_array_name to be set when "
-              + "--instrument_for_coverage_option is set to Production");
-    }
     options.setInstrumentForCoverageOption(flags.instrumentCodeParsed);
-    options.setProductionInstrumentationArrayName(flags.productionInstrumentationArrayName);
     options.setAllowDynamicImport(flags.allowDynamicImport);
     options.setDynamicImportAlias(flags.dynamicImportAlias);
     options.setAssumeStaticInheritanceIsNotUsed(flags.assumeStaticInheritanceIsNotUsed);

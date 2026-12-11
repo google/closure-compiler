@@ -153,12 +153,6 @@ java_binary(
     runtime_deps = [":compiler_lib"],
 )
 
-java_binary(
-    name = "instrumentationReporter",
-    main_class = "com.google.javascript.jscomp.instrumentation.reporter.ProductionInstrumentationReporter",
-    runtime_deps = [":compiler_lib"],
-)
-
 java_library(
     name = "externs",
     resources = [":externs_zip"],
@@ -251,7 +245,6 @@ oss_java_library(
             "//src/com/google/debugging/sourcemap/proto:mapping_java_proto",
             "//src/com/google/javascript/jscomp/compiler_state:compiler_state_java_proto",
             "//src/com/google/javascript/jscomp/conformance:conformance_java_proto",
-            "//src/com/google/javascript/jscomp/instrumentation/reporter/proto:profile_java_proto",
             "//src/com/google/javascript/rhino/typed_ast:typed_ast_java_proto",
             "@google_bazel_common//third_party/java/auto:value",
             "@maven//:args4j_args4j",
@@ -308,7 +301,6 @@ gen_java_tests(
         "//src/com/google/debugging/sourcemap/proto:mapping_java_proto",
         "//src/com/google/javascript/jscomp/compiler_state:compiler_state_java_proto",
         "//src/com/google/javascript/jscomp/conformance:conformance_java_proto",
-        "//src/com/google/javascript/jscomp/instrumentation/reporter/proto:profile_java_proto",
         "//src/com/google/javascript/rhino/typed_ast:typed_ast_java_proto",
         "@google_bazel_common//third_party/java/auto:value",
         "@google_bazel_common//third_party/java/junit",
@@ -336,6 +328,5 @@ java_library(
         "contrib/externs/chai-3.5.js",
     ] + glob([
         "test/com/google/javascript/jscomp/testdata/**/*",
-        "test/com/google/javascript/jscomp/instrumentation/reporter/testdata/**/*",
     ]),
 )

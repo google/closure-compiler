@@ -22,8 +22,6 @@ import com.google.javascript.jscomp.AbstractCompiler;
 import com.google.javascript.jscomp.CompilerOptions.InstrumentOption;
 import com.google.javascript.jscomp.CompilerPass;
 import com.google.javascript.jscomp.NodeTraversal;
-import com.google.javascript.jscomp.NodeUtil;
-import com.google.javascript.jscomp.VariableMap;
 import com.google.javascript.rhino.IR;
 import com.google.javascript.rhino.Node;
 import java.util.LinkedHashMap;
@@ -37,8 +35,6 @@ public class CoverageInstrumentationPass implements CompilerPass {
   private final CoverageReach reach;
   private final InstrumentOption instrumentOption;
 
-  private final String productionInstrumentationArrayName;
-
   public static final String JS_INSTRUMENTATION_OBJECT_NAME = "__jscov";
 
   /** Configures which statements in the AST should be instrumented */
@@ -47,16 +43,14 @@ public class CoverageInstrumentationPass implements CompilerPass {
     CONDITIONAL  // Do not instrument global statements.
   }
 
-  /** @param compiler the compiler which generates the AST. */
+  /**
+   * @param compiler the compiler which generates the AST.
+   */
   public CoverageInstrumentationPass(
-      AbstractCompiler compiler,
-      CoverageReach reach,
-      InstrumentOption instrumentOption,
-      String productionInstrumentationArrayName) {
+      AbstractCompiler compiler, CoverageReach reach, InstrumentOption instrumentOption) {
     this.compiler = compiler;
     this.reach = reach;
     this.instrumentOption = instrumentOption;
-    this.productionInstrumentationArrayName = productionInstrumentationArrayName;
     instrumentationData = new LinkedHashMap<>();
   }
 
@@ -78,43 +72,11 @@ public class CoverageInstrumentationPass implements CompilerPass {
             .srcrefTreeIfMissing(script));
   }
 
-  private void addProductionHeaderCode(Node script, String arrayName) {
-
-    Node arrayLit = IR.arraylit();
-    Node name = IR.name(arrayName);
-    Node varNode = IR.var(name, arrayLit);
-    script.addChildToFront(varNode.srcrefTreeIfMissing(script));
-  }
-
-  private void checkIfArrayNameExternDeclared(Node externsNode, String arrayName) {
-    if (!NodeUtil.collectExternVariableNames(this.compiler, externsNode).contains(arrayName)) {
-      throw new AssertionError(
-          "The array name passed to --production_instrumentation_array_name was not "
-              + "declared as an extern. This will result in undefined behaviour");
-    }
-  }
-
   @Override
   public void process(Node externsNode, Node rootNode) {
     if (rootNode.hasChildren()) {
-      if (instrumentOption == InstrumentOption.PRODUCTION) {
-
-        ProductionCoverageInstrumentationCallback productionCoverageInstrumentationCallback =
-            new ProductionCoverageInstrumentationCallback(
-                compiler, productionInstrumentationArrayName);
-
-        NodeTraversal.traverse(compiler, rootNode, productionCoverageInstrumentationCallback);
-
-        checkIfArrayNameExternDeclared(externsNode, productionInstrumentationArrayName);
-
-        VariableMap instrumentationMapping =
-            productionCoverageInstrumentationCallback.getInstrumentationMapping();
-        compiler.setInstrumentationMapping(instrumentationMapping);
-
-      } else {
-        NodeTraversal.traverse(
-            compiler, rootNode, new CoverageInstrumentationCallback(instrumentationData, reach));
-      }
+      NodeTraversal.traverse(
+          compiler, rootNode, new CoverageInstrumentationCallback(instrumentationData, reach));
       Node firstScript = rootNode.getFirstChild();
       checkState(firstScript.isScript());
       // If any passes run after we need to preserve the MODULE_BODY structure of scripts - we can't
@@ -123,25 +85,19 @@ public class CoverageInstrumentationPass implements CompilerPass {
         firstScript = firstScript.getFirstChild();
       }
 
-      if (instrumentOption == InstrumentOption.PRODUCTION) {
-        addProductionHeaderCode(firstScript, productionInstrumentationArrayName);
-      } else {
-        addHeaderCode(firstScript);
-      }
+      addHeaderCode(firstScript);
     }
   }
 
   private Node createConditionalObjectDecl(String name, Node srcref) {
+    checkState(
+        instrumentOption == InstrumentOption.LINE_ONLY, "Unexpected option: %s", instrumentOption);
     // Make sure to quote properties so they are not renamed.
     Node jscovData =
-        switch (instrumentOption) {
-          case LINE_ONLY ->
-              IR.objectlit(
-                  IR.quotedStringKey("fileNames", IR.arraylit()),
-                  IR.quotedStringKey("instrumentedLines", IR.arraylit()),
-                  IR.quotedStringKey("executedLines", IR.arraylit()));
-          default -> throw new AssertionError("Unexpected option: " + instrumentOption);
-        };
+        IR.objectlit(
+            IR.quotedStringKey("fileNames", IR.arraylit()),
+            IR.quotedStringKey("instrumentedLines", IR.arraylit()),
+            IR.quotedStringKey("executedLines", IR.arraylit()));
 
     // Add the __jscov var to the window as a quoted key so it can be found even if property
     // renaming is enabled.

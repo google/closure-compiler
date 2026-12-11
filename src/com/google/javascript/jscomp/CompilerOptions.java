@@ -1290,8 +1290,6 @@ public class CompilerOptions {
 
   private InstrumentOption instrumentForCoverageOption;
 
-  private String productionInstrumentationArrayName;
-
   /** List of conformance configs to use in CheckConformance. */
   private ImmutableList<ConformanceConfig> conformanceConfigs = ImmutableList.of();
 
@@ -1571,7 +1569,6 @@ public class CompilerOptions {
     inputSourceMaps = ImmutableMap.of();
 
     instrumentForCoverageOption = InstrumentOption.NONE;
-    productionInstrumentationArrayName = "";
 
     // Output
     preserveTypeAnnotations = false;
@@ -3302,18 +3299,6 @@ public class CompilerOptions {
     return this.instrumentForCoverageOption;
   }
 
-  /**
-   * Sets the name for the global array which is used by PRODUCTION instrumentation. The array is
-   * declared during the instrumentation pass with the name provided through this setter.
-   */
-  public void setProductionInstrumentationArrayName(String productionInstrumentationArrayName) {
-    this.productionInstrumentationArrayName = checkNotNull(productionInstrumentationArrayName);
-  }
-
-  public String getProductionInstrumentationArrayName() {
-    return this.productionInstrumentationArrayName;
-  }
-
   public final ImmutableList<ConformanceConfig> getConformanceConfigs() {
     return conformanceConfigs;
   }
@@ -3544,7 +3529,6 @@ public class CompilerOptions {
         .add("printInputDelimiter", printInputDelimiter)
         .add("printSourceAfterEachPass", printSourceAfterEachPass)
         .add("processCommonJSModules", processCommonJSModules)
-        .add("productionInstrumentationArrayName", productionInstrumentationArrayName)
         .add("propertiesThatMustDisambiguate", propertiesThatMustDisambiguate)
         .add("propertyRenaming", propertyRenaming)
         .add("propertyRenamingOnlyCompilationMode", propertyRenamingOnlyCompilationMode)
@@ -3606,8 +3590,7 @@ public class CompilerOptions {
   /** An option to determine what level of code instrumentation is performed, if any */
   public enum InstrumentOption {
     NONE, // No coverage instrumentation is performed
-    LINE_ONLY, // Collect coverage for every executable statement.
-    PRODUCTION; // Collect coverage for functions where code is compiled for production.
+    LINE_ONLY; // Collect coverage for every executable statement.
 
     public static @Nullable InstrumentOption fromString(String value) {
       if (value == null) {
@@ -3616,7 +3599,6 @@ public class CompilerOptions {
       return switch (value) {
         case "NONE" -> InstrumentOption.NONE;
         case "LINE" -> InstrumentOption.LINE_ONLY;
-        case "PRODUCTION" -> InstrumentOption.PRODUCTION;
         default -> null;
       };
     }

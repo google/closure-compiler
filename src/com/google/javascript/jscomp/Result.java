@@ -32,7 +32,6 @@ public class Result {
   public final VariableMap propertyMap;
   public final VariableMap namedAnonFunctionMap;
   public final VariableMap stringMap;
-  public final VariableMap instrumentationMappings;
   public final SourceMap sourceMap;
   public final Set<String> cssNames;
   public final String externExport;
@@ -46,7 +45,6 @@ public class Result {
       VariableMap propertyMap,
       VariableMap namedAnonFunctionMap,
       @Nullable VariableMap stringMap,
-      @Nullable VariableMap instrumentationMappings,
       @Nullable SourceMap sourceMap,
       String externExport,
       @Nullable Set<String> cssNames,
@@ -59,7 +57,6 @@ public class Result {
     this.propertyMap = propertyMap;
     this.namedAnonFunctionMap = namedAnonFunctionMap;
     this.stringMap = stringMap;
-    this.instrumentationMappings = instrumentationMappings;
     this.sourceMap = sourceMap;
     this.externExport = externExport;
     this.cssNames = cssNames;
@@ -84,7 +81,6 @@ public class Result {
         propertyMap,
         namedAnonFunctionMap,
         /* stringMap= */ null,
-        /* instrumentationMappings= */ null,
         sourceMap,
         externExport,
         /* cssNames= */ null,
@@ -109,7 +105,6 @@ public class Result {
         /* propertyMap= */ emptyVariableMap,
         /* namedAnonFunctionMap= */ emptyVariableMap,
         /* stringMap= */ null,
-        /* instrumentationMappings= */ emptyVariableMap,
         /* sourceMap= */ null,
         /* externExport= */ "",
         /* cssNames= */ null,

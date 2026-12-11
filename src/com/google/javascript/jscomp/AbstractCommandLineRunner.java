@@ -1609,9 +1609,6 @@ public abstract class AbstractCommandLineRunner<A extends Compiler, B extends Co
       outputManifest();
       outputBundle();
 
-      // Output the production instrumentation param mapping if requested.
-      outputInstrumentationMapping();
-
       if (isOutputInJson()) {
         outputJsonStream();
       }
@@ -2176,13 +2173,6 @@ public abstract class AbstractCommandLineRunner<A extends Compiler, B extends Co
     outputManifestOrBundle(config.outputBundles, false);
   }
 
-  private void outputInstrumentationMapping() throws IOException {
-    if (!Strings.isNullOrEmpty(config.instrumentationMappingFile)) {
-      String path = expandCommandLinePath(config.instrumentationMappingFile, /* forChunk= */ null);
-      compiler.getInstrumentationMapping().save(path);
-    }
-  }
-
   /**
    * Writes the manifest or bundle of all compiler input files that were included as controlled by
    * --dependency_mode, if requested.
@@ -2740,14 +2730,6 @@ public abstract class AbstractCommandLineRunner<A extends Compiler, B extends Co
     @CanIgnoreReturnValue
     public CommandLineConfig setStringMapOutputFile(String stringMapOutputPath) {
       this.stringMapOutputPath = stringMapOutputPath;
-      return this;
-    }
-
-    private String instrumentationMappingFile = "";
-
-    @CanIgnoreReturnValue
-    public CommandLineConfig setInstrumentationMappingFile(String instrumentationMappingFile) {
-      this.instrumentationMappingFile = instrumentationMappingFile;
       return this;
     }
 

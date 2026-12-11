@@ -2707,14 +2707,10 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory instrumentForCodeCoverage =
       PassFactory.builder()
           .setName("instrumentForCodeCoverage")
-          .setInternalFactory(
-              (compiler) ->
-                  // TODO(johnlenz): make global instrumentation an option
-                  new CoverageInstrumentationPass(
-                      compiler,
-                      CoverageReach.CONDITIONAL,
-                      options.getInstrumentForCoverageOption(),
-                      options.getProductionInstrumentationArrayName()))
+          .setInternalFactory((compiler) ->
+              // TODO(johnlenz): make global instrumentation an option
+              new CoverageInstrumentationPass(
+                  compiler, CoverageReach.CONDITIONAL, options.getInstrumentForCoverageOption()))
           .build();
 
   private final PassFactory gatherExternPropertiesCheck =

@@ -2990,46 +2990,6 @@ public final class CommandLineRunnerTest {
   }
 
   @Test
-  public void testInstrumentCodeMappingFileNotSet() {
-    args.add("--instrument_for_coverage_option=PRODUCTION");
-
-    FlagUsageException e = assertThrows(FlagUsageException.class, () -> compile("", args));
-    assertThat(e)
-        .hasMessageThat()
-        .isEqualTo(
-"""
-Expected --instrument_mapping_report to be set when --instrument_for_coverage_option is set to Production\
-""");
-  }
-
-  @Test
-  public void testInstrumentCodeProductionArgNotSet() {
-    args.add("--instrument_mapping_report=someFile.txt");
-
-    FlagUsageException e = assertThrows(FlagUsageException.class, () -> compile("", args));
-    assertThat(e)
-        .hasMessageThat()
-        .isEqualTo(
-"""
-Expected --instrument_for_coverage_option to be passed with PRODUCTION when --instrument_mapping_report is set\
-""");
-  }
-
-  @Test
-  public void testInstrumentCodeProductionArrayArgNotSet() {
-    args.add("--instrument_for_coverage_option=PRODUCTION");
-    args.add("--instrument_mapping_report=someFile.txt");
-
-    FlagUsageException e = assertThrows(FlagUsageException.class, () -> compile("", args));
-    assertThat(e)
-        .hasMessageThat()
-        .isEqualTo(
-"""
-Expected --production_instrumentation_array_name to be set when --instrument_for_coverage_option is set to Production\
-""");
-  }
-
-  @Test
   public void testBundleOutput_bundlesGoogModule() throws IOException {
     // Create a path for the final output
     File bundledFile = temporaryFolder.newFile("bundle.js");
@@ -3084,57 +3044,6 @@ Expected --production_instrumentation_array_name to be set when --instrument_for
         """
             .replace("VALUE", jsFile.getValue());
     assertThat(bundledJs).isEqualTo(expected);
-  }
-
-  @Rule public TemporaryFolder folder = new TemporaryFolder();
-
-  @Test
-  public void testInstrumentCodeProductionCreatesInstrumentationMapping() throws IOException {
-    Path tempFolderPath = folder.getRoot().toPath();
-    String filePath = tempFolderPath + "\\someFile.txt";
-
-    args.add("--instrument_for_coverage_option=PRODUCTION");
-    args.add("--instrument_mapping_report=" + filePath);
-    args.add("--production_instrumentation_array_name=ist_arr");
-    args.add("--language_out=NO_TRANSPILE");
-    args.add("--formatting=PRETTY_PRINT");
-
-    String source =
-        """
-        function foo() {
-           console.log('Hello');
-        }
-        """;
-    String expected =
-        """
-        var ist_arr = [];
-        function foo() {
-          ist_arr.push('C');
-          console.log('Hello');
-        }
-        """;
-
-    externs =
-        ImmutableList.of(
-            new TestExternsBuilder()
-                .addArray()
-                .addAlert()
-                .addExtra("let ist_arr;")
-                .buildExternsFile("externs"));
-
-    test(source, expected);
-
-    File variableMap = new File(filePath);
-
-    List<String> variableMapFile = Files.readLines(variableMap, UTF_8);
-
-    assertThat(variableMapFile)
-        .containsExactly(
-            " FileNames:[\"input0\"]",
-            " FunctionNames:[\"foo\"]",
-            " Types:[\"FUNCTION\"]",
-            "C:AAACA")
-        .inOrder();
   }
 
   @Test

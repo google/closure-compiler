@@ -1228,12 +1228,7 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
 
   private void instrumentForCoverageInternal(InstrumentOption instrumentForCoverageOption) {
     Tracer tracer = newTracer("instrumentationPass");
-    process(
-        new CoverageInstrumentationPass(
-            this,
-            CoverageReach.ALL,
-            instrumentForCoverageOption,
-            options.getProductionInstrumentationArrayName()));
+    process(new CoverageInstrumentationPass(this, CoverageReach.ALL, instrumentForCoverageOption));
     stopTracer(tracer, "instrumentationPass");
   }
 
@@ -1771,7 +1766,6 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
         this.propertyMap,
         null,
         this.stringMap,
-        this.instrumentationMapping,
         this.sourceMap,
         this.externExports,
         this.cssNames,
@@ -3842,9 +3836,6 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
   /** String replacement map */
   private @Nullable VariableMap stringMap = null;
 
-  /** Mapping for Instrumentation parameter encoding */
-  private @Nullable VariableMap instrumentationMapping = null;
-
   /** Id generator map */
   private @Nullable String idGeneratorMap = null;
 
@@ -3924,15 +3915,6 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
 
   VariableMap getStringMap() {
     return this.stringMap;
-  }
-
-  @Override
-  public void setInstrumentationMapping(VariableMap instrumentationMapping) {
-    this.instrumentationMapping = instrumentationMapping;
-  }
-
-  public VariableMap getInstrumentationMapping() {
-    return this.instrumentationMapping;
   }
 
   @Override
@@ -4443,11 +4425,6 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
       builder.addAllStringMap(toVariableMapEntries(stringMap));
     }
 
-    builder.setHasInstrumentationMapping(instrumentationMapping != null);
-    if (instrumentationMapping != null) {
-      builder.addAllInstrumentationMapping(toVariableMapEntries(instrumentationMapping));
-    }
-
     return builder;
   }
 
@@ -4508,13 +4485,6 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
       stringMap = fromVariableMapEntries(compilerState.getStringMapList());
     } else {
       stringMap = null;
-    }
-
-    if (compilerState.getHasInstrumentationMapping()) {
-      instrumentationMapping =
-          fromVariableMapEntries(compilerState.getInstrumentationMappingList());
-    } else {
-      instrumentationMapping = null;
     }
 
     // We don't save changeStamp, because its value turned out to be non-deterministic
