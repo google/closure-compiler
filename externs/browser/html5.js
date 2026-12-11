@@ -998,6 +998,12 @@ BaseRenderingContext2D.prototype.textBaseline;
 /** @type {string} */
 BaseRenderingContext2D.prototype.letterSpacing;
 
+/**
+ * @type {string}
+ * @see https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-lang
+ */
+BaseRenderingContext2D.prototype.lang;
+
 /** @type {number} */
 BaseRenderingContext2D.prototype.lineDashOffset;
 
@@ -4970,12 +4976,22 @@ HTMLEmbedElement.prototype.getSVGDocument = function() {};
 // Fullscreen APIs.
 
 /**
+ * @typedef {string}
+ * Valid values: 'browser', 'none'.
+ * @see https://fullscreen.spec.whatwg.org/#enumdef-fullscreenkeyboardlock
+ */
+var FullscreenKeyboardLock;
+
+/**
  * @record
  * @see https://fullscreen.spec.whatwg.org/#dictdef-fullscreenoptions
  */
 function FullscreenOptions() {}
 
-/** @type {string} */
+/** @type {!FullscreenKeyboardLock|undefined} */
+FullscreenOptions.prototype.keyboardLock;
+
+/** @type {string|undefined} */
 FullscreenOptions.prototype.navigationUI;
 
 /**
@@ -7077,3 +7093,73 @@ ToggleEvent.prototype.source;
 Element.prototype.oncommand;
 /** @type {?function (!Event)} */
 Window.prototype.oncommand;
+
+/**
+ * @record
+ * @see https://html.spec.whatwg.org/multipage/interaction.html#closewatcheroptions
+ */
+function CloseWatcherOptions() {}
+
+/** @type {!AbortSignal|undefined} */
+CloseWatcherOptions.prototype.signal;
+
+/**
+ * @constructor
+ * @implements {EventTarget}
+ * @param {!CloseWatcherOptions=} options
+ * @see https://html.spec.whatwg.org/multipage/interaction.html#closewatcher
+ */
+function CloseWatcher(options) {}
+
+/** @type {?function(!Event): *} */
+CloseWatcher.prototype.oncancel;
+
+/** @type {?function(!Event): *} */
+CloseWatcher.prototype.onclose;
+
+/** @return {undefined} */
+CloseWatcher.prototype.close = function() {};
+
+/** @return {undefined} */
+CloseWatcher.prototype.destroy = function() {};
+
+/** @return {undefined} */
+CloseWatcher.prototype.requestClose = function() {};
+
+/** @override */
+CloseWatcher.prototype.addEventListener = function(
+    type, listener, opt_options) {};
+
+/** @override */
+CloseWatcher.prototype.removeEventListener = function(
+    type, listener, opt_options) {};
+
+/** @override */
+CloseWatcher.prototype.dispatchEvent = function(evt) {};
+
+/**
+ * @constructor
+ * @see https://html.spec.whatwg.org/multipage/browsers.html#origin
+ */
+function Origin() {}
+
+/** @type {boolean} */
+Origin.prototype.opaque;
+
+/**
+ * @param {!Origin} other
+ * @return {boolean}
+ */
+Origin.prototype.isSameOrigin = function(other) {};
+
+/**
+ * @param {!Origin} other
+ * @return {boolean}
+ */
+Origin.prototype.isSameSite = function(other) {};
+
+/**
+ * @param {*} value
+ * @return {!Origin}
+ */
+Origin.from = function(value) {};
