@@ -18,7 +18,6 @@ package com.google.javascript.jscomp.instrumentation;
 
 import static com.google.common.base.Preconditions.checkState;
 
-import com.google.errorprone.annotations.InlineMe;
 import com.google.javascript.jscomp.AbstractCompiler;
 import com.google.javascript.jscomp.CompilerOptions.InstrumentOption;
 import com.google.javascript.jscomp.CompilerPass;
@@ -61,14 +60,6 @@ public class CoverageInstrumentationPass implements CompilerPass {
     instrumentationData = new LinkedHashMap<>();
   }
 
-  @InlineMe(
-      replacement = "this(compiler, reach, InstrumentOption.LINE_ONLY, \"\")",
-      imports = "com.google.javascript.jscomp.CompilerOptions.InstrumentOption")
-  @Deprecated
-  public CoverageInstrumentationPass(AbstractCompiler compiler, CoverageReach reach) {
-    this(compiler, reach, InstrumentOption.LINE_ONLY, "");
-  }
-
   /**
    * Creates the js code to be added to source. This code declares and initializes the variables
    * required for collection of coverage data.
@@ -106,12 +97,7 @@ public class CoverageInstrumentationPass implements CompilerPass {
   @Override
   public void process(Node externsNode, Node rootNode) {
     if (rootNode.hasChildren()) {
-      if (instrumentOption == InstrumentOption.BRANCH_ONLY) {
-        NodeTraversal.traverse(
-            compiler,
-            rootNode,
-            new BranchCoverageInstrumentationCallback(compiler, instrumentationData));
-      } else if (instrumentOption == InstrumentOption.PRODUCTION) {
+      if (instrumentOption == InstrumentOption.PRODUCTION) {
 
         ProductionCoverageInstrumentationCallback productionCoverageInstrumentationCallback =
             new ProductionCoverageInstrumentationCallback(
@@ -149,12 +135,6 @@ public class CoverageInstrumentationPass implements CompilerPass {
     // Make sure to quote properties so they are not renamed.
     Node jscovData =
         switch (instrumentOption) {
-          case BRANCH_ONLY ->
-              IR.objectlit(
-                  IR.quotedStringKey("fileNames", IR.arraylit()),
-                  IR.quotedStringKey("branchPresent", IR.arraylit()),
-                  IR.quotedStringKey("branchesInLine", IR.arraylit()),
-                  IR.quotedStringKey("branchesTaken", IR.arraylit()));
           case LINE_ONLY ->
               IR.objectlit(
                   IR.quotedStringKey("fileNames", IR.arraylit()),

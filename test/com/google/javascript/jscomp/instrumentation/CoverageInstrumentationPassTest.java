@@ -15,7 +15,6 @@
  */
 package com.google.javascript.jscomp.instrumentation;
 
-import com.google.common.collect.ImmutableList;
 import com.google.javascript.jscomp.CheckLevel;
 import com.google.javascript.jscomp.CompilerOptions;
 import com.google.javascript.jscomp.CompilerOptions.InstrumentOption;
@@ -41,14 +40,6 @@ public final class CoverageInstrumentationPassTest {
 
   private CompilerOptions options(LanguageMode inMode) {
     return options(inMode, LanguageMode.ECMASCRIPT5, /* coverageOnly= */ false);
-  }
-
-  private CompilerOptions branchOptions(LanguageMode inMode) {
-    CompilerOptions options = GoldenFileComparer.options();
-    options.setInstrumentForCoverageOption(InstrumentOption.BRANCH_ONLY);
-    options.setLanguageIn(inMode);
-    options.setLanguageOut(LanguageMode.ECMASCRIPT5);
-    return options;
   }
 
   private void compareFunctionOneMode(LanguageMode mode) throws Exception {
@@ -83,84 +74,6 @@ public final class CoverageInstrumentationPassTest {
         LanguageMode.ECMASCRIPT_2015, "CoverageInstrumentationPassTest/ArrowExpression");
   }
 
-  private void compareIfBranch(LanguageMode mode) throws Exception {
-    GoldenFileComparer.compileAndCompare(
-        "CoverageInstrumentationPassTest/IfBranchGolden.jsdata",
-        branchOptions(mode),
-        "CoverageInstrumentationPassTest/IfBranch.jsdata");
-  }
-
-  @Test
-  public void testIfBranch() throws Exception {
-    compareIfBranch(LanguageMode.ECMASCRIPT5);
-    compareIfBranch(LanguageMode.ECMASCRIPT_2015);
-  }
-
-  private void compareIfElseBranch(LanguageMode mode) throws Exception {
-    GoldenFileComparer.compileAndCompare(
-        "CoverageInstrumentationPassTest/IfElseBranchGolden.jsdata",
-        branchOptions(mode),
-        "CoverageInstrumentationPassTest/IfElseBranch.jsdata");
-  }
-
-  @Test
-  public void testIfElseBranch() throws Exception {
-    compareIfElseBranch(LanguageMode.ECMASCRIPT5);
-    compareIfElseBranch(LanguageMode.ECMASCRIPT_2015);
-  }
-
-  private void compareForLoopBranch(LanguageMode mode) throws Exception {
-    GoldenFileComparer.compileAndCompare(
-        "CoverageInstrumentationPassTest/ForLoopBranchGolden.jsdata",
-        branchOptions(mode),
-        "CoverageInstrumentationPassTest/ForLoopBranch.jsdata");
-  }
-
-  @Test
-  public void testForLoopBranch() throws Exception {
-    compareForLoopBranch(LanguageMode.ECMASCRIPT5);
-    compareForLoopBranch(LanguageMode.ECMASCRIPT_2015);
-  }
-
-  private void compareDoWhileLoopBranch(LanguageMode mode) throws Exception {
-    GoldenFileComparer.compileAndCompare(
-        "CoverageInstrumentationPassTest/DoWhileLoopBranchGolden.jsdata",
-        branchOptions(mode),
-        "CoverageInstrumentationPassTest/DoWhileLoopBranch.jsdata");
-  }
-
-  @Test
-  public void testDoWhileLoopBranch() throws Exception {
-    compareDoWhileLoopBranch(LanguageMode.ECMASCRIPT5);
-    compareDoWhileLoopBranch(LanguageMode.ECMASCRIPT_2015);
-  }
-
-  private void compareDoWhileLoopMultiLineBranch(LanguageMode mode) throws Exception {
-    GoldenFileComparer.compileAndCompare(
-        "CoverageInstrumentationPassTest/DoWhileLoopMultiLineBranchGolden.jsdata",
-        branchOptions(mode),
-        "CoverageInstrumentationPassTest/DoWhileLoopMultiLineBranch.jsdata");
-  }
-
-  @Test
-  public void testDoWhileLoopMultiLineBranch() throws Exception {
-    compareDoWhileLoopMultiLineBranch(LanguageMode.ECMASCRIPT5);
-    compareDoWhileLoopMultiLineBranch(LanguageMode.ECMASCRIPT_2015);
-  }
-
-  private void compareWhileLoopBranch(LanguageMode mode) throws Exception {
-    GoldenFileComparer.compileAndCompare(
-        "CoverageInstrumentationPassTest/WhileLoopBranchGolden.jsdata",
-        branchOptions(mode),
-        "CoverageInstrumentationPassTest/WhileLoopBranch.jsdata");
-  }
-
-  @Test
-  public void testWhileLoopBranch() throws Exception {
-    compareWhileLoopBranch(LanguageMode.ECMASCRIPT5);
-    compareWhileLoopBranch(LanguageMode.ECMASCRIPT_2015);
-  }
-
   @Test
   public void testEsModule() throws Exception {
     GoldenFileComparer.compileAndCompare(
@@ -168,39 +81,6 @@ public final class CoverageInstrumentationPassTest {
         options(
             LanguageMode.ECMASCRIPT_NEXT, LanguageMode.ECMASCRIPT_NEXT, /* coverageOnly= */ true),
         "CoverageInstrumentationPassTest/EsModule.jsdata");
-  }
-
-  @Test
-  public void testNestedForLoop() throws Exception {
-    GoldenFileComparer.compileAndCompare(
-        "CoverageInstrumentationPassTest/NestedForLoopBranchGolden.jsdata",
-        branchOptions(LanguageMode.STABLE),
-        "CoverageInstrumentationPassTest/NestedForLoopBranch.jsdata");
-  }
-
-  @Test
-  public void testForLoopNoEndingBlock() throws Exception {
-    GoldenFileComparer.compileAndCompare(
-        "CoverageInstrumentationPassTest/ForLoopBranchNoEndingBlockGolden.jsdata",
-        branchOptions(LanguageMode.STABLE),
-        "CoverageInstrumentationPassTest/ForLoopBranchNoEndingBlock.jsdata");
-  }
-
-  /**
-   * The unit test covers a case where a branch condition on line x of the source code matches a
-   * branching condition on the same line number X of an injected library and will cause a NPE. In
-   * this case, the if statement on line 21 of ForLoopBranchConflictWithPolyfill.jsdata matches an
-   * if statement on line 21 of find.js. If the branch in find.js is moved, this test case is no
-   * longer useful.
-   */
-  @Test
-  public void testForLoopConflictWithPolyfill() throws Exception {
-    CompilerOptions options = branchOptions(LanguageMode.STABLE);
-    options.setForceLibraryInjection(ImmutableList.of("es6/array/find"));
-    GoldenFileComparer.compileAndCompareSubsetOfActualToExpected(
-        "CoverageInstrumentationPassTest/ForLoopBranchConflictWithPolyfillGolden.jsdata",
-        options,
-        "CoverageInstrumentationPassTest/ForLoopBranchConflictWithPolyfill.jsdata");
   }
 
   @Test

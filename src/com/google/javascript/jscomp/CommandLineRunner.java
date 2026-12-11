@@ -880,8 +880,7 @@ public class CommandLineRunner extends AbstractCommandLineRunner<Compiler, Compi
             Enable code instrumentation to perform code coverage analysis. Options are:
              1. NONE (default)
              2. LINE - Instrument code by line.
-             3. BRANCH - Instrument code by branch.
-             4. PRODUCTION - Function Instrumentation on compiled JS code.
+             3. PRODUCTION - Function Instrumentation on compiled JS code.
             """)
     private String instrumentForCoverageOption = "NONE";
 

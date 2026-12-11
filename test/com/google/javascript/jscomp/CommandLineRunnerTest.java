@@ -2990,21 +2990,6 @@ public final class CommandLineRunnerTest {
   }
 
   @Test
-  public void testInstrumentCodeByBranch() {
-    args.add("--instrument_for_coverage_option=BRANCH");
-
-    test(
-        "function foo(){ const answerToAll = 42; }",
-        """
-        (function(a){a.window||(a.window=a,a.window.top=a)})(\
-        typeof self!=="undefined"?self:globalThis);
-        var __jscov=window.top.__jscov||(window.top.__jscov=
-        {fileNames:[],branchPresent:[],branchesInLine:[],branchesTaken:[]});
-        function foo(){}
-        """);
-  }
-
-  @Test
   public void testInstrumentCodeMappingFileNotSet() {
     args.add("--instrument_for_coverage_option=PRODUCTION");
 

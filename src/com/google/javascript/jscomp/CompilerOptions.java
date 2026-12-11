@@ -3607,7 +3607,6 @@ public class CompilerOptions {
   public enum InstrumentOption {
     NONE, // No coverage instrumentation is performed
     LINE_ONLY, // Collect coverage for every executable statement.
-    BRANCH_ONLY, // Collect coverage for control-flow branches.
     PRODUCTION; // Collect coverage for functions where code is compiled for production.
 
     public static @Nullable InstrumentOption fromString(String value) {
@@ -3617,7 +3616,6 @@ public class CompilerOptions {
       return switch (value) {
         case "NONE" -> InstrumentOption.NONE;
         case "LINE" -> InstrumentOption.LINE_ONLY;
-        case "BRANCH" -> InstrumentOption.BRANCH_ONLY;
         case "PRODUCTION" -> InstrumentOption.PRODUCTION;
         default -> null;
       };

@@ -1048,9 +1048,8 @@ public class Node {
       //
       // In particular:
       //
-      // 1. CoverageInstrumentationPass and BranchCoverageInstrumentationCallback
-      // create a bunch of nodes without valid source reference info, and it isn't obvious what
-      // source reference info they should be using.
+      // 1. CoverageInstrumentationPass creates a bunch of nodes without valid source reference
+      // info, and it isn't obvious what source reference info it should be using.
       //
       // 2. b/186056977 covers an issue blocking correcting a violation in `VarCheck`
       //
