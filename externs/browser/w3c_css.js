@@ -444,6 +444,40 @@ CSSFontFaceRule.prototype.style;
 
 /**
  * @constructor
+ * @extends {CSSStyleDeclarationBase}
+ * @see https://drafts.csswg.org/css-fonts-4/#cssfontfacedescriptors
+ */
+function CSSFontFaceDescriptors() {}
+
+/** @type {string} */
+CSSFontFaceDescriptors.prototype.fontDisplay;
+
+/** @type {string} */
+CSSFontFaceDescriptors.prototype.fontFamily;
+
+/** @type {string} */
+CSSFontFaceDescriptors.prototype.fontFeatureSettings;
+
+/** @type {string} */
+CSSFontFaceDescriptors.prototype.fontStretch;
+
+/** @type {string} */
+CSSFontFaceDescriptors.prototype.fontStyle;
+
+/** @type {string} */
+CSSFontFaceDescriptors.prototype.fontWeight;
+
+/** @type {string} */
+CSSFontFaceDescriptors.prototype.sizeAdjust;
+
+/** @type {string} */
+CSSFontFaceDescriptors.prototype.src;
+
+/** @type {string} */
+CSSFontFaceDescriptors.prototype.unicodeRange;
+
+/**
+ * @constructor
  * @extends {CSSRule}
  * @see http://www.w3.org/TR/DOM-Level-2-Style/css.html#CSS-CSSPageRule
  */
@@ -558,11 +592,26 @@ CSSConditionRule.prototype.conditionText;
 /**
  * @constructor
  * @extends {CSSConditionRule}
+ * @see https://developer.mozilla.org/docs/Web/API/CSSContainerRule
  */
 function CSSContainerRule() {}
 
 /** @type {string} */ CSSContainerRule.prototype.containerName;
 /** @type {string} */ CSSContainerRule.prototype.containerQuery;
+/** @type {!ReadonlyArray<!CSSContainerCondition>} */
+CSSContainerRule.prototype.conditions;
+
+/**
+ * @record
+ * @see https://drafts.csswg.org/css-conditional-5/#dictdef-csscontainercondition
+ */
+function CSSContainerCondition() {}
+
+/** @type {string} */
+CSSContainerCondition.prototype.name;
+
+/** @type {string} */
+CSSContainerCondition.prototype.query;
 
 /**
  * @constructor
@@ -4466,8 +4515,37 @@ HighlightRegistry.prototype.has = function(key) {};
  */
 HighlightRegistry.prototype.get = function(key) {};
 
+/**
+ * @param {number} x
+ * @param {number} y
+ * @param {!HighlightsFromPointOptions=} options
+ * @return {!Array<!HighlightHitResult>}
+ */
+HighlightRegistry.prototype.highlightsFromPoint = function(x, y, options) {};
+
 /** @type {number} */
 HighlightRegistry.prototype.size;
+
+/**
+ * @record
+ * @see https://drafts.csswg.org/css-highlight-api-1/#dictdef-highlighthitresult
+ */
+function HighlightHitResult() {}
+
+/** @type {!Highlight|undefined} */
+HighlightHitResult.prototype.highlight;
+
+/** @type {!Array<!AbstractRange>|undefined} */
+HighlightHitResult.prototype.ranges;
+
+/**
+ * @record
+ * @see https://drafts.csswg.org/css-highlight-api-1/#dictdef-highlightsfrompointoptions
+ */
+function HighlightsFromPointOptions() {}
+
+/** @type {!Array<!ShadowRoot>|undefined} */
+HighlightsFromPointOptions.prototype.shadowRoots;
 
 
 /** @type {!HighlightRegistry} */
@@ -5110,13 +5188,31 @@ FontFaceSet.prototype.values = function() {};
 FontFaceSet.prototype.size;
 
 /**
+ * @record
+ * @extends {EventInit}
+ * @see https://drafts.csswg.org/css-animations/#dictdef-animationeventinit
+ */
+function AnimationEventInit() {}
+
+/**
+ * @type {?CSSAnimation|undefined}
+ * @see https://drafts.csswg.org/css-animations-2/#dom-animationeventinit-animation
+ */
+AnimationEventInit.prototype.animation;
+
+/** @type {string|undefined} */
+AnimationEventInit.prototype.animationName;
+
+/** @type {number|undefined} */
+AnimationEventInit.prototype.elapsedTime;
+
+/** @type {string|undefined} */
+AnimationEventInit.prototype.pseudoElement;
+
+/**
  * @constructor
  * @param {string} type
- * @param {{
- *   animationName: (string|undefined),
- *   elapsedTime: (number|undefined),
- *   pseudoElement: (string|undefined)
- * }=} opt_animationEventInitDict
+ * @param {!AnimationEventInit=} opt_animationEventInitDict
  * @extends {Event}
  * @see https://drafts.csswg.org/css-animations/#interface-animationevent
  */
@@ -5164,6 +5260,12 @@ TransitionEventInit.prototype.elapsedTime;
  * @see https://www.w3.org/TR/css-transitions-1/#dom-transitioneventinit-pseudoelement
  */
 TransitionEventInit.prototype.pseudoElement;
+
+/**
+ * @type {?CSSTransition|undefined}
+ * @see https://drafts.csswg.org/css-transitions-2/#dom-transitioneventinit-animation
+ */
+TransitionEventInit.prototype.animation;
 
 /**
  * @constructor
