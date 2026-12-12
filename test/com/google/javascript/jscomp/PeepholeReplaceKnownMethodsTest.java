@@ -16,13 +16,14 @@
 
 package com.google.javascript.jscomp;
 
+import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.Iterables.getOnlyElement;
 import static com.google.common.truth.Truth.assertThat;
 
+import com.google.common.collect.ImmutableList;
 import com.google.javascript.jscomp.CompilerOptions.LanguageMode;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.util.List;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -764,8 +765,10 @@ public final class PeepholeReplaceKnownMethodsTest extends CompilerTestCase {
 
     Compiler restored = createCompiler();
     restored.init(
-        compiler.getExternsInOrder().stream().map(CompilerInput::getSourceFile).toList(),
-        List.of(getOnlyElement(compiler.getInputsInOrder()).getSourceFile()),
+        compiler.getExternsInOrder().stream()
+            .map(CompilerInput::getSourceFile)
+            .collect(toImmutableList()),
+        ImmutableList.of(getOnlyElement(compiler.getInputsInOrder()).getSourceFile()),
         compiler.getOptions());
     restored.restoreState(new ByteArrayInputStream(state.toByteArray()));
     assertThat(restored.toSource()).isEqualTo(expected);
