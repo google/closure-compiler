@@ -883,6 +883,11 @@ public class Scanner {
           hexDigits = value.substring(escapeStart + 3, escapeEnd);
           escapeEnd++;
         }
+        // Integer.parseInt accepts any Unicode digit, so the digits have to be checked here
+        // rather than relying on it to reject them.
+        if (!isHexDigits(hexDigits)) {
+          return null;
+        }
         // Identifiers are carried around the compiler as sequences of char (UTF-16 code
         // units), so a code point that does not fit in a single char cannot be represented
         // here. The value used to be cast straight to char, which silently kept only the low
@@ -1243,8 +1248,32 @@ public class Scanner {
     return isHexDigit(peekChar());
   }
 
+  /**
+   * Whether {@code ch} is an ECMAScript {@code HexDigit}, i.e. one of ASCII 0-9, a-f or A-F.
+   *
+   * <p>Not {@code Character.digit(ch, 16)}: that also accepts the digits of every other script and
+   * the fullwidth forms of a-f, which are not {@code HexDigit}s.
+   */
   private static boolean isHexDigit(char ch) {
-    return Character.digit(ch, 0x10) >= 0;
+    return switch (ch) {
+      case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9' -> true;
+      case 'a', 'b', 'c', 'd', 'e', 'f' -> true;
+      case 'A', 'B', 'C', 'D', 'E', 'F' -> true;
+      default -> false;
+    };
+  }
+
+  /**
+   * Whether every character of {@code s} is a {@code HexDigit}. Vacuously true for the empty
+   * string, which the sole caller already rejects through {@code Integer.parseInt}.
+   */
+  private static boolean isHexDigits(String s) {
+    for (int i = 0; i < s.length(); i++) {
+      if (!isHexDigit(s.charAt(i))) {
+        return false;
+      }
+    }
+    return true;
   }
 
   private void skipHexDigits() {
