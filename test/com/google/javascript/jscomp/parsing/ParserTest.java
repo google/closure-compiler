@@ -5535,6 +5535,13 @@ public final class ParserTest extends BaseJSTypeTestCase {
     parseError("var i = '\\u{\u0664\u0661}'", "Hex digit expected");
     parseError("var i = 0x\u0664\u0661", "Hex Integer Literal must contain at least one digit");
     parseError("var \\u\u0660\u0660\u0664\u0661 = 1", "Invalid escape sequence");
+
+    // A single non-HexDigit anywhere in the escape is enough, at either end of the digits, and
+    // an escape with no digits at all is not a hex escape either. Fullwidth ZERO and ONE
+    // (U+FF10, U+FF11) below.
+    parseError("var \\u\uff10041 = 1", "Invalid escape sequence");
+    parseError("var \\u004\uff11 = 1", "Invalid escape sequence");
+    parseError("var \\u{} = 1", "Invalid escape sequence");
   }
 
   @Test

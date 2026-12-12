@@ -1263,11 +1263,11 @@ public class Scanner {
     };
   }
 
-  /** Whether {@code s} is a non-empty sequence of {@code HexDigit}s. */
+  /**
+   * Whether every character of {@code s} is a {@code HexDigit}. Vacuously true for the empty
+   * string, which the sole caller already rejects through {@code Integer.parseInt}.
+   */
   private static boolean isHexDigits(String s) {
-    if (s.isEmpty()) {
-      return false;
-    }
     for (int i = 0; i < s.length(); i++) {
       if (!isHexDigit(s.charAt(i))) {
         return false;
