@@ -1087,8 +1087,6 @@ public class CompilerOptions {
 
   private ErrorFormat errorFormat;
 
-  private boolean showSuppressionHints;
-
   private ComposeWarningsGuard warningsGuard = new ComposeWarningsGuard();
 
   private int summaryDetailLevel = 1;
@@ -3045,14 +3043,6 @@ public class CompilerOptions {
 
   public void setErrorFormat(ErrorFormat errorFormat) {
     this.errorFormat = errorFormat;
-  }
-
-  void setShowSuppressionHints(boolean showSuppressionHints) {
-    this.showSuppressionHints = showSuppressionHints;
-  }
-
-  boolean shouldShowSuppressionHints() {
-    return this.showSuppressionHints;
   }
 
   public ErrorFormat getErrorFormat() {

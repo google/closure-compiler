@@ -861,12 +861,6 @@ public class CommandLineRunner extends AbstractCommandLineRunner<Compiler, Compi
     private ErrorFormatOption errorFormat = ErrorFormatOption.STANDARD;
 
     @Option(
-        name = "--show_suppression_hints",
-        handler = BooleanOptionHandler.class,
-        usage = "Show applicable JSDoc @suppress tags in text diagnostics.")
-    private boolean showSuppressionHints = false;
-
-    @Option(
         name = "--renaming",
         handler = BooleanOptionHandler.class,
         usage = "Disables variable renaming. Cannot be used with ADVANCED optimizations.")
@@ -1025,7 +1019,6 @@ public class CommandLineRunner extends AbstractCommandLineRunner<Compiler, Compi
                     "jscomp_error",
                     "jscomp_off",
                     "jscomp_warning",
-                    "show_suppression_hints",
                     "strict_mode_input",
                     "warnings_allowlist_file"))
             .putAll(
@@ -1895,7 +1888,6 @@ public class CommandLineRunner extends AbstractCommandLineRunner<Compiler, Compi
     options.setIncrementalChecks(flags.incrementalCheckMode);
 
     options.setContinueAfterErrors(flags.continueAfterErrors);
-    options.setShowSuppressionHints(flags.showSuppressionHints);
 
     if (flags.useTypesForOptimization) {
       level.setTypeBasedOptimizationOptions(options);

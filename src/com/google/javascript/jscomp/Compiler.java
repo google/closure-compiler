@@ -346,14 +346,13 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
   private MessageFormatter createMessageFormatter() {
     boolean colorize = options.shouldColorizeErrorOutput();
     MessageFormatter formatter = options.getErrorFormat().toFormatter(this, colorize);
-    if (options.shouldShowSuppressionHints()
-        && formatter instanceof LightweightMessageFormatter textFormatter) {
+    if (formatter instanceof LightweightMessageFormatter textFormatter) {
       // Reading the parser properties can wait until we actually format a diagnostic.
       textFormatter.setSuppressionHints(
           () ->
               new DiagnosticToSuppressionMapper(
                       ParserRunner.getSuppressionNames(), DiagnosticGroups.getRegisteredGroups())
-                  .createSuppressionMap());
+                  .createSuppressionMap(/* hintsOnly= */ true));
     }
     return formatter;
   }
