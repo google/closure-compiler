@@ -3823,6 +3823,76 @@ public final class CommandLineRunnerTest {
   }
 
   @Test
+  public void testShowsSuppressionHintByDefault() {
+    test("function f() { return; alert('unreachable'); }", CheckUnreachableCode.UNREACHABLE_CODE);
+
+    assertThat(errReader.toString(UTF_8))
+        .contains(
+            "WARNING - [JSC_UNREACHABLE_CODE] unreachable code\n"
+                + "  To suppress this diagnostic, use @suppress {uselessCode}\n");
+  }
+
+  @Test
+  public void testShowsSuppressionHintForGroupMemberReportedAsError() {
+    args.add("--jscomp_error=uselessCode");
+
+    test("var x = 1; x;", CheckSideEffects.USELESS_CODE_ERROR);
+
+    String diagnostics = errReader.toString(UTF_8);
+    assertThat(diagnostics).contains("ERROR - [JSC_USELESS_CODE]");
+    assertThat(diagnostics).contains("@suppress {uselessCode}");
+  }
+
+  @Test
+  public void testNoSuppressionHintForTypeMismatch() {
+    args.add("--jscomp_warning=checkTypes");
+
+    test("/** @type {string} */ var value = 1;", TypeValidator.TYPE_MISMATCH_WARNING);
+
+    assertThat(errReader.toString(UTF_8)).doesNotContain("@suppress");
+  }
+
+  @Test
+  public void testNoSuppressionHintForLintWarning() {
+    args.add("--jscomp_warning=lintChecks");
+
+    compile(new String[] {"var value = 1"});
+
+    String diagnostics = errReader.toString(UTF_8);
+    assertThat(diagnostics).contains("[JSC_MISSING_SEMICOLON]");
+    assertThat(diagnostics).doesNotContain("@suppress");
+  }
+
+  @Test
+  public void testNoSuppressionHintForUnrecognisedType() {
+    args.add("--jscomp_warning=dangerousUnrecognizedTypeError");
+
+    test(
+        "/** @type {!MisspelledType} */ var value = null;",
+        RhinoErrorReporter.UNRECOGNIZED_TYPE_ERROR);
+
+    assertThat(errReader.toString(UTF_8)).doesNotContain("@suppress");
+  }
+
+  @Test
+  public void testNoSuppressionHintForParseError() {
+    test("var x = ", RhinoErrorReporter.PARSE_ERROR);
+
+    assertThat(errReader.toString(UTF_8)).doesNotContain("@suppress");
+  }
+
+  @Test
+  public void testSuppressionHintsOmittedFromJsonDiagnostics() {
+    args.add("--error_format=JSON");
+
+    test("function f() { return; alert('unreachable'); }", CheckUnreachableCode.UNREACHABLE_CODE);
+
+    String diagnostics = errReader.toString(UTF_8);
+    assertThat(diagnostics).contains("\"key\":\"JSC_UNREACHABLE_CODE\"");
+    assertThat(diagnostics).doesNotContain("@suppress");
+  }
+
+  @Test
   public void testExpectedDiagnostics_matchErrorAndWarning() {
     args.add("--jscomp_error=checkTypes");
     args.add("--jscomp_warning=uselessCode");

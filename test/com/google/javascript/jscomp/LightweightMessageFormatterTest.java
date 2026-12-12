@@ -18,11 +18,13 @@ package com.google.javascript.jscomp;
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.truth.Truth.assertThat;
 
+import com.google.common.collect.ImmutableMap;
 import com.google.debugging.sourcemap.proto.Mapping.OriginalMapping;
 import com.google.javascript.jscomp.LightweightMessageFormatter.LineNumberingFormatter;
 import com.google.javascript.jscomp.SourceExcerptProvider.SourceExcerpt;
 import com.google.javascript.rhino.IR;
 import com.google.javascript.rhino.Node;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.jspecify.annotations.Nullable;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -103,6 +105,23 @@ public final class LightweightMessageFormatterTest {
               7| hello world
               8| foobar\
             """);
+  }
+
+  @Test
+  public void suppressionHintsAreLoadedOnceOnFirstDiagnostic() {
+    LightweightMessageFormatter formatter = LightweightMessageFormatter.withoutSource();
+    AtomicInteger loads = new AtomicInteger();
+    formatter.setSuppressionHints(
+        () -> {
+          loads.incrementAndGet();
+          return ImmutableMap.of(FOO_TYPE.key, "foo");
+        });
+
+    assertThat(loads.get()).isEqualTo(0);
+    JSError error = JSError.make(FOO_TYPE);
+    assertThat(formatter.formatWarning(error)).contains("@suppress {foo}");
+    assertThat(formatter.formatError(error)).contains("@suppress {foo}");
+    assertThat(loads.get()).isEqualTo(1);
   }
 
   @Test
