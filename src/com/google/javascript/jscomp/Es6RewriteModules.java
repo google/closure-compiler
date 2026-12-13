@@ -935,7 +935,10 @@ public final class Es6RewriteModules implements CompilerPass, NodeTraversal.Call
           n.setString(newName);
           n.setOriginalName(name);
           t.reportCodeChange(n);
-          if (NodeUtil.isDeclarationLValue(n)) {
+          // A `var` may be declared more than once at the top level of a module (e.g. two
+          // `for (var i ...)` loops). Only declare the renamed name once, for the first
+          // declaration, so the redeclarations don't look like a renaming conflict.
+          if (NodeUtil.isDeclarationLValue(n) && n == var.getNameNode()) {
             declareGlobalVariable(n, t);
           }
         } else if (var == null && thisModule.boundNames().containsKey(name)) {
