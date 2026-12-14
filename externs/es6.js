@@ -144,6 +144,50 @@ Iterator.prototype.every = function(predicate) {};
 Iterator.prototype.find = function(predicate) {};
 
 /**
+ * @param {number} chunkSize
+ * @return {!Iterator<!Array<T>>}
+ * @see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Iterator/chunks
+ */
+Iterator.prototype.chunks = function(chunkSize) {};
+
+/**
+ * @param {string=} separator
+ * @return {string}
+ * @see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Iterator/join
+ */
+Iterator.prototype.join = function(separator) {};
+
+/**
+ * @param {T} searchElement
+ * @param {number=} skippedElements
+ * @return {boolean}
+ * @see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Iterator/includes
+ */
+Iterator.prototype.includes = function(searchElement, skippedElements) {};
+
+/**
+ * @param {!Iterable<!Iterable<*>|!IteratorLike<*>>} iterables
+ * @param {{
+ *   mode: (string|undefined),
+ *   padding: (!Iterable<*>|undefined),
+ * }=} options Valid values for mode: 'shortest', 'longest', 'strict'.
+ * @return {!Iterator<!Array<*>>}
+ * @see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Iterator/zip
+ */
+Iterator.zip = function(iterables, options) {};
+
+/**
+ * @param {!Object} iterables
+ * @param {{
+ *   mode: (string|undefined),
+ *   padding: (!Object|undefined),
+ * }=} options Valid values for mode: 'shortest', 'longest', 'strict'.
+ * @return {!Iterator<!Object<string|symbol, *>>}
+ * @see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Iterator/zipKeyed
+ */
+Iterator.zipKeyed = function(iterables, options) {};
+
+/**
  * @override
  * @return {!Iterator<T>}
  */
