@@ -39,9 +39,9 @@ import org.jspecify.annotations.Nullable;
  * Syntactically classifies whether each goog.provide or goog.module namespace in a file is seen
  * from TypeScript as a set of "named" exports or as a single "default" export.
  *
- * <p>This approximates the type-based logic originally implemented in Clutz. So most of the
- * (potentially surprising) logic is in place to mirror Clutz & allow migration to this syntactic
- * classifier.
+ * <p>This approximates the type-based logic that Clutz used before it switched to this syntactic
+ * classifier. So most of the (potentially surprising) logic is in place to mirror what Clutz used
+ * to do, which kept the migration to this classifier behavior-preserving.
  *
  * <p>The core rules:
  *
@@ -69,8 +69,9 @@ final class ClosureExportTypeClassifier {
   /**
    * How many local aliases to follow, e.g. {@code const a = {}; const b = a; exports = b;}.
    *
-   * <p>Clutz follows aliases without a limit; this is an arbitrary cap to keep the work bounded.
-   * Comparing against Clutz on a large codebase found no namespace that needs a longer chain.
+   * <p>Clutz's former type-based classification followed aliases without a limit; this is an
+   * arbitrary cap to keep the work bounded. Comparing against it on a large codebase found no
+   * namespace that needed a longer chain.
    */
   private static final int MAX_ALIAS_DEPTH = 4;
 
@@ -262,9 +263,10 @@ final class ClosureExportTypeClassifier {
   }
 
   /**
-   * Whether the value held by {@code info} has a type annotated {@code @nodts}: Clutz's {@code
-   * ClosureTypes.isNoDts} checks the JSDoc of the exported symbol's type, which is the JSDoc of the
-   * class, function, or object literal declaration that created it.
+   * Whether the value held by {@code info} has a type annotated {@code @nodts}, i.e. whether the
+   * class, function, or object literal declaration that created it is annotated {@code @nodts}.
+   * This mirrors Clutz's former type-based check, which read the JSDoc of the exported symbol's
+   * type.
    */
   private boolean hasNoDtsType(NameInfo info, int depth) {
     if (info.isNoDtsDeclaration) {

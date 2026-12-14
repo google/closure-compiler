@@ -335,8 +335,9 @@ public final class ModuleMetadataMap {
    * Returns whether TypeScript sees the given goog namespace as a set of named exports, as a single
    * default export, or as omitted because of {@code @nodts}.
    *
-   * <p>This is a purely syntactic approximation of Clutz's type-based classification, so that it
-   * can be computed without typechecking (e.g. when extracting JsTrimmer summaries).
+   * <p>This is purely syntactic, so that it can be computed without typechecking (e.g. when
+   * extracting JsTrimmer summaries). Clutz uses it to decide how to emit each namespace in the
+   * generated {@code .d.ts}.
    *
    * <p>Namespaces of goog.modules inside goog.loadModule calls (e.g. in bundles of base.js and
    * other modules) are NO_DTS: the classification only handles script roots, and TypeScript can't
