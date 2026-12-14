@@ -88,6 +88,7 @@ public final class JsFileFullParserTest {
             "goog.loadModule(function(exports) { goog.module('a'); exports = {x: 1}; return"
                 + " exports; });");
     assertThat(info.namedExportNamespaces).isEmpty();
+    // TODO(b/577110224): should contain "a".
     assertThat(info.noDtsNamespaces).isEmpty();
   }
 
