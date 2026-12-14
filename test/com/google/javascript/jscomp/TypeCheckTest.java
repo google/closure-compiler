@@ -28225,6 +28225,34 @@ required: string
   }
 
   @Test
+  public void testTypeofTypeWithPropertyOnUnionOwner() {
+    newTest()
+        .addSource(
+            """
+            /** @constructor */
+            function C() {}
+            /**
+             * @param {string} x
+             * @return {string}
+             */
+            C.prototype.m = function(x) { return x; };
+            /** @type {(!C|undefined)} */
+            var c;
+            /** @type {typeof c.m} */
+            function f(a) { return a; }
+            f(1);
+            """)
+        .addDiagnostic("\"function(this:C, string): string\" must be called with a \"this\" type")
+        .addDiagnostic(
+            """
+            actual parameter 1 of f does not match formal parameter
+            found   : number
+            required: string
+            """)
+        .run();
+  }
+
+  @Test
   public void testTypeNameAliasOnAliasedNamespace() {
     newTest()
         .addSource(

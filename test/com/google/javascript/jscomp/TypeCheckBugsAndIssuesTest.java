@@ -1658,4 +1658,35 @@ public final class TypeCheckBugsAndIssuesTest {
             """)
         .run();
   }
+
+  @Test
+  public void testRecordExtendingFunctionLazyApplyOptionalUndefinedParity() {
+    newTest()
+        .addExterns(
+            """
+            /** @param {...*} var_args @return {*} */
+            Function.prototype.apply = function(var_args) {};
+            """)
+        .addSource(
+            """
+            /** @param {!Function} fn */
+            function triggerApply(fn) {
+              fn.apply(null, []);
+            }
+
+            /** @record @extends {Function} */
+            function NodeContainerConstructor() {}
+
+            class MyElement {}
+
+            /** @param {!NodeContainerConstructor} ctor */
+            function register(ctor) {}
+
+            register(MyElement);
+            """)
+        .addDiagnostic(
+            "NodeContainerConstructor cannot extend this type; interfaces can only extend"
+                + " interfaces")
+        .run();
+  }
 }

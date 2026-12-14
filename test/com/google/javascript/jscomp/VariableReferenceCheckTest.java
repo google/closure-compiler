@@ -1230,6 +1230,13 @@ public final class VariableReferenceCheckTest extends CompilerTestCase {
         """);
   }
 
+  @Test
+  public void testForInitIsNotLvalueRegression() {
+    // 3-part `for (init; cond; incr)` initializer identifier is a read, not an lvalue.
+    testSame("const x = 0; for (x; false;) {}");
+    testError("goog.module('m'); for (exports; false;) {} exports = {};", EARLY_EXPORTS_REFERENCE);
+  }
+
   /** Expects the JS to generate one bad-read error. */
   private void assertRedeclare(String js) {
     testWarning(js, REDECLARED_VARIABLE);

@@ -3916,6 +3916,150 @@ public final class CommandLineRunnerTest {
         .hasMessage("initializing variable\nfound   : string\nrequired: number");
   }
 
+  @Test
+  public void testExternsDelegatesThroughCreateExternInputsInDoRun() throws Exception {
+    File extJs = temporaryFolder.newFile("late_extern.js");
+    writeFile(extJs, "/** @externs */\nvar LATE_ADDED_EXTERN = 0;\n");
+    File jsFile = temporaryFolder.newFile("app.js");
+    writeFile(jsFile, "console.log(LATE_ADDED_EXTERN);\n");
+
+    // 1. Live mutation to `config.externs` after construction must be seen by `doRun()`.
+    String[] args = {
+      "--js=" + jsFile.getAbsolutePath(), "--jscomp_error=checkVars", "--compilation_level=SIMPLE",
+    };
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    ByteArrayOutputStream err = new ByteArrayOutputStream();
+    CommandLineRunner runner =
+        new CommandLineRunner(
+            args, new PrintStream(out, true, UTF_8), new PrintStream(err, true, UTF_8));
+    runner.getCommandLineConfig().setExterns(ImmutableList.of(extJs.getAbsolutePath()));
+    int code = runner.doRun();
+    assertWithMessage("stderr: %s", err.toString(UTF_8)).that(code).isEqualTo(0);
+    assertThat(out.toString(UTF_8)).contains("LATE_ADDED_EXTERN");
+
+    // 2. `--externs=-` reads from stdin via `createExternInputs()`.
+    String[] stdinArgs = {
+      "--externs=-",
+      "--js=" + jsFile.getAbsolutePath(),
+      "--jscomp_error=checkVars",
+      "--compilation_level=SIMPLE",
+    };
+    ByteArrayOutputStream outStdin = new ByteArrayOutputStream();
+    ByteArrayOutputStream errStdin = new ByteArrayOutputStream();
+    CommandLineRunner stdinRunner =
+        new CommandLineRunner(
+            stdinArgs,
+            new ByteArrayInputStream(
+                "/** @externs */\nvar LATE_ADDED_EXTERN = 0;\n".getBytes(UTF_8)),
+            new PrintStream(outStdin, true, UTF_8),
+            new PrintStream(errStdin, true, UTF_8));
+    int stdinCode = stdinRunner.doRun();
+    assertWithMessage("stderr: %s", errStdin.toString(UTF_8)).that(stdinCode).isEqualTo(0);
+    assertThat(outStdin.toString(UTF_8)).contains("LATE_ADDED_EXTERN");
+
+    // 3. Duplicate `--externs=-` fails validation via `createExternInputs()`.
+    String[] dupStdinArgs = {
+      "--externs=-", "--externs=-", "--js=" + jsFile.getAbsolutePath(),
+    };
+    CommandLineRunner dupRunner =
+        new CommandLineRunner(
+            dupStdinArgs,
+            new ByteArrayInputStream(new byte[0]),
+            new PrintStream(new ByteArrayOutputStream(), true, UTF_8),
+            new PrintStream(new ByteArrayOutputStream(), true, UTF_8));
+    FlagUsageException ex = assertThrows(FlagUsageException.class, dupRunner::doRun);
+    assertThat(ex).hasMessageThat().contains("Bad --externs flag. Can't specify stdin twice.");
+  }
+
+  @Test
+  public void testPolymerVersionCliFlagAndHelpSpec() throws Exception {
+    CommandLineRunner defaultRunner = new CommandLineRunner(new String[0]);
+    assertThat(defaultRunner.createOptions().isPolymerPassEnabled()).isFalse();
+
+    for (String ver : ImmutableList.of("1", "2")) {
+      CommandLineRunner runner = new CommandLineRunner(new String[] {"--polymer_version=" + ver});
+      assertWithMessage("version %s must enable polymerPass", ver)
+          .that(runner.createOptions().isPolymerPassEnabled())
+          .isTrue();
+    }
+
+    // Space-separated form (`--polymer_version 2`).
+    CommandLineRunner spacedRunner = new CommandLineRunner(new String[] {"--polymer_version", "2"});
+    assertThat(spacedRunner.createOptions().isPolymerPassEnabled()).isTrue();
+
+    // Out-of-range integer values (`-1`, `3`) parse cleanly and fail in
+    // `CompilerOptions.setPolymerVersion`.
+    for (String badVer : ImmutableList.of("-1", "3")) {
+      CommandLineRunner invalidRunner =
+          new CommandLineRunner(new String[] {"--polymer_version=" + badVer});
+      assertThat(invalidRunner.shouldRunCompiler()).isTrue();
+      IllegalArgumentException ex =
+          assertThrows(IllegalArgumentException.class, invalidRunner::createOptions);
+      assertThat(ex).hasMessageThat().contains("Invalid Polymer version: (" + badVer + ")");
+    }
+
+    ByteArrayOutputStream badErr = new ByteArrayOutputStream();
+    CommandLineRunner badRunner =
+        new CommandLineRunner(
+            new String[] {"--polymer_version=not_an_int"},
+            new PrintStream(new ByteArrayOutputStream(), true, UTF_8),
+            new PrintStream(badErr, true, UTF_8));
+    assertThat(badRunner.shouldRunCompiler()).isFalse();
+    assertThat(badErr.toString(UTF_8))
+        .contains("\"not_an_int\" is not a valid value for \"--polymer_version\"");
+
+    ByteArrayOutputStream helpOut = new ByteArrayOutputStream();
+    ByteArrayOutputStream helpErr = new ByteArrayOutputStream();
+    CommandLineRunner helpRunner =
+        new CommandLineRunner(
+            new String[] {"--help"},
+            new PrintStream(helpOut, true, UTF_8),
+            new PrintStream(helpErr, true, UTF_8));
+    assertThat(helpRunner.shouldRunCompiler()).isFalse();
+    assertThat(helpOut.toString(UTF_8)).contains("--polymer_version");
+    assertThat(helpErr.toString(UTF_8)).isEmpty();
+  }
+
+  @Test
+  public void testExpectedDiagnosticsPrintsUnexpectedAndMissingToStderr() throws Exception {
+    File jsFile = temporaryFolder.newFile("typed.js");
+    writeFile(jsFile, "/** @type {string} */ var x = 1;\n");
+
+    // 1. Unexpected diagnostic (non-matching regex) prints both actual error and
+    //    JSC_EXPECTED_DIAGNOSTIC_NOT_FOUND to stderr (exit code 2 = 2 reported errors).
+    ByteArrayOutputStream missOut = new ByteArrayOutputStream();
+    ByteArrayOutputStream missErr = new ByteArrayOutputStream();
+    CommandLineRunner missRunner =
+        new CommandLineRunner(
+            new String[] {
+              "--js=" + jsFile.getAbsolutePath(),
+              "--jscomp_error=checkTypes",
+              "--expected_diagnostics=JSC_NEVER_MATCHES",
+            },
+            new PrintStream(missOut, true, UTF_8),
+            new PrintStream(missErr, true, UTF_8));
+    assertThat(missRunner.doRun()).isEqualTo(2);
+    String missStderr = missErr.toString(UTF_8);
+    assertThat(missStderr).contains("JSC_TYPE_MISMATCH");
+    assertThat(missStderr).contains("JSC_EXPECTED_DIAGNOSTIC_NOT_FOUND");
+
+    // 2. Matched expected diagnostic is swallowed -> exit 0 and empty stderr.
+    ByteArrayOutputStream okOut = new ByteArrayOutputStream();
+    ByteArrayOutputStream okErr = new ByteArrayOutputStream();
+    CommandLineRunner okRunner =
+        new CommandLineRunner(
+            new String[] {
+              "--js=" + jsFile.getAbsolutePath(),
+              "--jscomp_error=checkTypes",
+              "--expected_diagnostics=.*JSC_TYPE_MISMATCH.*",
+            },
+            new PrintStream(okOut, true, UTF_8),
+            new PrintStream(okErr, true, UTF_8));
+    int okCode = okRunner.doRun();
+    assertWithMessage("stderr: %s", okErr.toString(UTF_8)).that(okCode).isEqualTo(0);
+    assertThat(okErr.toString(UTF_8)).isEmpty();
+  }
+
   /* Helper functions */
 
   private void testSame(String original) {
