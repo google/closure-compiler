@@ -49,6 +49,13 @@ public abstract class Color {
    */
   public abstract ImmutableSet<String> getOwnProperties();
 
+  /**
+   * For structural types (record types, @record instance types and @record prototypes) and object
+   * literal types: property names that every value of this type must have, because their declared
+   * type does not include undefined. Empty for all other colors, and for unions.
+   */
+  public abstract ImmutableSet<String> getRequiredProperties();
+
   public abstract @Nullable ColorId getBoxId();
 
   /**
@@ -66,6 +73,7 @@ public abstract class Color {
         .setInstanceColors(ImmutableSet.of())
         .setInvalidating(false)
         .setOwnProperties(ImmutableSet.of())
+        .setRequiredProperties(ImmutableSet.of())
         .setPropertiesKeepOriginalName(false)
         .setPrototypes(ImmutableSet.of())
         .setUnionElements(ImmutableSet.of());
@@ -117,6 +125,7 @@ public abstract class Color {
         .setInstanceColors(instanceColors.build())
         .setInvalidating(isInvalidating)
         .setOwnProperties(ownProperties.build())
+        .setRequiredProperties(ImmutableSet.of())
         .setPropertiesKeepOriginalName(propertiesKeepOriginalName)
         .setPrototypes(prototypes.build())
         .setUnionElements(newElements.build())
@@ -177,6 +186,8 @@ public abstract class Color {
     public abstract Builder setConstructor(boolean x);
 
     public abstract Builder setOwnProperties(ImmutableSet<String> x);
+
+    public abstract Builder setRequiredProperties(ImmutableSet<String> x);
 
     public abstract Builder setClosureAssert(boolean x);
 

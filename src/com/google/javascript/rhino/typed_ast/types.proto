@@ -73,6 +73,15 @@ message ObjectTypeProto {
   // TODO(b/180648361): remove this option
   bool closure_assert = 9;
 
+  // For structural types (record types, @record instance types and @record
+  // prototypes) and object literal types only: property names that every
+  // value of this type must have, i.e. whose declared type does not include
+  // undefined. Used to prove that such a type is disjoint from some nominal
+  // type (e.g. Iterator) when it requires a property that no value of the
+  // nominal type declares.
+  // Represented as offsets into a StringPool
+  repeated int32 required_property = 10;
+
   // Optional, doesn't contribute to type equality
   // TODO(b/232106136): remove the DebugInfo field & message
   DebugInfo debug_info = 15;

@@ -528,6 +528,105 @@ public final class PolyfillUsageFinderTest {
   }
 
   @Test
+  public void isDisjointFromIterator_recordRequiringNonIteratorProperty_returnsTrue() {
+    ColorRegistry registry = ColorRegistry.builder().setDefaultNativeColorsForTesting().build();
+    PolyfillUsageFinder finder = createFinderWithRegistry(registry);
+
+    // e.g. `{onError: function(string), toArray: function()}`: no Iterator has `onError`.
+    Color callbacks =
+        Color.singleBuilder()
+            .setId(fromAscii("Callbck"))
+            .setInvalidating(true)
+            .setOwnProperties(ImmutableSet.of("onError", "toArray"))
+            .setRequiredProperties(ImmutableSet.of("onError", "toArray"))
+            .build();
+    assertThat(finder.isDisjointFromIterator(callbacks)).isTrue();
+
+    // The same record in a union with a type disjoint from Iterator.
+    Color array = registry.get(StandardColors.ARRAY_ID);
+    assertThat(finder.isDisjointFromIterator(Color.createUnion(ImmutableSet.of(callbacks, array))))
+        .isTrue();
+  }
+
+  @Test
+  public void isDisjointFromIterator_recordRequiringOnlyIteratorProperties_returnsFalse() {
+    Color iterator = Color.singleBuilder().setId(StandardColors.ITERATOR_ID).build();
+    Color iteratorPrototype =
+        Color.singleBuilder()
+            .setId(fromAscii("ItProto"))
+            .setOwnProperties(ImmutableSet.of("next"))
+            .build();
+    ColorRegistry registry =
+        ColorRegistry.builder()
+            .setDefaultNativeColorsForTesting()
+            .addDisambiguationEdge(iterator, iteratorPrototype)
+            .build();
+    PolyfillUsageFinder finder = createFinderWithRegistry(registry);
+
+    // `toArray` is not declared on any color, but it is the name of an Iterator.prototype polyfill.
+    Color toArrayRecord =
+        Color.singleBuilder()
+            .setId(fromAscii("ToArrRec"))
+            .setInvalidating(true)
+            .setRequiredProperties(ImmutableSet.of("toArray"))
+            .build();
+    assertThat(finder.isDisjointFromIterator(toArrayRecord)).isFalse();
+
+    // `next` is declared on a supertype of Iterator.
+    Color nextRecord =
+        Color.singleBuilder()
+            .setId(fromAscii("NextRec"))
+            .setInvalidating(true)
+            .setRequiredProperties(ImmutableSet.of("next", "toArray"))
+            .build();
+    assertThat(finder.isDisjointFromIterator(nextRecord)).isFalse();
+  }
+
+  @Test
+  public void isDisjointFromIterator_recordWithOptionalNonIteratorProperty_returnsFalse() {
+    ColorRegistry registry = ColorRegistry.builder().setDefaultNativeColorsForTesting().build();
+    PolyfillUsageFinder finder = createFinderWithRegistry(registry);
+
+    // e.g. `{onError: (function(string)|undefined), toArray: function()}`: an Iterator is one.
+    Color callbacks =
+        Color.singleBuilder()
+            .setId(fromAscii("Callbck"))
+            .setInvalidating(true)
+            .setOwnProperties(ImmutableSet.of("onError", "toArray"))
+            .setRequiredProperties(ImmutableSet.of("toArray"))
+            .build();
+    assertThat(finder.isDisjointFromIterator(callbacks)).isFalse();
+  }
+
+  @Test
+  public void isDisjointFromIterator_recordPropertyDeclaredOnIteratorSubtype_returnsFalse() {
+    Color iterator = Color.singleBuilder().setId(StandardColors.ITERATOR_ID).build();
+    // e.g. `class MyIter extends Iterator { onError() {} }`: the method is on MyIter.prototype.
+    Color myIterPrototype =
+        Color.singleBuilder()
+            .setId(fromAscii("MyItProt"))
+            .setOwnProperties(ImmutableSet.of("onError"))
+            .build();
+    Color myIter = Color.singleBuilder().setId(fromAscii("MyIter")).build();
+    ColorRegistry registry =
+        ColorRegistry.builder()
+            .setDefaultNativeColorsForTesting()
+            .addDisambiguationEdge(myIter, myIterPrototype)
+            .addDisambiguationEdge(myIterPrototype, iterator)
+            .build();
+    PolyfillUsageFinder finder = createFinderWithRegistry(registry);
+
+    // A MyIter satisfies this record, and inherits Iterator.prototype.toArray.
+    Color callbacks =
+        Color.singleBuilder()
+            .setId(fromAscii("Callbck"))
+            .setInvalidating(true)
+            .setRequiredProperties(ImmutableSet.of("onError", "toArray"))
+            .build();
+    assertThat(finder.isDisjointFromIterator(callbacks)).isFalse();
+  }
+
+  @Test
   public void isDisjointFromIterator_nodeAndOwnerChecks() {
     ColorRegistry registry = ColorRegistry.builder().setDefaultNativeColorsForTesting().build();
     Color array = registry.get(StandardColors.ARRAY_ID);
