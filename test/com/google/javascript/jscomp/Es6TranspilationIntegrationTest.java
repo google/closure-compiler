@@ -1523,14 +1523,14 @@ $jscomp.inherits(FooPromise, Promise);
             enumerable: true,
             get: function() {
               return Reflect.get(
-                         Base.prototype, JSCompiler_renameProperty('g', Base), this) +
+                         Base.prototype, JSCompiler_renameProperty('g', Base.prototype), this) +
                   '-sub';
             }
           }
         });
         """);
 
-    testError(
+    test(
         """
         class Base {
           get g() { return 'base'; }
@@ -1541,7 +1541,42 @@ $jscomp.inherits(FooPromise, Promise);
           set g(v) { super.g = v + '-sub'; }
         }
         """,
-        CANNOT_CONVERT_YET);
+        """
+        /** @constructor */
+        var Base = function() {};
+        $jscomp.global.Object.defineProperties(Base.prototype, {
+          g: {
+            configurable: true,
+            enumerable: true,
+            get: function() {
+              return 'base';
+            },
+            set: function(v) {
+              alert('base.prototype.g = ' + v);
+            }
+          }
+        });
+        /** @constructor */
+        var Sub = function() {
+          Base.apply(this, arguments);
+        };
+        $jscomp.inherits(Sub, Base);
+        $jscomp.global.Object.defineProperties(Sub.prototype, {
+          g: {
+            configurable: true,
+            enumerable: true,
+            get: function() {
+              return Reflect.get(
+                         Base.prototype, JSCompiler_renameProperty('g', Base.prototype), this) +
+                  '-sub';
+            },
+            set: function(v) {
+              Reflect.set(
+                  Base.prototype, JSCompiler_renameProperty('g', Base.prototype), v + '-sub', this);
+            }
+          }
+        });
+        """);
   }
 
   @Test

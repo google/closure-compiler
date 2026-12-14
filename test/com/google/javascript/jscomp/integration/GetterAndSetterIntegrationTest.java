@@ -1902,4 +1902,129 @@ public final class GetterAndSetterIntegrationTest extends IntegrationTestCase {
         };
         """);
   }
+
+  @Test
+  public void testSuperGetterAndSetter_instanceWithDisambiguation() {
+    CompilerOptions options = createCompilerOptions();
+    options.setRuntimeLibraryMode(RuntimeJsLibManager.RuntimeLibraryMode.RECORD_ONLY);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT5);
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setTypeBasedOptimizationOptions(options);
+
+    var externsList =
+        ImmutableList.<SourceFile>builder()
+            .addAll(externs)
+            .add(
+                SourceFile.fromCode(
+                    "extraExterns",
+                    """
+                    /** @const */
+                    var $jscomp = {};
+                    $jscomp.global = {};
+                    $jscomp.inherits = function(subClass, superClass) {};
+                    """))
+            .build();
+    this.externs = externsList;
+
+    String src =
+        """
+        class Parent {
+          constructor() {
+            this.val = 'init';
+          }
+          /** @return {string} */
+          get prop() {
+            return this.val;
+          }
+          /** @param {string} v */
+          set prop(v) {
+            this.val = v;
+          }
+        }
+        class Child extends Parent {
+          /** @override @return {string} */
+          get prop() {
+            return super.prop + '!';
+          }
+          /** @override @param {string} v */
+          set prop(v) {
+            super.prop = v + '?';
+          }
+        }
+        class Unrelated {
+          /** @return {number} */
+          get prop() {
+            return 1;
+          }
+          /** @param {number} v */
+          set prop(v) {
+            alert(v);
+          }
+        }
+        const c = new Child();
+        c.prop = 'hi';
+        alert(c.prop);
+        const u = new Unrelated();
+        u.prop = 2;
+        alert(u.prop);
+        """;
+
+    // Both `Reflect.get` and `Reflect.set` must use the same disambiguated & renamed property name
+    // as `Parent.prototype`'s `Object.defineProperties` (different from `Unrelated.prototype`).
+    test(
+        options,
+        src,
+        """
+        function a() {
+          this.b = 'init';
+        }
+        $jscomp.global.Object.defineProperties(a.prototype, {
+          a: {
+            configurable: !0,
+            enumerable: !0,
+            get: function() {
+              return this.b;
+            },
+            set: function(b) {
+              this.b = b;
+            }
+          }
+        });
+        function c() {
+          a.apply(this, arguments);
+        }
+        $jscomp.inherits(c, a);
+        $jscomp.global.Object.defineProperties(c.prototype, {
+          a: {
+            configurable: !0,
+            enumerable: !0,
+            get: function() {
+              return Reflect.get(a.prototype, 'a', this) + '!';
+            },
+            set: function(b) {
+              Reflect.set(a.prototype, 'a', b + '?', this);
+            }
+          }
+        });
+        function d() {}
+        $jscomp.global.Object.defineProperties(d.prototype, {
+          b: {
+            configurable: !0,
+            enumerable: !0,
+            get: function() {
+              return 1;
+            },
+            set: function(b) {
+              alert(b);
+            }
+          }
+        });
+        var e = new c();
+        e.a = 'hi';
+        alert(e.a);
+        var f = new d();
+        f.b = 2;
+        alert(f.b);
+        """);
+  }
 }

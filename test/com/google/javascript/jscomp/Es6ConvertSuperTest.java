@@ -407,44 +407,396 @@ public final class Es6ConvertSuperTest extends CompilerTestCase {
   }
 
   @Test
-  public void testCannotAssignToSuperInstanceProperty() {
+  public void testAssigningToSuperInstanceProperty() {
+    test(
+        externs(
+            """
+            class A {
+              constructor() { }
+
+              /** @return {number} */
+              get g() { }
+
+              /** @param {number} x */
+              set g(x) { }
+            }
+            """),
+        srcs(
+            """
+            class B extends A {
+              constructor() { super(); }
+
+              f() { super.g = 5; }
+            }
+            """),
+        expected(
+            """
+            class B extends A {
+              constructor() { super(); }
+
+              f() {
+                Reflect.set(A.prototype, JSCompiler_renameProperty('g', A.prototype), 5, this);
+              }
+            }
+            """));
+
+    Color classAPrototypeType =
+        Color.createUnion(
+            findClassDefinition(getLastCompiler(), "A").getRootNode().getColor().getPrototypes());
+    Color classBInstanceType =
+        Color.createUnion(
+            findClassDefinition(getLastCompiler(), "B")
+                .getRootNode()
+                .getColor()
+                .getInstanceColors());
+
+    Node reflectSetCall =
+        findClassDefinition(getLastCompiler(), "B")
+            .findMethodDefinition("f")
+            .getRootNode() // MEMBER_FUNCTION_DEF
+            .getOnlyChild() // FUNCTION
+            .getLastChild() // BLOCK
+            .getOnlyChild() // EXPR_RESULT
+            .getOnlyChild(); // CALL
+    assertNode(reflectSetCall)
+        .hasToken(Token.CALL)
+        .hasColorThat()
+        .isEqualTo(StandardColors.BOOLEAN);
+
+    Node callee = reflectSetCall.getFirstChild();
+    assertNode(callee).matchesQualifiedName("Reflect.set");
+
+    Node target = callee.getNext();
+    assertNode(target)
+        .matchesQualifiedName("A.prototype")
+        .hasOriginalName("super")
+        .hasColorThat()
+        .isEqualTo(classAPrototypeType);
+
+    Node renamePropertyCall = target.getNext();
+    assertNode(renamePropertyCall)
+        .hasToken(Token.CALL)
+        .hasColorThat()
+        .isEqualTo(StandardColors.STRING);
+    assertNode(renamePropertyCall.getSecondChild()).isString("g");
+    assertNode(renamePropertyCall.getLastChild())
+        .matchesQualifiedName("A.prototype")
+        .hasColorThat()
+        .isEqualTo(classAPrototypeType);
+
+    Node rhs = renamePropertyCall.getNext();
+    assertNode(rhs).isNumber(5);
+
+    Node thisNode = rhs.getNext();
+    assertNode(thisNode)
+        .hasToken(Token.THIS)
+        .isIndexable(false)
+        .hasColorThat()
+        .isEqualTo(classBInstanceType);
+  }
+
+  @Test
+  public void testAssigningToSuperInstanceElement() {
+    test(
+        externs(
+            """
+            /** @dict */
+            class A {
+              constructor() { }
+
+              /** @param {number} x */
+              ['g'](x) { }
+            }
+            """),
+        srcs(
+            """
+            /** @dict */
+            class B extends A {
+              constructor() { super(); }
+
+              ['f']() { super['g'] = 5; }
+            }
+            """),
+        expected(
+            """
+            class B extends A {
+              constructor() { super(); }
+
+              ['f']() { Reflect.set(A.prototype, 'g', 5, this); }
+            }
+            """));
+  }
+
+  @Test
+  public void testAssigningToSuperStaticProperty() {
+    test(
+        externs(
+            """
+            class A {
+              constructor() { }
+
+              /** @return {number} */
+              static get g() { }
+
+              /** @param {number} x */
+              static set g(x) { }
+            }
+            """),
+        srcs(
+            """
+            class B extends A {
+              constructor() { super(); }
+
+              static f() { super.g = 5; }
+            }
+            """),
+        expected(
+            """
+            class B extends A {
+              constructor() { super(); }
+
+              /** @nocollapse */
+              static f() {
+                Reflect.set(A, JSCompiler_renameProperty('g', A), 5, this);
+              }
+            }
+            """));
+
+    Color classAType = findClassDefinition(getLastCompiler(), "A").getRootNode().getColor();
+    Color classBType = findClassDefinition(getLastCompiler(), "B").getRootNode().getColor();
+
+    Node reflectSetCall =
+        findClassDefinition(getLastCompiler(), "B")
+            .findMethodDefinition("f")
+            .getRootNode()
+            .getOnlyChild()
+            .getLastChild()
+            .getOnlyChild()
+            .getOnlyChild();
+    assertNode(reflectSetCall)
+        .hasToken(Token.CALL)
+        .hasColorThat()
+        .isEqualTo(StandardColors.BOOLEAN);
+    assertNode(reflectSetCall.getSecondChild())
+        .matchesQualifiedName("A")
+        .hasOriginalName("super")
+        .hasColorThat()
+        .isEqualTo(classAType);
+    assertNode(reflectSetCall.getLastChild())
+        .hasToken(Token.THIS)
+        .isIndexable(false)
+        .hasColorThat()
+        .isEqualTo(classBType);
+  }
+
+  @Test
+  public void testAssigningToSuperStaticElement() {
+    test(
+        externs(
+            """
+            /** @dict */
+            class A {
+              constructor() { }
+
+              /** @param {number} x */
+              static ['g'](x) { }
+            }
+            """),
+        srcs(
+            """
+            /** @dict */
+            class B extends A {
+              constructor() { super(); }
+
+              static ['f']() { super['g'] = 5; }
+            }
+            """),
+        expected(
+            """
+            class B extends A {
+              constructor() { super(); }
+
+              /** @nocollapse */
+              static ['f']() { Reflect.set(A, 'g', 5, this); }
+            }
+            """));
+  }
+
+  @Test
+  public void testAssigningToSuperPropertyWithSuperInRhsAndKey() {
+    test(
+        externs(
+            """
+            /** @unrestricted */
+            class A {
+              constructor() { }
+
+              /** @return {number} */
+              get g() { }
+
+              /** @param {number} x */
+              set g(x) { }
+
+              /** @return {number} */
+              get h() { }
+
+              /** @return {string} */
+              get k() { }
+            }
+            """),
+        srcs(
+            """
+            /** @unrestricted */
+            class B extends A {
+              constructor() { super(); }
+
+              f() {
+                super.g = super.h;
+                super[super.k] = super.h;
+              }
+            }
+            """),
+        expected(
+            """
+            class B extends A {
+              constructor() { super(); }
+
+              f() {
+                Reflect.set(
+                    A.prototype,
+                    JSCompiler_renameProperty('g', A.prototype),
+                    Reflect.get(A.prototype, JSCompiler_renameProperty('h', A.prototype), this),
+                    this);
+                Reflect.set(
+                    A.prototype,
+                    Reflect.get(A.prototype, JSCompiler_renameProperty('k', A.prototype), this),
+                    Reflect.get(A.prototype, JSCompiler_renameProperty('h', A.prototype), this),
+                    this);
+              }
+            }
+            """));
+  }
+
+  @Test
+  public void testCannotCompoundAssignToSuperProperty() {
     testError(
         """
         class A {
           constructor() { }
-
-          /** @param {number} x */
-          g(x) { }
+          get g() { return 0; }
+          set g(x) { }
         }
 
         class B extends A {
           constructor() { super(); }
 
-          f() { super.g = 5; }
+          f() { super.g += 5; }
         }
         """,
         CANNOT_CONVERT_YET);
   }
 
   @Test
-  public void testCannotAssignToSuperInstanceElement() {
+  public void testCannotIncrementSuperProperty() {
     testError(
         """
-        /** @dict */
         class A {
           constructor() { }
-
-          /** @param {number} x */
-          ['g'](x) { }
+          get g() { return 0; }
+          set g(x) { }
         }
 
         class B extends A {
           constructor() { super(); }
 
-          ['f']() { super['g'] = 5; }
+          f() { super.g++; }
         }
         """,
         CANNOT_CONVERT_YET);
+  }
+
+  @Test
+  public void testCannotUseResultOfAssigningToSuperProperty() {
+    testError(
+        """
+        class A {
+          constructor() { }
+          get g() { return 0; }
+          set g(x) { }
+        }
+
+        class B extends A {
+          constructor() { super(); }
+
+          f() { return super.g = 5; }
+        }
+        """,
+        CANNOT_CONVERT_YET);
+  }
+
+  @Test
+  public void testCannotDestructureIntoSuperProperty() {
+    testError(
+        """
+        class A {
+          constructor() { }
+          get g() { return 0; }
+          set g(x) { }
+        }
+
+        class B extends A {
+          constructor() { super(); }
+
+          f() { [super.g] = [5]; }
+        }
+        """,
+        CANNOT_CONVERT_YET);
+  }
+
+  @Test
+  public void testCannotAssignToSuperComputedPropertyWithoutExtends() {
+    testError(
+        """
+        /** @dict */
+        class B {
+          constructor() { }
+
+          ['f']() { super['x'] = 5; }
+        }
+        """,
+        CANNOT_CONVERT_YET);
+  }
+
+  @Test
+  public void testAssigningToSuperDataProperty() {
+    test(
+        externs(
+            """
+            class A {
+              constructor() {
+                /** @type {number} */
+                this.g = 0;
+              }
+            }
+            """),
+        srcs(
+            """
+            class B extends A {
+              constructor() { super(); }
+
+              f() { super.g = 5; }
+            }
+            """),
+        expected(
+            """
+            class B extends A {
+              constructor() { super(); }
+
+              f() {
+                Reflect.set(A.prototype, JSCompiler_renameProperty('g', A.prototype), 5, this);
+              }
+            }
+            """));
   }
 
   // Static `super` resolution

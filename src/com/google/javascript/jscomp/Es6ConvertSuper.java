@@ -202,14 +202,21 @@ public final class Es6ConvertSuper extends NodeTraversal.AbstractPostOrderCallba
     checkState(node.isSuper(), node);
     Node grandparent = parent.getParent();
 
-    if (NodeUtil.isLValue(parent)) {
-      // We don't support assigning to a super property
+    Node clazz = NodeUtil.getEnclosingClass(node);
+    Node superName = clazz.getSecondChild();
+
+    // Only plain assignments whose result is unused (e.g. `super.x = v;`) are supported; compound
+    // assignments, increment/decrement and destructuring are not.
+    boolean isAssignment =
+        grandparent.isAssign()
+            && grandparent.getFirstChild() == parent
+            && !NodeUtil.isExpressionResultUsed(grandparent)
+            && superName.isQualifiedName();
+    if (NodeUtil.isLValue(parent) && !isAssignment) {
       compiler.report(JSError.make(parent, CANNOT_CONVERT_YET, "assigning to a super property"));
       return;
     }
 
-    Node clazz = NodeUtil.getEnclosingClass(node);
-    Node superName = clazz.getSecondChild();
     if (!superName.isQualifiedName()) {
       // This will be reported as an error in Es6ToEs3Converter.
       return;
@@ -224,38 +231,55 @@ public final class Es6ConvertSuper extends NodeTraversal.AbstractPostOrderCallba
       newProp = astFactory.createPrototypeAccess(superName.cloneTree()).srcrefTree(node);
     }
 
-    if (parent.isGetProp()
-        && compiler.getAccessorSummary().getKind(parent.getString()).hasGetter()) {
+    Node changeScope = isAssignment ? grandparent.getParent() : grandparent;
+    if (isAssignment
+        || (parent.isGetProp()
+            && compiler.getAccessorSummary().getKind(parent.getString()).hasGetter())) {
       // Rewrites
       //   super.x
       // as
-      //   Reflect.get(super, JSCompiler_renameProperty('x', ParentClass), this)
+      //   Reflect.get(super, JSCompiler_renameProperty('x', super), this)
+      // and
+      //   super.x = value
+      // as
+      //   Reflect.set(super, JSCompiler_renameProperty('x', super), value, this)
+      // Unlike a strict mode `super.x = value`, Reflect.set returns false rather than throwing when
+      // the assignment fails, which matches the rewrite of super assignments in private methods.
       Node superPlaceholder = IR.name("sp"); // No need for type info as this will be replaced.
+      Node propertyKey =
+          parent.isGetProp()
+              ? astFactory.createCall(
+                  astFactory.createName(
+                      NodeUtil.JSC_PROPERTY_NAME_FN, type(StandardColors.UNKNOWN)),
+                  type(StandardColors.STRING),
+                  astFactory.createString(parent.getString()),
+                  newProp.cloneTree())
+              : node.getNext().detach();
+      Node thisNode =
+          enclosingMemberDef.isStaticMember()
+              ? astFactory.createThis(type(clazz))
+              : astFactory.createThisForEs6Class(clazz);
+      thisNode.makeNonIndexable(); // no direct correlation with original source
+      Node reflect = astFactory.createConstantName("Reflect", type(StandardColors.UNKNOWN));
 
-      Node reflectGetCall =
-          astFactory
-              .createCall(
-                  astFactory.createGetPropWithUnknownType(
-                      astFactory.createConstantName("Reflect", type(StandardColors.UNKNOWN)),
-                      "get"),
+      Node replaced = isAssignment ? grandparent : parent;
+      Node reflectCall =
+          isAssignment
+              ? astFactory.createCall(
+                  astFactory.createGetPropWithUnknownType(reflect, "set"),
+                  type(StandardColors.BOOLEAN),
+                  superPlaceholder,
+                  propertyKey,
+                  grandparent.getSecondChild().detach(),
+                  thisNode)
+              : astFactory.createCall(
+                  astFactory.createGetPropWithUnknownType(reflect, "get"),
                   type(parent),
                   superPlaceholder,
-                  parent.isGetProp()
-                      ? astFactory.createCall(
-                          astFactory.createName(
-                              NodeUtil.JSC_PROPERTY_NAME_FN, type(StandardColors.UNKNOWN)),
-                          type(StandardColors.STRING),
-                          astFactory.createString(parent.getString()),
-                          superName.cloneTree().srcrefTree(node))
-                      :
-                      // For getElem, we just use the accessor value in the Reflect.get call.
-                      node.getNext().detach(),
-                  astFactory.createThis(type(clazz)))
-              .srcrefTreeIfMissing(parent);
-
-      // Replace the getProp/getElem with the Reflect.get call.
-      parent.replaceWith(reflectGetCall);
-      // Swap in the `n` (super) where it goes in the Reflect.get call.
+                  propertyKey,
+                  thisNode);
+      replaced.replaceWith(reflectCall.srcrefTreeIfMissing(replaced));
+      // Swap in the `super` node, which is replaced below.
       superPlaceholder.replaceWith(node.detach());
 
       // We added a `this` reference to the call. We need to make sure this member is not collapsed.
@@ -265,7 +289,7 @@ public final class Es6ConvertSuper extends NodeTraversal.AbstractPostOrderCallba
     node.replaceWith(newProp);
     newProp.setOriginalName("super");
 
-    compiler.reportChangeToEnclosingScope(grandparent);
+    compiler.reportChangeToEnclosingScope(changeScope);
   }
 
   private void ensureNoCollapseOnStaticMemberDef(Node memberDef) {
