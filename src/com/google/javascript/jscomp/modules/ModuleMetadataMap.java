@@ -230,8 +230,8 @@ public final class ModuleMetadataMap {
     /**
      * How TypeScript (via Clutz) sees each namespace in {@link #googNamespaces()}.
      *
-     * <p>Populated for top-level goog.provide and goog.module files; see {@link
-     * ModuleMetadataMap#getTsExportType}.
+     * <p>Populated for top-level goog.provide and goog.module files, and for goog.modules inside
+     * goog.loadModule calls, which are all NO_DTS; see {@link ModuleMetadataMap#getTsExportType}.
      */
     public abstract ImmutableMap<String, TsExportType> tsExportTypes();
 
@@ -337,6 +337,10 @@ public final class ModuleMetadataMap {
    *
    * <p>This is a purely syntactic approximation of Clutz's type-based classification, so that it
    * can be computed without typechecking (e.g. when extracting JsTrimmer summaries).
+   *
+   * <p>Namespaces of goog.modules inside goog.loadModule calls (e.g. in bundles of base.js and
+   * other modules) are NO_DTS: the classification only handles script roots, and TypeScript can't
+   * import these namespaces anyway.
    *
    * <p>Returns DEFAULT for namespaces not in this map, and for namespaces that aren't from a
    * goog.provide or goog.module, e.g. from goog.declareModuleId, which aren't classified.

@@ -22,11 +22,13 @@ import static com.google.javascript.jscomp.ClosurePrimitiveErrors.INVALID_REQUIR
 
 import com.google.common.base.Splitter;
 import com.google.common.collect.LinkedHashMultiset;
+import com.google.common.collect.Maps;
 import com.google.javascript.jscomp.deps.ModuleLoader.ModulePath;
 import com.google.javascript.jscomp.deps.ModuleLoader.ResolutionMode;
 import com.google.javascript.jscomp.modules.ModuleMetadataMap;
 import com.google.javascript.jscomp.modules.ModuleMetadataMap.ModuleMetadata;
 import com.google.javascript.jscomp.modules.ModuleMetadataMap.ModuleType;
+import com.google.javascript.jscomp.modules.ModuleMetadataMap.TsExportType;
 import com.google.javascript.jscomp.parsing.parser.Identifiers;
 import com.google.javascript.rhino.IR;
 import com.google.javascript.rhino.Node;
@@ -228,6 +230,11 @@ public final class GatherModuleMetadata implements CompilerPass {
               || moduleType == ModuleType.LEGACY_GOOG_MODULE)) {
         metadataBuilder.tsExportTypes(
             ClosureExportTypeClassifier.classify(rootNode, googNamespaces.elementSet()));
+      } else if (rootNode.isCall()) {
+        // A goog.loadModule call. The classifier only handles script roots, and TypeScript can't
+        // import these namespaces anyway, so treat them as @nodts.
+        metadataBuilder.tsExportTypes(
+            Maps.toMap(googNamespaces.elementSet(), namespace -> TsExportType.NO_DTS));
       }
 
       return metadataBuilder.build();

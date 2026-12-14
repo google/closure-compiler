@@ -986,11 +986,11 @@ public final class GatherModuleMetadataTest extends CompilerTestCase {
         .containsExactly("def.provide", TsExportType.DEFAULT);
     assertThat(metadataMap().getModulesByGoogNamespace().get("nodts.provide").tsExportTypes())
         .containsExactly("nodts.provide", TsExportType.NO_DTS);
-    // TODO(b/577110224): goog.modules inside goog.loadModule calls should be NO_DTS.
+    // goog.modules inside goog.loadModule calls aren't classified, and are always @nodts.
     assertThat(metadataMap().getModulesByGoogNamespace().get("loaded.module").tsExportTypes())
-        .isEmpty();
+        .containsExactly("loaded.module", TsExportType.NO_DTS);
     assertThat(metadataMap().getModulesByGoogNamespace().get("loaded.legacy").tsExportTypes())
-        .isEmpty();
+        .containsExactly("loaded.legacy", TsExportType.NO_DTS);
 
     assertThat(metadataMap().getTsExportType("named.module")).isEqualTo(TsExportType.NAMED);
     assertThat(metadataMap().getTsExportType("def.module")).isEqualTo(TsExportType.DEFAULT);
@@ -998,9 +998,8 @@ public final class GatherModuleMetadataTest extends CompilerTestCase {
     assertThat(metadataMap().getTsExportType("named.provide")).isEqualTo(TsExportType.NAMED);
     assertThat(metadataMap().getTsExportType("def.provide")).isEqualTo(TsExportType.DEFAULT);
     assertThat(metadataMap().getTsExportType("nodts.provide")).isEqualTo(TsExportType.NO_DTS);
-    // TODO(b/577110224): should be NO_DTS.
-    assertThat(metadataMap().getTsExportType("loaded.module")).isEqualTo(TsExportType.DEFAULT);
-    assertThat(metadataMap().getTsExportType("loaded.legacy")).isEqualTo(TsExportType.DEFAULT);
+    assertThat(metadataMap().getTsExportType("loaded.module")).isEqualTo(TsExportType.NO_DTS);
+    assertThat(metadataMap().getTsExportType("loaded.legacy")).isEqualTo(TsExportType.NO_DTS);
     assertThat(metadataMap().getTsExportType("unknown")).isEqualTo(TsExportType.DEFAULT);
   }
 

@@ -82,14 +82,13 @@ public final class JsFileFullParserTest {
   }
 
   @Test
-  public void testTsExportTypes_loadModuleNotClassified() {
+  public void testTsExportTypes_loadModuleIsNoDts() {
     FileInfo info =
         parse(
             "goog.loadModule(function(exports) { goog.module('a'); exports = {x: 1}; return"
                 + " exports; });");
     assertThat(info.namedExportNamespaces).isEmpty();
-    // TODO(b/577110224): should contain "a".
-    assertThat(info.noDtsNamespaces).isEmpty();
+    assertThat(info.noDtsNamespaces).containsExactly("a");
   }
 
   @Test
