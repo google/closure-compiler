@@ -2301,4 +2301,75 @@ public class JSTypeRegistryTest {
     assertThat(unkType.getLeastSupertype(named)).isSameInstanceAs(unkType);
     reporter.verifyHasEncounteredAllWarningsAndErrors();
   }
+
+  @Test
+  public void testTypeofQualifiedNamePropertyOnUnionOwnerUsesRegistry() {
+    TestErrorReporter reporter = new TestErrorReporter();
+    JSTypeRegistry reg = new JSTypeRegistry(reporter);
+    JSType strType = reg.getNativeType(STRING_TYPE);
+    JSType voidType = reg.getNativeType(JSTypeNative.VOID_TYPE);
+    JSType nullType = reg.getNativeType(NULL_TYPE);
+
+    FunctionType methodFn;
+    JSType unionUndef;
+    JSType unionNull;
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      FunctionType ctor = FunctionType.builder(reg).forConstructor().withName("CryptoLike").build();
+      ObjectType proto = ctor.getPrototype();
+      ObjectType inst = ctor.getInstanceType();
+      methodFn =
+          FunctionType.builder(reg)
+              .withParameters(
+                  ImmutableList.of(FunctionType.Parameter.create(strType, false, false)))
+              .withReturnType(strType)
+              .build();
+      assertThat(proto.defineDeclaredProperty("getRandomValues", methodFn, null)).isTrue();
+      unionUndef = reg.createUnionType(inst, voidType);
+      unionNull = reg.createUnionType(inst, nullType);
+    }
+
+    ImmutableMap<String, JSType> slotTypes =
+        ImmutableMap.of("cryptoUndef", unionUndef, "cryptoNull", unionNull);
+    StaticTypedScope scope =
+        new AbstractStaticScope() {
+          @Override
+          public @Nullable StaticTypedSlot getSlot(String name) {
+            JSType type = slotTypes.get(name);
+            if (type == null) {
+              return null;
+            }
+            StaticTypedScope ownerScope = this;
+            return new SimpleSlot(name, type, false) {
+              @Override
+              public StaticTypedScope getScope() {
+                return ownerScope;
+              }
+            };
+          }
+
+          @Override
+          public @Nullable StaticScope getTopmostScopeOfEventualDeclaration(String name) {
+            return slotTypes.containsKey(name) ? this : null;
+          }
+        };
+
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      Node nUndef = new Node(Token.TYPEOF, IR.string("cryptoUndef.getRandomValues"));
+      JSType tUndef = reg.createTypeFromCommentNode(nUndef, "t.js", scope);
+      assertThat(tUndef.isNamedType()).isFalse();
+      assertThat(tUndef).isSameInstanceAs(methodFn);
+
+      Node nNull = new Node(Token.TYPEOF, IR.string("cryptoNull.getRandomValues"));
+      JSType tNull = reg.createTypeFromCommentNode(nNull, "t.js", scope);
+      assertThat(tNull.isNamedType()).isFalse();
+      assertThat(tNull).isSameInstanceAs(methodFn);
+
+      Node nMissing = new Node(Token.TYPEOF, IR.string("cryptoUndef.missingProp"));
+      JSType tMissing = reg.createTypeFromCommentNode(nMissing, "t.js", scope);
+      assertThat(tMissing.isNamedType()).isTrue();
+    }
+    reporter.expectAllWarnings(
+        "Missing type for `typeof` value. The value must be declared and const.");
+    reporter.verifyHasEncounteredAllWarningsAndErrors();
+  }
 }

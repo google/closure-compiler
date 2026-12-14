@@ -51,10 +51,13 @@ import com.google.javascript.rhino.ErrorReporter;
 import com.google.javascript.rhino.IR;
 import com.google.javascript.rhino.JSTypeExpression;
 import com.google.javascript.rhino.Node;
+import com.google.javascript.rhino.StaticScope;
 import com.google.javascript.rhino.Token;
 import com.google.javascript.rhino.jstype.NamedType.ResolutionKind;
+import com.google.javascript.rhino.testing.AbstractStaticScope;
 import com.google.javascript.rhino.testing.BaseJSTypeTestCase;
 import com.google.javascript.rhino.testing.MapBasedScope;
+import org.jspecify.annotations.Nullable;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -653,5 +656,150 @@ public class NamedTypeTest extends BaseJSTypeTestCase {
       assertType(oTmpl.getReferencedType()).isEqualTo(eventInst);
       assertThat(oTmpl.getTemplateTypes()).containsExactly(myEventInst);
     }
+  }
+
+  @Test
+  public void testDistinctScopeSameReferenceNameNoFalseCycle() {
+    JSTypeRegistry reg = new JSTypeRegistry(errorReporter);
+
+    StaticTypedScope globalMod = createModuleScope(IR.empty(), null, ImmutableSet.of());
+    ImmutableSet<String> localNames = ImmutableSet.of("tsickle_markdown_1", "tsickle_enum_1");
+    StaticTypedScope ctxMod = createModuleScope(IR.empty(), globalMod, localNames);
+    StaticTypedScope dirMod = createModuleScope(IR.empty(), globalMod, localNames);
+
+    String aliasName = "tsickle_markdown_1.MarkdownRendererOptions";
+    ObjectType commonOpts;
+    JSType dirParam;
+    JSType ctxTypedef;
+    NamedType dirEnumRef;
+    EnumElementType ctxEnumElem;
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      commonOpts =
+          FunctionType.builder(reg)
+              .forInterface()
+              .withName("MarkdownRendererOptions")
+              .build()
+              .getInstanceType();
+
+      // `directives/markdown` creates its NamedType FIRST so it resolves before `context/markdown`.
+      NamedType dirParamRaw =
+          NamedType.builder(reg, aliasName)
+              .setScope(dirMod)
+              .setResolutionKind(ResolutionKind.TYPE_NAME)
+              .setErrorReportingLocation("directives.js", 1, 0)
+              .build();
+      dirParam = dirParamRaw.getBangType();
+
+      // `context/markdown` defines `@typedef {!tsickle_markdown_1.MarkdownRendererOptions}`.
+      NamedType ctxTypedefRaw =
+          NamedType.builder(reg, aliasName)
+              .setScope(ctxMod)
+              .setResolutionKind(ResolutionKind.TYPE_NAME)
+              .setErrorReportingLocation("context.js", 1, 0)
+              .build();
+      ctxTypedef = ctxTypedefRaw.getBangType();
+
+      assertThat(reg.declareType(ctxMod, aliasName, commonOpts)).isTrue();
+      assertThat(reg.declareType(dirMod, aliasName, ctxTypedef)).isTrue();
+
+      // Distinct-scope EnumElementType wrapping a NamedType with the same local alias name must
+      // likewise not fire a false cycle warning when referenced from another scope.
+      String enumAlias = "tsickle_enum_1.Mode";
+      JSType numType = reg.getNativeType(JSTypeNative.NUMBER_TYPE);
+      dirEnumRef =
+          NamedType.builder(reg, enumAlias)
+              .setScope(dirMod)
+              .setResolutionKind(ResolutionKind.TYPE_NAME)
+              .setErrorReportingLocation("directives.js", 2, 0)
+              .build();
+      NamedType ctxEnumPrim =
+          NamedType.builder(reg, enumAlias)
+              .setScope(ctxMod)
+              .setResolutionKind(ResolutionKind.TYPE_NAME)
+              .setErrorReportingLocation("context.js", 2, 0)
+              .build();
+      ctxEnumElem =
+          EnumType.builder(reg)
+              .setName("CtxMode")
+              .setElementType(ctxEnumPrim)
+              .build()
+              .getElementsType();
+      assertThat(reg.declareType(ctxMod, enumAlias, numType)).isTrue();
+      assertThat(reg.declareType(dirMod, enumAlias, ctxEnumElem)).isTrue();
+    }
+
+    errorReporter.verifyHasEncounteredAllWarningsAndErrors();
+    assertThat(ctxTypedef.resolve(errorReporter)).isSameInstanceAs(commonOpts);
+    assertThat(dirParam.resolve(errorReporter)).isSameInstanceAs(commonOpts);
+    assertThat(dirParam.isUnknownType()).isFalse();
+    assertThat(dirEnumRef.resolve(errorReporter)).isSameInstanceAs(ctxEnumElem);
+    assertThat(dirEnumRef.isUnknownType()).isFalse();
+
+    // Negative controls: genuine 1-hop self-typedef and self-enum cycles MUST still emit
+    // `Cycle detected in inheritance chain of type ...` and resolve to UnknownType.
+    NamedType selfNt;
+    NamedType selfEnumNt;
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      selfNt =
+          NamedType.builder(reg, "SelfAlias")
+              .setScope(emptyScope())
+              .setResolutionKind(ResolutionKind.TYPE_NAME)
+              .setErrorReportingLocation("cycle.js", 1, 0)
+              .build();
+      reg.declareType(null, "SelfAlias", selfNt);
+
+      selfEnumNt =
+          NamedType.builder(reg, "SelfEnum")
+              .setScope(emptyScope())
+              .setResolutionKind(ResolutionKind.TYPE_NAME)
+              .setErrorReportingLocation("cycle.js", 2, 0)
+              .build();
+      EnumType selfEnum =
+          EnumType.builder(reg).setName("SelfEnum").setElementType(selfEnumNt).build();
+      reg.declareType(null, "SelfEnum", selfEnum.getElementsType());
+    }
+
+    errorReporter.expectAllWarnings(
+        "Cycle detected in inheritance chain of type SelfAlias",
+        "Cycle detected in inheritance chain of type SelfEnum");
+    errorReporter.verifyHasEncounteredAllWarningsAndErrors();
+    assertThat(selfNt.isUnknownType()).isTrue();
+    assertThat(selfEnumNt.isUnknownType()).isTrue();
+  }
+
+  private static StaticTypedScope createModuleScope(
+      Node root, @Nullable StaticTypedScope parent, ImmutableSet<String> ownNames) {
+    return new AbstractStaticScope() {
+      @Override
+      public Node getRootNode() {
+        return root;
+      }
+
+      @Override
+      public @Nullable StaticTypedScope getParentScope() {
+        return parent;
+      }
+
+      @Override
+      public @Nullable StaticTypedSlot getSlot(String name) {
+        if (ownNames.contains(name)) {
+          return new SimpleSlot(name, null, false);
+        }
+        return parent != null ? parent.getSlot(name) : null;
+      }
+
+      @Override
+      public @Nullable StaticTypedSlot getOwnSlot(String name) {
+        return ownNames.contains(name) ? new SimpleSlot(name, null, false) : null;
+      }
+
+      @Override
+      public @Nullable StaticScope getTopmostScopeOfEventualDeclaration(String name) {
+        if (ownNames.contains(name)) {
+          return this;
+        }
+        return parent != null ? parent.getTopmostScopeOfEventualDeclaration(name) : null;
+      }
+    };
   }
 }

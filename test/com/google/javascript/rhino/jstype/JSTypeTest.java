@@ -7101,4 +7101,85 @@ public class JSTypeTest extends BaseJSTypeTestCase {
     assertThat(resolvedAliasFirst).isSameInstanceAs(aliasReq);
     assertThat(resolvedDistinct.isUnionType()).isTrue();
   }
+
+  @Test
+  public void testRecordExtendingFunctionLazyApplyIncludesUndefinedInParams() {
+    JSTypeRegistry reg = new JSTypeRegistry(errorReporter);
+    ObjectType fnInst = reg.getNativeObjectType(JSTypeNative.FUNCTION_TYPE);
+    ObjectType recInst;
+    FunctionType elemCtor;
+    FunctionType blockCtor;
+
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      // Seed `Function.prototype.{apply,bind,call}` (matching es3.js) so `recInst` enumerates
+      // all three properties structurally.
+      ObjectType fnProto = fnInst.getImplicitPrototype();
+      JSType unknownType = reg.getNativeType(JSTypeNative.UNKNOWN_TYPE);
+      FunctionType fnProtoMethod =
+          FunctionType.builder(reg).withTypeOfThis(fnInst).withReturnType(unknownType).build();
+      assertThat(fnProto.defineDeclaredProperty("apply", fnProtoMethod, null)).isTrue();
+      assertThat(fnProto.defineDeclaredProperty("bind", fnProtoMethod, null)).isTrue();
+      assertThat(fnProto.defineDeclaredProperty("call", fnProtoMethod, null)).isTrue();
+
+      // `@record @extends {Function} function NodeContainerConstructor() {}` with an own property
+      // so `Function.prototype` is NOT a structural subtype of `recInst` (preventing
+      // `SubtypeChecker.isFunctionSubtype` from passing via the `FUNCTION_PROTOTYPE` fallback).
+      JSType strType = reg.getNativeType(JSTypeNative.STRING_TYPE);
+      FunctionType recCtor =
+          FunctionType.builder(reg).forInterface().withName("NodeContainerConstructor").build();
+      recCtor.setImplicitMatch(true);
+      recCtor.setExtendedInterfaces(ImmutableList.of(fnInst));
+      recCtor.getPrototype().defineDeclaredProperty("tagName", strType, null);
+      recInst = recCtor.getInstanceType();
+
+      // Concrete constructors whose `apply`/`bind`/`call` are not materialized yet.
+      elemCtor = FunctionType.builder(reg).forConstructor().withName("MyElement").build();
+      elemCtor.defineDeclaredProperty("tagName", strType, null);
+      blockCtor = FunctionType.builder(reg).forConstructor().withName("MyBlock").build();
+      blockCtor.defineDeclaredProperty("tagName", strType, null);
+    }
+
+    // Access `Function.apply` and `Function.bind` first (as `fn.apply(null, [])` / `fn.bind(null)`
+    // do), materializing optional `(Object|null|undefined)` parameters on `Function.apply` and a
+    // bound return function on `Function.bind`.
+    assertThat(fnInst.getPropertyType("apply").isFunctionType()).isTrue();
+    assertThat(fnInst.getPropertyType("bind").isFunctionType()).isTrue();
+    assertType(reg.getNativeType(JSTypeNative.FUNCTION_PROTOTYPE)).isNotSubtypeOf(recInst);
+
+    assertType(elemCtor).isSubtypeOf(recInst);
+    assertThat(elemCtor.hasOwnProperty("apply")).isTrue();
+    assertThat(elemCtor.hasOwnProperty("bind")).isTrue();
+    assertThat(elemCtor.hasOwnProperty("call")).isTrue();
+
+    // Verify lazy `apply` materializes optional voidable parameters:
+    // `(?MyElement=, ?Object=)` -> `(MyElement|null|undefined)` and `(Object|null|undefined)`.
+    FunctionType elemApply = elemCtor.getPropertyType("apply").toMaybeFunctionType();
+    assertThat(elemApply).isNotNull();
+    ImmutableList<FunctionType.Parameter> applyParams = elemApply.getParameters();
+    assertThat(applyParams).hasSize(2);
+    assertThat(applyParams.get(0).isOptional()).isTrue();
+    assertType(applyParams.get(0).getJSType())
+        .isEqualTo(reg.createOptionalNullableType(elemCtor.getInstanceType()));
+    assertThat(applyParams.get(1).isOptional()).isTrue();
+    assertType(applyParams.get(1).getJSType())
+        .isEqualTo(reg.createOptionalNullableType(reg.getNativeType(JSTypeNative.OBJECT_TYPE)));
+
+    // Union of a constructor with an unrelated structural subtype stays a real UnionType (whereas
+    // `elemCtor | blockCtor` collapses to `Function` via `FunctionType.supAndInfHelper`), so
+    // subtyping structurally inspects `blockCtor`'s lazy `apply`/`bind`/`call`.
+    JSType otherMatch =
+        new RecordTypeBuilder(reg)
+            .addProperty("apply", fnInst.getPropertyType("apply"), null)
+            .addProperty("bind", fnInst.getPropertyType("bind"), null)
+            .addProperty("call", fnInst.getPropertyType("call"), null)
+            .addProperty("tagName", reg.getNativeType(JSTypeNative.STRING_TYPE), null)
+            .build();
+    assertThat(blockCtor.hasOwnProperty("apply")).isFalse();
+    JSType union = UnionType.builder(reg).addAlternate(blockCtor).addAlternate(otherMatch).build();
+    assertThat(union.isUnionType()).isTrue();
+    assertType(union).isSubtypeOf(recInst);
+    assertThat(blockCtor.hasOwnProperty("apply")).isTrue();
+    assertThat(blockCtor.hasOwnProperty("bind")).isTrue();
+    assertThat(blockCtor.hasOwnProperty("call")).isTrue();
+  }
 }

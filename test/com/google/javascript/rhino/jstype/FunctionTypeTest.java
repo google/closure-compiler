@@ -50,6 +50,7 @@ import com.google.common.testing.EqualsTester;
 import com.google.javascript.rhino.IR;
 import com.google.javascript.rhino.Node;
 import com.google.javascript.rhino.Token;
+import com.google.javascript.rhino.jstype.NamedType.ResolutionKind;
 import com.google.javascript.rhino.testing.Asserts;
 import com.google.javascript.rhino.testing.BaseJSTypeTestCase;
 import com.google.javascript.rhino.testing.MapBasedScope;
@@ -1057,5 +1058,108 @@ public class FunctionTypeTest extends BaseJSTypeTestCase {
     assertThat(alts).hasSize(3);
     assertThat(alts).containsExactly(nullType, hovercardInst, fwdPlacer);
     assertThat(fwdPlacer.resolve(errorReporter)).isSameInstanceAs(placerInst);
+  }
+
+  @Test
+  public void testResolveInterfaceListsUnwrapNamedTypesAndWarnActualNonObjectTypes() {
+    JSTypeRegistry reg = new JSTypeRegistry(errorReporter);
+    StaticTypedScope emptyScope = MapBasedScope.emptyScope();
+
+    FunctionType implCtor;
+    FunctionType subIface;
+    FunctionType onlyBadCtor;
+    ObjectType goodIfaceInst;
+    NamedType strNt;
+    ImmutableList<ObjectType> onlyBadImpls;
+
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      NamedType goodNt =
+          NamedType.builder(reg, "GoodIface")
+              .setResolutionKind(ResolutionKind.TYPE_NAME)
+              .setScope(emptyScope)
+              .setErrorReportingLocation("impl.js", 1, 0)
+              .build();
+      strNt =
+          NamedType.builder(reg, "StrAlias")
+              .setResolutionKind(ResolutionKind.TYPE_NAME)
+              .setScope(emptyScope)
+              .setErrorReportingLocation("impl.js", 2, 0)
+              .build();
+      NamedType symNt =
+          NamedType.builder(reg, "SymAlias")
+              .setResolutionKind(ResolutionKind.TYPE_NAME)
+              .setScope(emptyScope)
+              .setErrorReportingLocation("impl.js", 3, 0)
+              .build();
+      NamedType unionNt =
+          NamedType.builder(reg, "NumOrStr")
+              .setResolutionKind(ResolutionKind.TYPE_NAME)
+              .setScope(emptyScope)
+              .setErrorReportingLocation("sub.js", 4, 0)
+              .build();
+      NamedType unresolvedNt =
+          NamedType.builder(reg, "MissingIface")
+              .setResolutionKind(ResolutionKind.TYPE_NAME)
+              .setScope(emptyScope)
+              .setErrorReportingLocation("impl.js", 5, 0)
+              .build();
+
+      implCtor =
+          FunctionType.builder(reg)
+              .withName("ImplCtor")
+              .withSourceNode(IR.function(IR.name("ImplCtor"), IR.paramList(), IR.block()))
+              .forConstructor()
+              .build();
+      implCtor.setImplementedInterfaces(ImmutableList.of(goodNt, strNt, symNt, unresolvedNt));
+
+      subIface =
+          FunctionType.builder(reg)
+              .withName("SubIface")
+              .withSourceNode(IR.function(IR.name("SubIface"), IR.paramList(), IR.block()))
+              .forInterface()
+              .build();
+      subIface.setExtendedInterfaces(ImmutableList.of(goodNt, unionNt));
+
+      // Constructor implementing ONLY a non-object NamedType: resolveTypeListHelper emits the
+      // warning and continues without setting `changed = true`, keeping the original list.
+      onlyBadCtor =
+          FunctionType.builder(reg)
+              .withName("OnlyBadCtor")
+              .withSourceNode(IR.function(IR.name("OnlyBadCtor"), IR.paramList(), IR.block()))
+              .forConstructor()
+              .build();
+      onlyBadImpls = ImmutableList.of(strNt);
+      onlyBadCtor.setImplementedInterfaces(onlyBadImpls);
+
+      // Declare target types after forward NamedType references.
+      goodIfaceInst =
+          FunctionType.builder(reg).withName("GoodIface").forInterface().build().getInstanceType();
+      reg.declareType(null, "GoodIface", goodIfaceInst);
+      reg.declareType(null, "StrAlias", reg.getNativeType(JSTypeNative.STRING_TYPE));
+      reg.declareType(null, "SymAlias", reg.getNativeType(JSTypeNative.SYMBOL_TYPE));
+      reg.declareType(null, "NumOrStr", reg.getNativeType(JSTypeNative.NUMBER_STRING));
+    }
+
+    ImmutableList<ObjectType> impls = implCtor.getOwnImplementedInterfaces();
+    assertThat(impls).hasSize(2);
+    assertThat(impls.get(0)).isSameInstanceAs(goodIfaceInst);
+    assertThat(impls.get(1)).isSameInstanceAs(reg.getNativeObjectType(JSTypeNative.UNKNOWN_TYPE));
+
+    ImmutableList<ObjectType> extended = subIface.getExtendedInterfaces();
+    assertThat(extended).hasSize(1);
+    assertThat(extended.get(0)).isSameInstanceAs(goodIfaceInst);
+
+    ImmutableList<ObjectType> preservedOnlyBadImpls = onlyBadCtor.getOwnImplementedInterfaces();
+    assertThat(preservedOnlyBadImpls).isSameInstanceAs(onlyBadImpls);
+    assertThat(preservedOnlyBadImpls).hasSize(1);
+    assertThat(preservedOnlyBadImpls.get(0)).isSameInstanceAs(strNt);
+
+    errorReporter.expectAllWarnings(
+        "Bad type annotation. Unknown type MissingIface",
+        "not an object type: string (at " + implCtor + ")",
+        "not an object type: symbol (at " + implCtor + ")",
+        "not an object type: (number|string) (at " + subIface + ")",
+        "not an object type: string (at " + onlyBadCtor + ")");
+    errorReporter.verifyHasEncounteredAllWarningsAndErrors();
   }
 }

@@ -42,6 +42,7 @@ import static com.google.common.truth.Truth.assertThat;
 import static com.google.javascript.rhino.testing.TypeSubject.assertType;
 
 import com.google.common.collect.ImmutableSet;
+import com.google.javascript.rhino.jstype.NamedType.ResolutionKind;
 import com.google.javascript.rhino.testing.BaseJSTypeTestCase;
 import com.google.javascript.rhino.testing.MapBasedScope;
 import org.junit.Test;
@@ -247,5 +248,228 @@ public class EnumElementTypeTest extends BaseJSTypeTestCase {
     // is not a subtype of EO<Object>.
     assertType(eo).isSubtypeOf(OBJECT_TYPE);
     assertType(OBJECT_TYPE).isNotSubtypeOf(eo);
+  }
+
+  @Test
+  public void testStructuralRecordEnumElementIsStructuralTypeAndSubtyping() {
+    JSTypeRegistry reg = new JSTypeRegistry(errorReporter);
+    JSType strType = reg.getNativeType(JSTypeNative.STRING_TYPE);
+    JSType numType = reg.getNativeType(JSTypeNative.NUMBER_TYPE);
+    ObjectType objType = reg.getNativeObjectType(JSTypeNative.OBJECT_TYPE);
+    JSType voidType = reg.getNativeType(JSTypeNative.VOID_TYPE);
+    JSType nullType = reg.getNativeType(JSTypeNative.NULL_TYPE);
+
+    FunctionType configCtor;
+    ObjectType configInst;
+    EnumElementType optionElem;
+    JSType optionOrVoid;
+    EnumElementType outerOptionElem;
+    EnumElementType fwdOptionElem;
+    ObjectType toStringConfigInst;
+    EnumElementType toStringOptionElem;
+    EnumElementType namedNumEnumElem;
+    EnumElementType recEnumElem;
+    ObjectType classInst;
+    EnumElementType classEnumElem;
+    EnumElementType nullableEnumElem;
+    EnumElementType numEnumElem;
+    TemplatizedType boxNum;
+    EnumElementType boxNumEnumElem;
+    JSType matchingRec;
+    JSType missingPropRec;
+    JSType badPropRec;
+    JSType boxNumRec;
+    JSType boxStrRec;
+
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      // Forward-referenced NamedType("Config") inside @enum {!Config}, created before `Config`
+      // is defined/declared so resolution exercises forward-reference ordering.
+      NamedType fwdConfig =
+          NamedType.builder(reg, "Config")
+              .setScope(MapBasedScope.emptyScope())
+              .setResolutionKind(ResolutionKind.TYPE_NAME)
+              .build();
+      fwdOptionElem =
+          EnumType.builder(reg)
+              .setName("FwdOption")
+              .setElementType(fwdConfig)
+              .build()
+              .getElementsType();
+
+      // @record class Config { display: string; pageSize: number; }
+      configCtor = FunctionType.builder(reg).forInterface().withName("Config").build();
+      configCtor.setImplicitMatch(true);
+      ObjectType configProto = configCtor.getPrototype();
+      configProto.defineDeclaredProperty("display", strType, null);
+      configProto.defineDeclaredProperty("pageSize", numType, null);
+      configInst = configCtor.getInstanceType();
+      reg.declareType(null, "Config", configInst);
+
+      // @enum {!Config} const Option = ...
+      optionElem =
+          EnumType.builder(reg)
+              .setName("Option")
+              .setElementType(configInst)
+              .build()
+              .getElementsType();
+      optionOrVoid = reg.createUnionType(optionElem, voidType);
+
+      // Nested @enum {!Option} const OuterOption = ...
+      outerOptionElem =
+          EnumType.builder(reg)
+              .setName("OuterOption")
+              .setElementType(optionElem)
+              .build()
+              .getElementsType();
+
+      // @record overriding `toString` (matchesStringContext is true, yet isObject must stay true).
+      FunctionType toStringFn = FunctionType.builder(reg).withReturnType(strType).build();
+      FunctionType toStringCtor =
+          FunctionType.builder(reg).forInterface().withName("ToStringConfig").build();
+      toStringCtor.setImplicitMatch(true);
+      toStringCtor.getPrototype().defineDeclaredProperty("toString", toStringFn, null);
+      toStringConfigInst = toStringCtor.getInstanceType();
+      toStringOptionElem =
+          EnumType.builder(reg)
+              .setName("ToStringOption")
+              .setElementType(toStringConfigInst)
+              .build()
+              .getElementsType();
+
+      // NamedType resolving to primitive `number` inside @enum {MyNum} -> isObject() == false.
+      reg.declareType(null, "MyNum", numType);
+      NamedType namedNum =
+          NamedType.builder(reg, "MyNum")
+              .setScope(MapBasedScope.emptyScope())
+              .setResolutionKind(ResolutionKind.TYPE_NAME)
+              .build();
+      namedNumEnumElem =
+          EnumType.builder(reg)
+              .setName("NamedNumEnum")
+              .setElementType(namedNum)
+              .build()
+              .getElementsType();
+
+      // Negative control 1: inline RecordType `{display: string, pageSize: number}` has null ctor.
+      matchingRec =
+          new RecordTypeBuilder(reg)
+              .addProperty("display", strType, null)
+              .addProperty("pageSize", numType, null)
+              .build();
+      recEnumElem =
+          EnumType.builder(reg)
+              .setName("RecEnum")
+              .setElementType(matchingRec)
+              .build()
+              .getElementsType();
+
+      // Negative control 2: nominal @constructor class.
+      classInst =
+          FunctionType.builder(reg)
+              .forConstructor()
+              .withName("NominalClass")
+              .build()
+              .getInstanceType();
+      classEnumElem =
+          EnumType.builder(reg)
+              .setName("ClassEnum")
+              .setElementType(classInst)
+              .build()
+              .getElementsType();
+
+      // Negative control 3: nullable @enum {?Config} (UnionType -> primitiveObjectType == null).
+      JSType nullableConfig = reg.createUnionType(configInst, nullType);
+      nullableEnumElem =
+          EnumType.builder(reg)
+              .setName("NullableEnum")
+              .setElementType(nullableConfig)
+              .build()
+              .getElementsType();
+
+      // Negative control 4: primitive @enum {number}.
+      numEnumElem =
+          EnumType.builder(reg)
+              .setName("NumEnum")
+              .setElementType(numType)
+              .build()
+              .getElementsType();
+
+      // Templatized @record class Box<T> { value: T } -> @enum {!Box<number>}.
+      TemplateType tplT = reg.createTemplateType("T");
+      FunctionType boxCtor =
+          FunctionType.builder(reg)
+              .forInterface()
+              .withName("Box")
+              .withTemplateKeys(tplT)
+              .build();
+      boxCtor.setImplicitMatch(true);
+      boxCtor.getPrototype().defineDeclaredProperty("value", tplT, null);
+      boxNum = reg.createTemplatizedType(boxCtor.getInstanceType(), numType);
+      boxNumEnumElem =
+          EnumType.builder(reg)
+              .setName("BoxNumEnum")
+              .setElementType(boxNum)
+              .build()
+              .getElementsType();
+
+      missingPropRec = new RecordTypeBuilder(reg).addProperty("display", strType, null).build();
+      badPropRec =
+          new RecordTypeBuilder(reg)
+              .addProperty("display", strType, null)
+              .addProperty("pageSize", strType, null)
+              .build();
+      boxNumRec = new RecordTypeBuilder(reg).addProperty("value", numType, null).build();
+      boxStrRec = new RecordTypeBuilder(reg).addProperty("value", strType, null).build();
+    }
+
+    // Structural-type and constructor delegation.
+    assertThat(optionElem.getConstructor()).isSameInstanceAs(configCtor);
+    assertThat(optionElem.isStructuralType()).isTrue();
+    assertThat(outerOptionElem.isStructuralType()).isTrue();
+    assertThat(fwdOptionElem.isStructuralType()).isTrue();
+    assertThat(boxNumEnumElem.isStructuralType()).isTrue();
+    assertThat(toStringOptionElem.isObject()).isTrue();
+    assertThat(toStringOptionElem.isStructuralType()).isTrue();
+    assertThat(namedNumEnumElem.isObject()).isFalse();
+    assertThat(namedNumEnumElem.isStructuralType()).isFalse();
+
+    // Negative controls: inline RecordType, nominal class, nullable union, and primitive enum.
+    assertThat(recEnumElem.isStructuralType()).isFalse();
+    assertThat(recEnumElem.getConstructor()).isNull();
+    assertThat(classEnumElem.isStructuralType()).isFalse();
+    assertThat(nullableEnumElem.isStructuralType()).isFalse();
+    assertThat(numEnumElem.isStructuralType()).isFalse();
+
+    // Subtyping checks: Config <: Option<Config> and Config <: (Option<Config>|undefined).
+    assertType(configInst).isSubtypeOf(optionElem);
+    assertType(configInst).isSubtypeOf(optionOrVoid);
+    assertType(optionElem).isSubtypeOf(configInst);
+    assertType(configInst).isSubtypeOf(outerOptionElem);
+    assertType(configInst).isSubtypeOf(fwdOptionElem);
+    assertType(toStringConfigInst).isSubtypeOf(toStringOptionElem);
+    assertType(optionElem).isSubtypeOf(objType);
+    assertType(classEnumElem).isSubtypeOf(objType);
+    assertType(objType).isNotSubtypeOf(optionElem);
+
+    // Structural property presence and variance checks against Config and Option<Config>.
+    assertType(missingPropRec).isNotSubtypeOf(configInst);
+    assertType(matchingRec).isSubtypeOf(optionElem);
+    assertType(missingPropRec).isNotSubtypeOf(optionElem);
+    assertType(badPropRec).isNotSubtypeOf(optionElem);
+    assertType(strType).isNotSubtypeOf(optionElem);
+
+    // EnumElementType does not override ObjectType.getPropertyType (reading the un-substituted
+    // PropertyMap slot `T` with bound `?`), so `{value: string} <: BoxNumEnum` holds even though
+    // `{value: string}` is not a subtype of `Box<number>` directly.
+    assertType(boxNumRec).isSubtypeOf(boxNum);
+    assertType(boxStrRec).isNotSubtypeOf(boxNum);
+    assertType(boxNumRec).isSubtypeOf(boxNumEnumElem);
+    assertType(boxStrRec).isSubtypeOf(boxNumEnumElem);
+
+    // Negative subtyping controls must stay false.
+    assertType(matchingRec).isNotSubtypeOf(recEnumElem);
+    assertType(classInst).isNotSubtypeOf(classEnumElem);
+    assertType(configInst).isNotSubtypeOf(nullableEnumElem);
+    assertType(numType).isNotSubtypeOf(numEnumElem);
   }
 }
