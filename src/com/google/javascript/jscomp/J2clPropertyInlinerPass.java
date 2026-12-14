@@ -355,13 +355,17 @@ public class J2clPropertyInlinerPass implements CompilerPass {
         for (Node memberFunction = classMembers.getFirstChild();
             memberFunction != null;
             memberFunction = memberFunction.getNext()) {
-          if (!memberFunction.isStaticMember()) {
-            // The only getters and setters we care about are static.
-            continue;
-          }
           switch (memberFunction.getToken()) {
-            case GETTER_DEF -> getterDefByName.put(memberFunction.getString(), memberFunction);
-            case SETTER_DEF -> setterDefByName.put(memberFunction.getString(), memberFunction);
+            case GETTER_DEF -> {
+              if (memberFunction.isStaticMember()) {
+                getterDefByName.put(memberFunction.getString(), memberFunction);
+              }
+            }
+            case SETTER_DEF -> {
+              if (memberFunction.isStaticMember()) {
+                setterDefByName.put(memberFunction.getString(), memberFunction);
+              }
+            }
             default -> {}
           }
         }

@@ -3580,7 +3580,9 @@ public class Node {
   }
 
   public final boolean isPrivateIdentifier() {
-    return (this instanceof StringNode) && this.getBooleanProp(Prop.PRIVATE_IDENTIFIER);
+    return (this instanceof StringNode stringNode)
+        && isPrivateName(stringNode.str)
+        && this.getBooleanProp(Prop.PRIVATE_IDENTIFIER);
   }
 
   /**

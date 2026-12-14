@@ -827,6 +827,24 @@ public class NodeTest {
   }
 
   @Test
+  public void testIsPrivateIdentifier() {
+    Node nonString = new Node(Token.BLOCK);
+    assertThat(nonString.isPrivateIdentifier()).isFalse();
+
+    Node publicName = Node.newString(Token.NAME, "field");
+    assertThat(publicName.isPrivateIdentifier()).isFalse();
+
+    // Quoted public property whose name starts with '#' is not a private identifier.
+    Node quotedHashProp = Node.newString(Token.MEMBER_FUNCTION_DEF, "#field");
+    quotedHashProp.setQuotedStringKey();
+    assertThat(quotedHashProp.isPrivateIdentifier()).isFalse();
+
+    Node privateField = Node.newString(Token.MEMBER_FIELD_DEF, "#field");
+    privateField.setPrivateIdentifier();
+    assertThat(privateField.isPrivateIdentifier()).isTrue();
+  }
+
+  @Test
   public void testSerializeProperties_privateIdentifier() {
     Node node = Node.newString(Token.NAME, "#field");
     node.setPrivateIdentifier();

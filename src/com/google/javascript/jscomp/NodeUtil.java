@@ -705,10 +705,8 @@ public final class NodeUtil {
     for (Node member = getClassMembers(classNode).getFirstChild();
         member != null;
         member = member.getNext()) {
-      if (!member.isStaticMember()
-          && (member.isMemberFieldDef()
-              || member.isComputedFieldDef()
-              || member.isPrivateIdentifier())) {
+      if ((member.isMemberFieldDef() || member.isComputedFieldDef() || member.isPrivateIdentifier())
+          && !member.isStaticMember()) {
         return true;
       }
     }
@@ -5694,9 +5692,9 @@ public final class NodeUtil {
     if (!memberFunctionDef.isMemberFunctionDef()) {
       return false; // not a member function at all
     }
-    return memberFunctionDef.getParent().isClassMembers() // is in a class
-        && !memberFunctionDef.isStaticMember() // constructors aren't static
-        && memberFunctionDef.getString().equals("constructor");
+    return memberFunctionDef.getString().equals("constructor")
+        && memberFunctionDef.getParent().isClassMembers() // is in a class
+        && !memberFunctionDef.isStaticMember(); // constructors aren't static
   }
 
   public static boolean isEs6Constructor(Node fnNode) {

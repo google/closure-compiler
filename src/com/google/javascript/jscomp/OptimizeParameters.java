@@ -1099,13 +1099,9 @@ class OptimizeParameters implements CompilerPass, OptimizeCalls.CallGraphCompile
 
   /** @return Whether the expression can be safely moved to another function in another scope. */
   private static boolean isMovableValue(Node n, Scope globalScope) {
-    // A private name is valid only inside the body of the class that declares it.
-    if (n.isPrivateIdentifier()) {
-      return false;
-    }
     // Things that can change value or are inaccessible can't be moved, these
-    // are "this", "arguments", local names, and functions that capture local
-    // values.
+    // are "this", "arguments", local names, private names, and functions that
+    // capture local values.
     switch (n.getToken()) {
       case AWAIT, YIELD, THIS, SUPER, ITER_SPREAD, OBJECT_SPREAD, NEW_TARGET, IMPORT_META -> {
         return false;
@@ -1116,8 +1112,20 @@ class OptimizeParameters implements CompilerPass, OptimizeCalls.CallGraphCompile
         // moved.
         return false;
       }
+      case GETPROP,
+          OPTCHAIN_GETPROP,
+          MEMBER_FUNCTION_DEF,
+          MEMBER_FIELD_DEF,
+          GETTER_DEF,
+          SETTER_DEF -> {
+        // A private name is valid only inside the body of the class that declares it.
+        if (n.isPrivateIdentifier()) {
+          return false;
+        }
+      }
       case NAME -> {
-        if (n.getString().equals("arguments")) {
+        // A private name (in `#x in obj`) is valid only inside the declaring class body.
+        if (n.isPrivateIdentifier() || n.getString().equals("arguments")) {
           return false;
         } else {
           // If it isn't in global scope, then it is in local scope.  This logic depends on

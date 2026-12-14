@@ -1144,7 +1144,7 @@ final class TypedScopeCreator implements ScopeCreator, StaticSymbolTable<TypedVa
     }
 
     ImmutableList<TemplateType> findOwnerTypeKeys(Node node) {
-      if (node != null && !node.isStaticMember() && node.getParent().isClassMembers()) {
+      if (node != null && node.getParent().isClassMembers() && !node.isStaticMember()) {
         JSType classType = node.getGrandparent().getJSType();
         if (classType != null) {
           return classType.toMaybeFunctionType().getTemplateTypeMap().getTemplateKeys();

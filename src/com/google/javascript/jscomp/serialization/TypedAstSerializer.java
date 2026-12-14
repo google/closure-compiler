@@ -156,15 +156,16 @@ final class TypedAstSerializer {
     }
     builder.setKind(kindTranslator(n));
     valueTranslator(builder, n);
-    builder.setBooleanProperties(n.serializeProperties());
+    long booleanProperties = n.serializeProperties();
+    builder.setBooleanProperties(booleanProperties);
     int sourceFile = getSourceFilePointer(n);
     builder.setSourceFile(sourceFile);
 
     for (Node child = n.getFirstChild(); child != null; child = child.getNext()) {
       builder.addChild(visit(child));
     }
-    Node shadowedCode = n.getClosureUnawareShadow();
-    if (shadowedCode != null) {
+    if (Node.hasBitSet(booleanProperties, NodeProperty.CLOSURE_UNAWARE_SHADOW.getNumber())) {
+      Node shadowedCode = checkNotNull(n.getClosureUnawareShadow(), n);
       // For Closure shadow hosts, the ASTNode will get a boolean property bit set
       // (CLOSURE_UNAWARE_SHADOW) that indicates this child ASTNode is not a normal child, but is
       // the contents of the shadow.

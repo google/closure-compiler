@@ -1995,7 +1995,7 @@ class GlobalNamespace
         return false;
       }
       Node member = ref.getNode();
-      if (member == null || !(member.isStaticMember() && member.getParent().isClassMembers())) {
+      if (member == null || !(member.getParent().isClassMembers() && member.isStaticMember())) {
         return false;
       }
       // Get either the function body or the member field initializer (which may be null if there is
