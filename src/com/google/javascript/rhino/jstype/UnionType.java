@@ -60,6 +60,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.function.BiFunction;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -497,15 +498,26 @@ public final class UnionType extends JSType {
    * @param type the supertype of the types to remove from this union type
    */
   public JSType getRestrictedUnion(JSType type) {
-    Builder restricted = builder(registry);
-    for (int i = 0; i < alternates.size(); i++) {
+    Builder restricted = null;
+    int size = alternates.size();
+    for (int i = 0; i < size; i++) {
       JSType t = alternates.get(i);
       // Keep all unknown/unresolved types.
       if (t.isUnknownType() || !t.isSubtypeOf(type)) {
-        restricted.addAlternate(t);
+        if (restricted != null) {
+          restricted.addAlternate(t);
+        }
+      } else if (restricted == null) {
+        restricted = builder(registry);
+        for (int j = 0; j < i; j++) {
+          restricted.addAlternate(alternates.get(j));
+        }
       }
     }
-    return restricted.build();
+    if (restricted != null) {
+      return restricted.build();
+    }
+    return size == 1 ? alternates.get(0) : this;
   }
 
   @Override
@@ -545,59 +557,68 @@ public final class UnionType extends JSType {
 
   @Override
   public TypePair getTypesUnderEquality(JSType that) {
-    Builder thisRestricted = builder(registry);
-    Builder thatRestricted = builder(registry);
-    for (int i = 0; i < alternates.size(); i++) {
-      JSType element = alternates.get(i);
-      TypePair p = element.getTypesUnderEquality(that);
-      if (p.typeA != null) {
-        thisRestricted.addAlternate(p.typeA);
-      }
-      if (p.typeB != null) {
-        thatRestricted.addAlternate(p.typeB);
-      }
-    }
-    return new TypePair(
-        thisRestricted.build(),
-        thatRestricted.build());
+    return getTypesUnderComparison(that, JSType::getTypesUnderEquality);
   }
 
   @Override
   public TypePair getTypesUnderInequality(JSType that) {
-    Builder thisRestricted = builder(registry);
-    Builder thatRestricted = builder(registry);
-    for (int i = 0; i < alternates.size(); i++) {
-      JSType element = alternates.get(i);
-      TypePair p = element.getTypesUnderInequality(that);
-      if (p.typeA != null) {
-        thisRestricted.addAlternate(p.typeA);
-      }
-      if (p.typeB != null) {
-        thatRestricted.addAlternate(p.typeB);
-      }
-    }
-    return new TypePair(
-        thisRestricted.build(),
-        thatRestricted.build());
+    return getTypesUnderComparison(that, JSType::getTypesUnderInequality);
   }
 
   @Override
   public TypePair getTypesUnderShallowInequality(JSType that) {
-    Builder thisRestricted = builder(registry);
-    Builder thatRestricted = builder(registry);
-    for (int i = 0; i < alternates.size(); i++) {
+    return getTypesUnderComparison(that, JSType::getTypesUnderShallowInequality);
+  }
+
+  private TypePair getTypesUnderComparison(
+      JSType that, BiFunction<JSType, JSType, TypePair> comparison) {
+    Builder thisRestricted = null;
+    Builder thatRestricted = null;
+    boolean thatMatched = false;
+    int size = alternates.size();
+    for (int i = 0; i < size; i++) {
       JSType element = alternates.get(i);
-      TypePair p = element.getTypesUnderShallowInequality(that);
-      if (p.typeA != null) {
+      TypePair p = comparison.apply(element, that);
+      if (thisRestricted == null) {
+        if (p.typeA == null || !identical(p.typeA, element)) {
+          thisRestricted = builder(registry);
+          for (int j = 0; j < i; j++) {
+            thisRestricted.addAlternate(alternates.get(j));
+          }
+          if (p.typeA != null) {
+            thisRestricted.addAlternate(p.typeA);
+          }
+        }
+      } else if (p.typeA != null) {
         thisRestricted.addAlternate(p.typeA);
       }
-      if (p.typeB != null) {
-        thatRestricted.addAlternate(p.typeB);
+      // Every non-null p.typeB is NO_TYPE, `that`, or a subset of `that`'s alternates, so once any
+      // alternate yields `that` itself, `that` subsumes all other alternates and no builder is
+      // needed. When `that` is a 1-alternate union, element.getTypesUnder* unwraps it via
+      // thisResult, so identical(p.typeB, that) is only true for already-canonical `that`.
+      if (!thatMatched && p.typeB != null) {
+        if (identical(p.typeB, that)) {
+          thatMatched = true;
+          thatRestricted = null;
+        } else {
+          if (thatRestricted == null) {
+            thatRestricted = builder(registry);
+          }
+          thatRestricted.addAlternate(p.typeB);
+        }
       }
     }
-    return new TypePair(
-        thisRestricted.build(),
-        thatRestricted.build());
+    JSType thisResult =
+        thisRestricted != null ? thisRestricted.build() : (size == 1 ? alternates.get(0) : this);
+    JSType thatResult;
+    if (thatMatched) {
+      thatResult = that;
+    } else if (thatRestricted != null) {
+      thatResult = thatRestricted.build();
+    } else {
+      thatResult = registry.getNativeType(NO_TYPE);
+    }
+    return new TypePair(thisResult, thatResult);
   }
 
   @Override

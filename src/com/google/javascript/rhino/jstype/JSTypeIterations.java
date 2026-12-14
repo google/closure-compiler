@@ -39,7 +39,11 @@
 
 package com.google.javascript.rhino.jstype;
 
+import static com.google.javascript.jscomp.base.JSCompObjects.identical;
+
 import com.google.common.collect.ImmutableList;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -102,7 +106,26 @@ final class JSTypeIterations {
 
   /** @return the union of applying {@code mapper} to all elements of {@code types}. */
   static JSType mapTypes(Function<? super JSType, ? extends JSType> mapper, UnionType union) {
-    return union.registry.createUnionType(mapTypes(mapper, union.getAlternates()));
+    ImmutableList<JSType> alternates = union.getAlternates();
+    int size = alternates.size();
+    List<JSType> mappedAlternates = null;
+    for (int i = 0; i < size; i++) {
+      JSType original = alternates.get(i);
+      JSType mapped = mapper.apply(original);
+      if (mappedAlternates == null && !identical(mapped, original)) {
+        mappedAlternates = new ArrayList<>(size);
+        for (int j = 0; j < i; j++) {
+          mappedAlternates.add(alternates.get(j));
+        }
+      }
+      if (mappedAlternates != null) {
+        mappedAlternates.add(mapped);
+      }
+    }
+    if (mappedAlternates != null) {
+      return union.registry.createUnionType(mappedAlternates);
+    }
+    return size == 1 ? alternates.get(0) : union;
   }
 
   private JSTypeIterations() {

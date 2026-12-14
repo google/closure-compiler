@@ -831,7 +831,6 @@ public class UnionTypeTest extends BaseJSTypeTestCase {
         .containsExactly(STRING_TYPE, NUMBER_TYPE)
         .inOrder();
   }
-
   @Test
   public void testMapTypesPreservesIdentityWhenUnchanged() {
     UnionType numOrStr = (UnionType) createUnionType(NUMBER_TYPE, STRING_TYPE);
@@ -842,14 +841,13 @@ public class UnionTypeTest extends BaseJSTypeTestCase {
 
     // Non-interned union: verify createUnionType allocates distinct instances, so identity
     // checks directly exercise JSTypeIterations.mapTypes rather than BuiltinTypeInterner.
-    // TODO: Preserve identity instead of reallocating unchanged non-interned unions.
     UnionType objUnion = (UnionType) createUnionType(ARRAY_TYPE, DATE_TYPE);
     assertThat(createUnionType(ARRAY_TYPE, DATE_TYPE)).isNotSameInstanceAs(objUnion);
-    assertThat(objUnion.restrictByNotNull()).isNotSameInstanceAs(objUnion);
-    assertThat(objUnion.restrictByNotUndefined()).isNotSameInstanceAs(objUnion);
-    assertThat(objUnion.restrictByNotNullOrUndefined()).isNotSameInstanceAs(objUnion);
-    assertThat(objUnion.getRestrictedTypeGivenOutcome(Outcome.TRUE)).isNotSameInstanceAs(objUnion);
-    assertThat(objUnion.autobox()).isNotSameInstanceAs(objUnion);
+    assertThat(objUnion.restrictByNotNull()).isSameInstanceAs(objUnion);
+    assertThat(objUnion.restrictByNotUndefined()).isSameInstanceAs(objUnion);
+    assertThat(objUnion.restrictByNotNullOrUndefined()).isSameInstanceAs(objUnion);
+    assertThat(objUnion.getRestrictedTypeGivenOutcome(Outcome.TRUE)).isSameInstanceAs(objUnion);
+    assertThat(objUnion.autobox()).isSameInstanceAs(objUnion);
 
     UnionType nullableNumOrStr = (UnionType) createUnionType(NUMBER_TYPE, STRING_TYPE, NULL_TYPE);
     assertType(nullableNumOrStr.restrictByNotNull()).isEqualTo(numOrStr);
@@ -858,15 +856,12 @@ public class UnionTypeTest extends BaseJSTypeTestCase {
   @Test
   public void testGetRestrictedUnionPreservesIdentityWhenUnchanged() {
     UnionType numOrStr = (UnionType) createUnionType(NUMBER_TYPE, STRING_TYPE);
-    // TODO: Preserve identity instead of reallocating unchanged unions in getRestrictedUnion.
-    assertThat(numOrStr.getRestrictedUnion(BOOLEAN_TYPE)).isNotSameInstanceAs(numOrStr);
-    assertType(numOrStr.getRestrictedUnion(BOOLEAN_TYPE)).isEqualTo(numOrStr);
+    assertThat(numOrStr.getRestrictedUnion(BOOLEAN_TYPE)).isSameInstanceAs(numOrStr);
     assertType(numOrStr.getRestrictedUnion(NUMBER_TYPE)).isEqualTo(STRING_TYPE);
     assertType(numOrStr.getRestrictedUnion(numOrStr)).isEqualTo(NO_TYPE);
 
     UnionType objUnion = (UnionType) createUnionType(ARRAY_TYPE, DATE_TYPE);
-    assertThat(objUnion.getRestrictedUnion(BOOLEAN_TYPE)).isNotSameInstanceAs(objUnion);
-    assertType(objUnion.getRestrictedUnion(BOOLEAN_TYPE)).isEqualTo(objUnion);
+    assertThat(objUnion.getRestrictedUnion(BOOLEAN_TYPE)).isSameInstanceAs(objUnion);
   }
 
   @Test
@@ -875,38 +870,29 @@ public class UnionTypeTest extends BaseJSTypeTestCase {
     UnionType boolOrSym = (UnionType) createUnionType(BOOLEAN_TYPE, SYMBOL_TYPE);
     UnionType objUnion = (UnionType) createUnionType(ARRAY_TYPE, DATE_TYPE);
 
-    // TODO: Preserve identity instead of reallocating unchanged unions in getTypesUnder*.
     TypePair eqUnknown = numOrStr.getTypesUnderEquality(UNKNOWN_TYPE);
-    assertThat(eqUnknown.typeA).isNotSameInstanceAs(numOrStr);
-    assertType(eqUnknown.typeA).isEqualTo(numOrStr);
+    assertThat(eqUnknown.typeA).isSameInstanceAs(numOrStr);
     assertThat(eqUnknown.typeB).isSameInstanceAs(UNKNOWN_TYPE);
 
     TypePair objEqUnknown = objUnion.getTypesUnderEquality(UNKNOWN_TYPE);
-    assertThat(objEqUnknown.typeA).isNotSameInstanceAs(objUnion);
-    assertType(objEqUnknown.typeA).isEqualTo(objUnion);
+    assertThat(objEqUnknown.typeA).isSameInstanceAs(objUnion);
     assertThat(objEqUnknown.typeB).isSameInstanceAs(UNKNOWN_TYPE);
 
     TypePair neqObj = numOrStr.getTypesUnderInequality(OBJECT_TYPE);
-    assertThat(neqObj.typeA).isNotSameInstanceAs(numOrStr);
-    assertType(neqObj.typeA).isEqualTo(numOrStr);
+    assertThat(neqObj.typeA).isSameInstanceAs(numOrStr);
     assertThat(neqObj.typeB).isSameInstanceAs(OBJECT_TYPE);
 
     TypePair objNeqNum = objUnion.getTypesUnderInequality(NUMBER_TYPE);
-    assertThat(objNeqNum.typeA).isNotSameInstanceAs(objUnion);
-    assertType(objNeqNum.typeA).isEqualTo(objUnion);
+    assertThat(objNeqNum.typeA).isSameInstanceAs(objUnion);
     assertThat(objNeqNum.typeB).isSameInstanceAs(NUMBER_TYPE);
 
     TypePair shallowNeqUnion = numOrStr.getTypesUnderShallowInequality(boolOrSym);
-    assertThat(shallowNeqUnion.typeA).isNotSameInstanceAs(numOrStr);
-    assertType(shallowNeqUnion.typeA).isEqualTo(numOrStr);
-    assertThat(shallowNeqUnion.typeB).isNotSameInstanceAs(boolOrSym);
-    assertType(shallowNeqUnion.typeB).isEqualTo(boolOrSym);
+    assertThat(shallowNeqUnion.typeA).isSameInstanceAs(numOrStr);
+    assertThat(shallowNeqUnion.typeB).isSameInstanceAs(boolOrSym);
 
     TypePair objShallowNeqUnion = objUnion.getTypesUnderShallowInequality(boolOrSym);
-    assertThat(objShallowNeqUnion.typeA).isNotSameInstanceAs(objUnion);
-    assertType(objShallowNeqUnion.typeA).isEqualTo(objUnion);
-    assertThat(objShallowNeqUnion.typeB).isNotSameInstanceAs(boolOrSym);
-    assertType(objShallowNeqUnion.typeB).isEqualTo(boolOrSym);
+    assertThat(objShallowNeqUnion.typeA).isSameInstanceAs(objUnion);
+    assertThat(objShallowNeqUnion.typeB).isSameInstanceAs(boolOrSym);
 
     TypePair eqDisjoint = numOrStr.getTypesUnderEquality(SYMBOL_TYPE);
     assertType(eqDisjoint.typeA).isEqualTo(NO_TYPE);
@@ -921,31 +907,24 @@ public class UnionTypeTest extends BaseJSTypeTestCase {
     UnionType numOrNull = (UnionType) createUnionType(NUMBER_TYPE, NULL_TYPE);
     UnionType nullOrVoid = (UnionType) createUnionType(NULL_TYPE, VOID_TYPE);
     TypePair shallowNeqSubsumed = numOrNull.getTypesUnderShallowInequality(nullOrVoid);
-    assertThat(shallowNeqSubsumed.typeA).isNotSameInstanceAs(numOrNull);
-    assertType(shallowNeqSubsumed.typeA).isEqualTo(numOrNull);
-    assertThat(shallowNeqSubsumed.typeB).isNotSameInstanceAs(nullOrVoid);
-    assertType(shallowNeqSubsumed.typeB).isEqualTo(nullOrVoid);
+    assertThat(shallowNeqSubsumed.typeA).isSameInstanceAs(numOrNull);
+    assertThat(shallowNeqSubsumed.typeB).isSameInstanceAs(nullOrVoid);
 
     TypePair neqSubsumed = numOrNull.getTypesUnderInequality(nullOrVoid);
     assertType(neqSubsumed.typeA).isEqualTo(NUMBER_TYPE);
-    assertThat(neqSubsumed.typeB).isNotSameInstanceAs(nullOrVoid);
-    assertType(neqSubsumed.typeB).isEqualTo(nullOrVoid);
+    assertThat(neqSubsumed.typeB).isSameInstanceAs(nullOrVoid);
 
     UnionType arrOrNull = (UnionType) createUnionType(ARRAY_TYPE, NULL_TYPE);
     UnionType dateOrNull = (UnionType) createUnionType(DATE_TYPE, NULL_TYPE);
     TypePair objNullableShallowNeq = arrOrNull.getTypesUnderShallowInequality(dateOrNull);
-    assertThat(objNullableShallowNeq.typeA).isNotSameInstanceAs(arrOrNull);
-    assertType(objNullableShallowNeq.typeA).isEqualTo(arrOrNull);
-    assertThat(objNullableShallowNeq.typeB).isNotSameInstanceAs(dateOrNull);
-    assertType(objNullableShallowNeq.typeB).isEqualTo(dateOrNull);
+    assertThat(objNullableShallowNeq.typeA).isSameInstanceAs(arrOrNull);
+    assertThat(objNullableShallowNeq.typeB).isSameInstanceAs(dateOrNull);
 
     // Reversed alternate order where an earlier alternate narrows `that` before a later alternate
     // matches `that` completely.
     UnionType nullOrArr = (UnionType) createUnionType(NULL_TYPE, ARRAY_TYPE);
     TypePair reversedObjNullableShallowNeq = nullOrArr.getTypesUnderShallowInequality(dateOrNull);
-    assertThat(reversedObjNullableShallowNeq.typeA).isNotSameInstanceAs(nullOrArr);
-    assertType(reversedObjNullableShallowNeq.typeA).isEqualTo(nullOrArr);
-    assertThat(reversedObjNullableShallowNeq.typeB).isNotSameInstanceAs(dateOrNull);
-    assertType(reversedObjNullableShallowNeq.typeB).isEqualTo(dateOrNull);
+    assertThat(reversedObjNullableShallowNeq.typeA).isSameInstanceAs(nullOrArr);
+    assertThat(reversedObjNullableShallowNeq.typeB).isSameInstanceAs(dateOrNull);
   }
 }

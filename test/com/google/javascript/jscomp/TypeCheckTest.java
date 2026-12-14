@@ -29507,10 +29507,6 @@ It's possible that a local variable called 'service' is shadowing the intended g
 
   @Test
   public void testNoOpUnionRestrictionDoesNotMaskTypeMismatch() {
-    // TODO: Because UnionType.getTypesUnderInequality allocates a fresh UnionType when unchanged,
-    // SemanticReverseAbstractInterpreter creates a spurious undeclared flow-scope slot for
-    // `this.x`, allowing `this.x = v` (`?`) to widen it and mask the JSC_TYPE_MISMATCH on
-    // `takeString(this.x)`.
     newTest()
         .addSource(
             """
@@ -29531,6 +29527,12 @@ It's possible that a local variable called 'service' is shadowing the intended g
                 }
               }
             }
+            """)
+        .addDiagnostic(
+            """
+            actual parameter 1 of takeString does not match formal parameter
+            found   : (null|string)
+            required: string
             """)
         .run();
   }
