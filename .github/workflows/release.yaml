@@ -122,11 +122,7 @@ jobs:
           java-package: jdk
           # This will trigger the import of the private key in the GPG secret keyring.
           gpg-private-key: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
-          # Create Maven settings.xml for staging artifacts to OSS Exit Gate Artifact Registry.
-          server-id: oss-exit-gate
-          server-username: AR_USERNAME
-          server-password: AR_ACCESS_TOKEN
-          gpg-passphrase: MAVEN_GPG_PASSPHRASE
+          gpg-passphrase-env-var: MAVEN_GPG_PASSPHRASE
 
       # https://github.com/bazel-contrib/setup-bazel
       - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
@@ -165,13 +161,7 @@ jobs:
       - name: Stage signed Maven artifacts to OSS Exit Gate
         run: |
           set -euo pipefail
-          set +x
-          export AR_USERNAME="oauth2accesstoken"
-          AR_ACCESS_TOKEN="$(gcloud auth print-access-token)"
-          echo "::add-mask::${AR_ACCESS_TOKEN}"
-          export AR_ACCESS_TOKEN
           ./release.sh --oss-exit-gate
-          unset AR_ACCESS_TOKEN
         env:
           RELEASE_NUM: ${{ needs.tag_release_version_id.outputs.tag }}
           MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
