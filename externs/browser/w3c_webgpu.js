@@ -2412,3 +2412,59 @@ var GPUOrigin3D;
  * @see https://gpuweb.github.io/gpuweb/#typedefdef-gpubindingresource
  */
 var GPUBindingResource;
+
+/**
+ * @const
+ * @see https://gpuweb.github.io/gpuweb/#buffer-usage
+ */
+var GPUBufferUsage = {};
+/** @const {number} */ GPUBufferUsage.MAP_READ;
+/** @const {number} */ GPUBufferUsage.MAP_WRITE;
+/** @const {number} */ GPUBufferUsage.COPY_SRC;
+/** @const {number} */ GPUBufferUsage.COPY_DST;
+/** @const {number} */ GPUBufferUsage.INDEX;
+/** @const {number} */ GPUBufferUsage.VERTEX;
+/** @const {number} */ GPUBufferUsage.UNIFORM;
+/** @const {number} */ GPUBufferUsage.STORAGE;
+/** @const {number} */ GPUBufferUsage.INDIRECT;
+/** @const {number} */ GPUBufferUsage.QUERY_RESOLVE;
+
+/**
+ * @const
+ * @see https://gpuweb.github.io/gpuweb/#namespacedef-gpucolorwrite
+ */
+var GPUColorWrite = {};
+/** @const {number} */ GPUColorWrite.RED;
+/** @const {number} */ GPUColorWrite.GREEN;
+/** @const {number} */ GPUColorWrite.BLUE;
+/** @const {number} */ GPUColorWrite.ALPHA;
+/** @const {number} */ GPUColorWrite.ALL;
+
+/**
+ * @const
+ * @see https://gpuweb.github.io/gpuweb/#namespacedef-gpumapmode
+ */
+var GPUMapMode = {};
+/** @const {number} */ GPUMapMode.READ;
+/** @const {number} */ GPUMapMode.WRITE;
+
+/**
+ * @const
+ * @see https://gpuweb.github.io/gpuweb/#namespacedef-gpushaderstage
+ */
+var GPUShaderStage = {};
+/** @const {number} */ GPUShaderStage.VERTEX;
+/** @const {number} */ GPUShaderStage.FRAGMENT;
+/** @const {number} */ GPUShaderStage.COMPUTE;
+
+/**
+ * @const
+ * @see https://gpuweb.github.io/gpuweb/#texture-usage
+ */
+var GPUTextureUsage = {};
+/** @const {number} */ GPUTextureUsage.COPY_SRC;
+/** @const {number} */ GPUTextureUsage.COPY_DST;
+/** @const {number} */ GPUTextureUsage.TEXTURE_BINDING;
+/** @const {number} */ GPUTextureUsage.STORAGE_BINDING;
+/** @const {number} */ GPUTextureUsage.RENDER_ATTACHMENT;
+/** @const {number} */ GPUTextureUsage.TRANSIENT_ATTACHMENT;
