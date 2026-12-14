@@ -74,7 +74,10 @@ jobs:
           repository-cache: true
 
       - name: Build and Test
-        run: bazelisk test //:all
+        # Explicitly build //:compiler_uberjar_deploy.jar (an implicit output of
+        # //:compiler_uberjar, not a top-level output of //:all) so Bazel always
+        # materializes it in bazel-bin/ even on a full disk-cache hit.
+        run: bazelisk test //:all //:compiler_uberjar_deploy.jar
 
       - name: Unsymlink Bazel Artifacts
         # upload-artifact doesn't support paths with symlinks
