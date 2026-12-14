@@ -46,6 +46,8 @@ import com.google.common.collect.ImmutableSet;
 import com.google.common.truth.Correspondence;
 import com.google.javascript.jscomp.base.JSCompObjects;
 import com.google.javascript.jscomp.base.Tri;
+import com.google.javascript.rhino.Outcome;
+import com.google.javascript.rhino.jstype.JSType.TypePair;
 import com.google.javascript.rhino.testing.Asserts;
 import com.google.javascript.rhino.testing.BaseJSTypeTestCase;
 import com.google.javascript.rhino.testing.MapBasedScope;
@@ -828,5 +830,122 @@ public class UnionTypeTest extends BaseJSTypeTestCase {
     assertThat(joinedOrdered.toMaybeUnionType().getAlternates())
         .containsExactly(STRING_TYPE, NUMBER_TYPE)
         .inOrder();
+  }
+
+  @Test
+  public void testMapTypesPreservesIdentityWhenUnchanged() {
+    UnionType numOrStr = (UnionType) createUnionType(NUMBER_TYPE, STRING_TYPE);
+    assertThat(numOrStr.restrictByNotNull()).isSameInstanceAs(numOrStr);
+    assertThat(numOrStr.restrictByNotUndefined()).isSameInstanceAs(numOrStr);
+    assertThat(numOrStr.restrictByNotNullOrUndefined()).isSameInstanceAs(numOrStr);
+    assertThat(numOrStr.getRestrictedTypeGivenOutcome(Outcome.TRUE)).isSameInstanceAs(numOrStr);
+
+    // Non-interned union: verify createUnionType allocates distinct instances, so identity
+    // checks directly exercise JSTypeIterations.mapTypes rather than BuiltinTypeInterner.
+    // TODO: Preserve identity instead of reallocating unchanged non-interned unions.
+    UnionType objUnion = (UnionType) createUnionType(ARRAY_TYPE, DATE_TYPE);
+    assertThat(createUnionType(ARRAY_TYPE, DATE_TYPE)).isNotSameInstanceAs(objUnion);
+    assertThat(objUnion.restrictByNotNull()).isNotSameInstanceAs(objUnion);
+    assertThat(objUnion.restrictByNotUndefined()).isNotSameInstanceAs(objUnion);
+    assertThat(objUnion.restrictByNotNullOrUndefined()).isNotSameInstanceAs(objUnion);
+    assertThat(objUnion.getRestrictedTypeGivenOutcome(Outcome.TRUE)).isNotSameInstanceAs(objUnion);
+    assertThat(objUnion.autobox()).isNotSameInstanceAs(objUnion);
+
+    UnionType nullableNumOrStr = (UnionType) createUnionType(NUMBER_TYPE, STRING_TYPE, NULL_TYPE);
+    assertType(nullableNumOrStr.restrictByNotNull()).isEqualTo(numOrStr);
+  }
+
+  @Test
+  public void testGetRestrictedUnionPreservesIdentityWhenUnchanged() {
+    UnionType numOrStr = (UnionType) createUnionType(NUMBER_TYPE, STRING_TYPE);
+    // TODO: Preserve identity instead of reallocating unchanged unions in getRestrictedUnion.
+    assertThat(numOrStr.getRestrictedUnion(BOOLEAN_TYPE)).isNotSameInstanceAs(numOrStr);
+    assertType(numOrStr.getRestrictedUnion(BOOLEAN_TYPE)).isEqualTo(numOrStr);
+    assertType(numOrStr.getRestrictedUnion(NUMBER_TYPE)).isEqualTo(STRING_TYPE);
+    assertType(numOrStr.getRestrictedUnion(numOrStr)).isEqualTo(NO_TYPE);
+
+    UnionType objUnion = (UnionType) createUnionType(ARRAY_TYPE, DATE_TYPE);
+    assertThat(objUnion.getRestrictedUnion(BOOLEAN_TYPE)).isNotSameInstanceAs(objUnion);
+    assertType(objUnion.getRestrictedUnion(BOOLEAN_TYPE)).isEqualTo(objUnion);
+  }
+
+  @Test
+  public void testGetTypesUnderComparisonsPreservesIdentityWhenUnchanged() {
+    UnionType numOrStr = (UnionType) createUnionType(NUMBER_TYPE, STRING_TYPE);
+    UnionType boolOrSym = (UnionType) createUnionType(BOOLEAN_TYPE, SYMBOL_TYPE);
+    UnionType objUnion = (UnionType) createUnionType(ARRAY_TYPE, DATE_TYPE);
+
+    // TODO: Preserve identity instead of reallocating unchanged unions in getTypesUnder*.
+    TypePair eqUnknown = numOrStr.getTypesUnderEquality(UNKNOWN_TYPE);
+    assertThat(eqUnknown.typeA).isNotSameInstanceAs(numOrStr);
+    assertType(eqUnknown.typeA).isEqualTo(numOrStr);
+    assertThat(eqUnknown.typeB).isSameInstanceAs(UNKNOWN_TYPE);
+
+    TypePair objEqUnknown = objUnion.getTypesUnderEquality(UNKNOWN_TYPE);
+    assertThat(objEqUnknown.typeA).isNotSameInstanceAs(objUnion);
+    assertType(objEqUnknown.typeA).isEqualTo(objUnion);
+    assertThat(objEqUnknown.typeB).isSameInstanceAs(UNKNOWN_TYPE);
+
+    TypePair neqObj = numOrStr.getTypesUnderInequality(OBJECT_TYPE);
+    assertThat(neqObj.typeA).isNotSameInstanceAs(numOrStr);
+    assertType(neqObj.typeA).isEqualTo(numOrStr);
+    assertThat(neqObj.typeB).isSameInstanceAs(OBJECT_TYPE);
+
+    TypePair objNeqNum = objUnion.getTypesUnderInequality(NUMBER_TYPE);
+    assertThat(objNeqNum.typeA).isNotSameInstanceAs(objUnion);
+    assertType(objNeqNum.typeA).isEqualTo(objUnion);
+    assertThat(objNeqNum.typeB).isSameInstanceAs(NUMBER_TYPE);
+
+    TypePair shallowNeqUnion = numOrStr.getTypesUnderShallowInequality(boolOrSym);
+    assertThat(shallowNeqUnion.typeA).isNotSameInstanceAs(numOrStr);
+    assertType(shallowNeqUnion.typeA).isEqualTo(numOrStr);
+    assertThat(shallowNeqUnion.typeB).isNotSameInstanceAs(boolOrSym);
+    assertType(shallowNeqUnion.typeB).isEqualTo(boolOrSym);
+
+    TypePair objShallowNeqUnion = objUnion.getTypesUnderShallowInequality(boolOrSym);
+    assertThat(objShallowNeqUnion.typeA).isNotSameInstanceAs(objUnion);
+    assertType(objShallowNeqUnion.typeA).isEqualTo(objUnion);
+    assertThat(objShallowNeqUnion.typeB).isNotSameInstanceAs(boolOrSym);
+    assertType(objShallowNeqUnion.typeB).isEqualTo(boolOrSym);
+
+    TypePair eqDisjoint = numOrStr.getTypesUnderEquality(SYMBOL_TYPE);
+    assertType(eqDisjoint.typeA).isEqualTo(NO_TYPE);
+    assertType(eqDisjoint.typeB).isEqualTo(NO_TYPE);
+
+    UnionType nullableNumOrStr = (UnionType) createUnionType(NUMBER_TYPE, STRING_TYPE, NULL_TYPE);
+    TypePair shallowNeqNull = nullableNumOrStr.getTypesUnderShallowInequality(NULL_TYPE);
+    assertType(shallowNeqNull.typeA).isEqualTo(numOrStr);
+    assertThat(shallowNeqNull.typeB).isSameInstanceAs(NULL_TYPE);
+
+    // No-op comparisons where one alternate matches `that` completely and another narrows `that`.
+    UnionType numOrNull = (UnionType) createUnionType(NUMBER_TYPE, NULL_TYPE);
+    UnionType nullOrVoid = (UnionType) createUnionType(NULL_TYPE, VOID_TYPE);
+    TypePair shallowNeqSubsumed = numOrNull.getTypesUnderShallowInequality(nullOrVoid);
+    assertThat(shallowNeqSubsumed.typeA).isNotSameInstanceAs(numOrNull);
+    assertType(shallowNeqSubsumed.typeA).isEqualTo(numOrNull);
+    assertThat(shallowNeqSubsumed.typeB).isNotSameInstanceAs(nullOrVoid);
+    assertType(shallowNeqSubsumed.typeB).isEqualTo(nullOrVoid);
+
+    TypePair neqSubsumed = numOrNull.getTypesUnderInequality(nullOrVoid);
+    assertType(neqSubsumed.typeA).isEqualTo(NUMBER_TYPE);
+    assertThat(neqSubsumed.typeB).isNotSameInstanceAs(nullOrVoid);
+    assertType(neqSubsumed.typeB).isEqualTo(nullOrVoid);
+
+    UnionType arrOrNull = (UnionType) createUnionType(ARRAY_TYPE, NULL_TYPE);
+    UnionType dateOrNull = (UnionType) createUnionType(DATE_TYPE, NULL_TYPE);
+    TypePair objNullableShallowNeq = arrOrNull.getTypesUnderShallowInequality(dateOrNull);
+    assertThat(objNullableShallowNeq.typeA).isNotSameInstanceAs(arrOrNull);
+    assertType(objNullableShallowNeq.typeA).isEqualTo(arrOrNull);
+    assertThat(objNullableShallowNeq.typeB).isNotSameInstanceAs(dateOrNull);
+    assertType(objNullableShallowNeq.typeB).isEqualTo(dateOrNull);
+
+    // Reversed alternate order where an earlier alternate narrows `that` before a later alternate
+    // matches `that` completely.
+    UnionType nullOrArr = (UnionType) createUnionType(NULL_TYPE, ARRAY_TYPE);
+    TypePair reversedObjNullableShallowNeq = nullOrArr.getTypesUnderShallowInequality(dateOrNull);
+    assertThat(reversedObjNullableShallowNeq.typeA).isNotSameInstanceAs(nullOrArr);
+    assertType(reversedObjNullableShallowNeq.typeA).isEqualTo(nullOrArr);
+    assertThat(reversedObjNullableShallowNeq.typeB).isNotSameInstanceAs(dateOrNull);
+    assertType(reversedObjNullableShallowNeq.typeB).isEqualTo(dateOrNull);
   }
 }

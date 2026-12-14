@@ -29505,6 +29505,36 @@ It's possible that a local variable called 'service' is shadowing the intended g
         .run();
   }
 
+  @Test
+  public void testNoOpUnionRestrictionDoesNotMaskTypeMismatch() {
+    // TODO: Because UnionType.getTypesUnderInequality allocates a fresh UnionType when unchanged,
+    // SemanticReverseAbstractInterpreter creates a spurious undeclared flow-scope slot for
+    // `this.x`, allowing `this.x = v` (`?`) to widen it and mask the JSC_TYPE_MISMATCH on
+    // `takeString(this.x)`.
+    newTest()
+        .addSource(
+            """
+            /** @param {string} s */
+            function takeString(s) {}
+
+            class C {
+              constructor() {
+                /** @type {?string} */
+                this.x = null;
+              }
+
+              /** @param {?} v */
+              update(v) {
+                if (this.x != v) {
+                  this.x = v;
+                  takeString(this.x);
+                }
+              }
+            }
+            """)
+        .run();
+  }
+
   private void testClosureTypes(String js, @Nullable String description) {
     testClosureTypesMultipleWarnings(
         js, description == null ? null : ImmutableList.of(description.trim()));
