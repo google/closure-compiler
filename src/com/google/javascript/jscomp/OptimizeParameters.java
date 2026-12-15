@@ -34,6 +34,7 @@ import com.google.javascript.jscomp.diagnostic.LogFile;
 import com.google.javascript.rhino.IR;
 import com.google.javascript.rhino.JSDocInfo;
 import com.google.javascript.rhino.Node;
+import com.google.javascript.rhino.RhinoStringPool;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Collection;
@@ -53,6 +54,8 @@ import org.jspecify.annotations.Nullable;
  * </ul>
  */
 class OptimizeParameters implements CompilerPass, OptimizeCalls.CallGraphCompilerPass {
+  private static final String ARGUMENTS = RhinoStringPool.addOrGet("arguments");
+
   private final AbstractCompiler compiler;
   private final AstAnalyzer astAnalyzer;
   private Scope globalScope;
@@ -1125,7 +1128,7 @@ class OptimizeParameters implements CompilerPass, OptimizeCalls.CallGraphCompile
       }
       case NAME -> {
         // A private name (in `#x in obj`) is valid only inside the declaring class body.
-        if (n.isPrivateIdentifier() || n.getString().equals("arguments")) {
+        if (RhinoStringPool.uncheckedEquals(n.getString(), ARGUMENTS) || n.isPrivateIdentifier()) {
           return false;
         } else {
           // If it isn't in global scope, then it is in local scope.  This logic depends on

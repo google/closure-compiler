@@ -50,6 +50,7 @@ import com.google.javascript.rhino.JSDocInfo;
 import com.google.javascript.rhino.JSTypeExpression;
 import com.google.javascript.rhino.Node;
 import com.google.javascript.rhino.QualifiedName;
+import com.google.javascript.rhino.RhinoStringPool;
 import com.google.javascript.rhino.StaticSourceFile;
 import com.google.javascript.rhino.Token;
 import com.google.javascript.rhino.TokenStream;
@@ -78,6 +79,10 @@ public final class NodeUtil {
   static final String JSC_PROPERTY_NAME_FN = "JSCompiler_renameProperty";
 
   static final char LARGEST_BASIC_LATIN = 0x7f;
+
+  private static final String ARGUMENTS = RhinoStringPool.addOrGet("arguments");
+
+  private static final String CONSTRUCTOR = RhinoStringPool.addOrGet("constructor");
 
   private static final QualifiedName GOOG_MODULE_DECLARE_LEGACY_NAMESPACE =
       QualifiedName.of("goog.module.declareLegacyNamespace");
@@ -3087,7 +3092,7 @@ public final class NodeUtil {
    *     which shadow the "arguments" value with their own.
    */
   private static boolean referencesArgumentsHelper(Node node) {
-    if (node.isName() && node.getString().equals("arguments")) {
+    if (node.isName() && RhinoStringPool.uncheckedEquals(node.getString(), ARGUMENTS)) {
       return true;
     }
 
@@ -5692,7 +5697,7 @@ public final class NodeUtil {
     if (!memberFunctionDef.isMemberFunctionDef()) {
       return false; // not a member function at all
     }
-    return memberFunctionDef.getString().equals("constructor")
+    return RhinoStringPool.uncheckedEquals(memberFunctionDef.getString(), CONSTRUCTOR)
         && memberFunctionDef.getParent().isClassMembers() // is in a class
         && !memberFunctionDef.isStaticMember(); // constructors aren't static
   }
