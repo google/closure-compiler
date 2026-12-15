@@ -31,6 +31,16 @@ public final class FeatureSetTest {
   public void testContains() {
     assertFS(FeatureSet.ALL).has(Feature.TYPE_ANNOTATION);
     assertFS(FeatureSet.ALL).has(Feature.MODULES);
+    assertThat(FeatureSet.ALL.contains(Feature.TYPE_ANNOTATION)).isTrue();
+    assertThat(FeatureSet.ALL.contains(Feature.MODULES)).isTrue();
+    assertThat(FeatureSet.BARE_MINIMUM.contains(Feature.MODULES)).isFalse();
+    assertThat(FeatureSet.BARE_MINIMUM.with(Feature.MODULES).contains(Feature.MODULES)).isTrue();
+    assertThat(FeatureSet.BARE_MINIMUM.with(Feature.MODULES).contains(Feature.CLASSES)).isFalse();
+    assertThat(FeatureSet.ALL.without(Feature.MODULES).contains(Feature.MODULES)).isFalse();
+    assertThat(FeatureSet.ALL.contains((Feature) null)).isFalse();
+    assertThat(FeatureSet.BARE_MINIMUM.contains((Feature) null)).isFalse();
+    assertThat(FeatureSet.BARE_MINIMUM.with(Feature.MODULES).contains((Feature) null)).isFalse();
+    assertThat(FeatureSet.ALL.has(null)).isFalse();
   }
 
   @Test

@@ -458,7 +458,7 @@ public final class FeatureSet implements Serializable {
 
   /** Does this {@link FeatureSet} contain the given feature? */
   public boolean contains(Feature feature) {
-    return this.features.containsAll(EnumSet.of(feature));
+    return has(feature);
   }
 
   private static EnumSet<Feature> emptyEnumSet() {
