@@ -20,6 +20,7 @@ import static com.google.javascript.jscomp.VariableReferenceCheck.DECLARATION_NO
 import static com.google.javascript.jscomp.VariableReferenceCheck.EARLY_EXPORTS_REFERENCE;
 import static com.google.javascript.jscomp.VariableReferenceCheck.EARLY_REFERENCE;
 import static com.google.javascript.jscomp.VariableReferenceCheck.EARLY_REFERENCE_ERROR;
+import static com.google.javascript.jscomp.VariableReferenceCheck.ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT;
 import static com.google.javascript.jscomp.VariableReferenceCheck.REASSIGNED_CONSTANT;
 import static com.google.javascript.jscomp.VariableReferenceCheck.REDECLARED_VARIABLE;
 import static com.google.javascript.jscomp.VariableReferenceCheck.REDECLARED_VARIABLE_ERROR;
@@ -1235,6 +1236,274 @@ public final class VariableReferenceCheckTest extends CompilerTestCase {
     // 3-part `for (init; cond; incr)` initializer identifier is a read, not an lvalue.
     testSame("const x = 0; for (x; false;) {}");
     testError("goog.module('m'); for (exports; false;) {} exports = {};", EARLY_EXPORTS_REFERENCE);
+  }
+
+  @Test
+  public void testPrivateMethodAssignment_reportsError() {
+    // See: BUG-5 in go/tsjs-private-elements-bugs
+    //
+    // Under ES2022 § 13.15.2, assigning to a private method is syntactically valid and throws a
+    // TypeError at runtime. VariableReferenceCheck intentionally rejects it at compile time
+    // (JSC_ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT) to shift detectable bugs left to build time.
+    testError(
+        """
+        class Foo {
+          #method() {}
+          write() {
+            this.#method = 1;
+          }
+        }
+        """,
+        ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT);
+  }
+
+  @Test
+  public void testStaticPrivateMethodAssignment_reportsError() {
+    testError(
+        """
+        class Foo {
+          static #method() {}
+          static write() {
+            Foo.#method = 1;
+          }
+        }
+        """,
+        ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT);
+  }
+
+  @Test
+  public void testPrivateMethodCompoundAndLogicalAssignment_reportsError() {
+    // Compound, update, destructuring, and logical assignments to private methods are all rejected
+    // at compile time (including `??=` / `||=`, which would be dead writes at runtime).
+    testError(
+        """
+        class C {
+          #m() {}
+          init() {
+            this.#m ??= () => {};
+          }
+        }
+        """,
+        ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT);
+    testError(
+        """
+        class C {
+          #m() {}
+          init() {
+            this.#m += 1;
+          }
+        }
+        """,
+        ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT);
+    testError(
+        """
+        class C {
+          #m() {}
+          init() {
+            this.#m++;
+          }
+        }
+        """,
+        ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT);
+    testError(
+        """
+        class C {
+          #m() {}
+          init() {
+            [this.#m] = [1];
+          }
+        }
+        """,
+        ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT);
+    testError(
+        """
+        class C {
+          #m() {}
+          init() {
+            ({a: this.#m} = {a: 1});
+          }
+        }
+        """,
+        ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT);
+    testError(
+        """
+        class C {
+          #m() {}
+          init() {
+            ([this.#m = 1] = []);
+          }
+        }
+        """,
+        ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT);
+    assertNoWarning(
+        """
+        class C {
+          #m() {}
+          init() {
+            let x;
+            ({[this.#m]: x} = {a: 1});
+            return x;
+          }
+        }
+        """);
+  }
+
+  @Test
+  public void testPrivateMethodAssignment_forLoops() {
+    testError(
+        """
+        class C {
+          #m() {}
+          init() {
+            for (this.#m of [1]) {}
+          }
+        }
+        """,
+        ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT);
+    testError(
+        """
+        class C {
+          #m() {}
+          init() {
+            for (this.#m in {a: 1}) {}
+          }
+        }
+        """,
+        ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT);
+    assertNoWarning(
+        """
+        class C {
+          #m() {}
+          init() {
+            for (this.#m; false; ) {}
+          }
+        }
+        """);
+  }
+
+  @Test
+  public void testPrivateMethodAssignment_nestedClassShadowing() {
+    // Inner class declares `#m` as a field, shadowing outer `#m()` method: assignment is allowed.
+    assertNoWarning(
+        """
+        class Outer {
+          #m() {}
+          make() {
+            return class Inner {
+              #m = 1;
+              write() {
+                this.#m = 2;
+              }
+            };
+          }
+        }
+        """);
+    // Inner class `extends` clause resolves in the outer private scope, so assigning outer `#m()`
+    // there is an error even though `Inner` shadows `#m` with a field.
+    testError(
+        """
+        class Outer {
+          #m() {}
+          make(Base) {
+            return class Inner extends (this.#m = Base) {
+              #m = 1;
+            };
+          }
+        }
+        """,
+        ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT);
+    // Inner class does not shadow `#m`, so assigning `outer.#m` inside `Inner` refers to outer's
+    // private method and is an error.
+    testError(
+        """
+        class Outer {
+          #m() {}
+          make(outer) {
+            return class Inner {
+              write() {
+                outer.#m = 2;
+              }
+            };
+          }
+        }
+        """,
+        ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT);
+    // Reverse shadowing: outer `#m` is a field, inner `#m()` is a method.
+    // `extends` resolves in the outer scope (allowed), while assigning inside `Inner` is rejected.
+    assertNoWarning(
+        """
+        class Outer {
+          #m = 1;
+          make(Base) {
+            return class Inner extends (this.#m = Base) {
+              #m() {}
+            };
+          }
+        }
+        """);
+    testError(
+        """
+        class Outer {
+          #m = 1;
+          make() {
+            return class Inner {
+              #m() {}
+              write() {
+                this.#m = 2;
+              }
+            };
+          }
+        }
+        """,
+        ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT);
+    // Inner class shadows outer `#m()` method with a private getter/setter pair: assignment
+    // allowed.
+    assertNoWarning(
+        """
+        class Outer {
+          #m() {}
+          make() {
+            return class Inner {
+              get #m() { return 1; }
+              set #m(v) {}
+              write() {
+                this.#m = 2;
+              }
+            };
+          }
+        }
+        """);
+    // Computed method key in `Inner` is in `Inner`'s private scope, where `#m` is a field.
+    assertNoWarning(
+        """
+        class Outer {
+          #m() {}
+          make() {
+            return class Inner {
+              [this.#m = 1]() {}
+              #m = 2;
+            };
+          }
+        }
+        """);
+  }
+
+  @Test
+  public void testPrivateFieldAndAccessorAssignment_allowed() {
+    assertNoWarning(
+        """
+        class C {
+          #field = 1;
+          static #staticField = 2;
+          get #prop() { return this.#field; }
+          set #prop(v) { this.#field = v; }
+          write() {
+            this.#field = 3;
+            C.#staticField = 4;
+            this.#prop = 5;
+          }
+        }
+        """);
   }
 
   /** Expects the JS to generate one bad-read error. */

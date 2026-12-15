@@ -2459,20 +2459,6 @@ public final class RewriteClassMembersTest extends CompilerTestCase {
   }
 
   @Test
-  public void testPrivateMethodWriteUnsupported() {
-    testError(
-        """
-        class Foo {
-          #method() {}
-          write() {
-            this.#method = 1;
-          }
-        }
-        """,
-        Es6NormalizeClasses.ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT);
-  }
-
-  @Test
   public void testPrivateAccessorCompoundAssignment() {
     test(
         """
@@ -7071,38 +7057,6 @@ public final class RewriteClassMembersTest extends CompilerTestCase {
   }
 
   @Test
-  public void testPrivateMethodAssignment_reportsCompileTimeError() {
-    // See: BUG-5 in go/tsjs-private-elements-bugs
-    //
-    // Private Method Assignment Triggers Compile-Time Error (Won't fix now):
-    // ES2022 Specification:
-    // Under ES2022 § 13.15.2, assigning to a private method (e.g. `this.#connect = null`) is
-    // syntactically valid code in ECMAScript grammar. At runtime, evaluating the assignment must
-    // throw a TypeError: "Cannot assign to private method #connect".
-    //
-    // Current Compiler Behavior & Reviewer Decision:
-    // Es6NormalizeClasses treats assignment to a private method as a compile-time build failure:
-    //   compiler.report(JSError.make(getPropNode, ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT, ...));
-    // This will not be fixed now because catching illegal assignments at compile time intentionally
-    // shifts detectable bugs left to build time for Google codebases. We will re-evaluate if
-    // strict runtime parity is required later.
-    testError(
-        """
-        class Service {
-          #connect() {}
-          tamper() {
-            // BUG: Under ES2022 § 13.15.2, assigning to a private method is valid syntax that
-            // should throw a TypeError at runtime when tamper() executes.
-            // Instead, Closure Compiler raises a compile-time error:
-            // JSC_ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT.
-            this.#connect = null;
-          }
-        }
-        """,
-        Es6NormalizeClasses.ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT);
-  }
-
-  @Test
   public void testSetterOnlyPrivatePropertyRead_evaluatesToUndefined() {
     // TODO(b/236744850): Fix in a future CL by defining a throwing getter stub on the prototype
     // record (or reporting a compile-time diagnostic).
@@ -7397,28 +7351,6 @@ public final class RewriteClassMembersTest extends CompilerTestCase {
           }
         }
         """);
-  }
-
-  @Test
-  public void testLogicalAssignmentToPrivateMethod_wontFix() {
-    // Intentional ES2022 spec deviation (b/236744850): `this.#m ??= v` is rejected at compile time
-    // with `JSC_ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT` rather than compiling as a read-only no-op.
-    // Difference from ES2022: natively `init()` never evaluates the assignment branch because a
-    // private method is always non-nullish (and truthy for `||=`), so `init()` succeeds at runtime.
-    // Why: `Normalize` desugars `this.#m ??= v` into `(tmp = this).#m ?? (tmp.#m = v)` before class
-    // lowering, exposing a dead write to an unwritable private method. Such code is pointless in
-    // practice, and accepting it would require special-casing logical assignments in `Normalize` or
-    // `Es6NormalizeClasses`.
-    testError(
-        """
-        class C {
-          #m() {}
-          init() {
-            this.#m ??= () => {};
-          }
-        }
-        """,
-        Es6NormalizeClasses.ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT);
   }
 
   @Test

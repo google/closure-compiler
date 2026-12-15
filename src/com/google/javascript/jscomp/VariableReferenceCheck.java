@@ -16,17 +16,24 @@
 
 package com.google.javascript.jscomp;
 
+import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Sets;
 import com.google.javascript.jscomp.AbstractScope.ImplicitVar;
 import com.google.javascript.jscomp.NodeTraversal.AbstractShallowCallback;
 import com.google.javascript.jscomp.ReferenceCollector.Behavior;
+import com.google.javascript.jscomp.parsing.parser.FeatureSet;
+import com.google.javascript.jscomp.parsing.parser.FeatureSet.Feature;
 import com.google.javascript.rhino.JSDocInfo;
 import com.google.javascript.rhino.Node;
 import com.google.javascript.rhino.QualifiedName;
 import com.google.javascript.rhino.Token;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
@@ -53,6 +60,11 @@ class VariableReferenceCheck implements CompilerPass {
       DiagnosticType.error(
           "JSC_REFERENCE_BEFORE_DECLARE_ERROR",
           "Illegal variable reference before declaration: {0}");
+
+  static final DiagnosticType ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT =
+      DiagnosticType.error(
+          "JSC_ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT",
+          "Invalid assignment to private method ''{0}''. Private methods cannot be reassigned.");
 
   static final DiagnosticType REASSIGNED_CONSTANT =
       DiagnosticType.error("JSC_REASSIGNED_CONSTANT", "Constant reassigned: {0}");
@@ -101,6 +113,7 @@ class VariableReferenceCheck implements CompilerPass {
     new ReferenceCollector(
             compiler, new ReferenceCheckingBehavior(), new SyntacticScopeCreator(compiler))
         .process(externs, root);
+    NodeTraversal.traverse(compiler, root, new PrivateMemberReferenceCheck());
   }
 
   /**
@@ -477,5 +490,57 @@ class VariableReferenceCheck implements CompilerPass {
     }
 
     compiler.report(JSError.make(unusedAssignment.getNode(), UNUSED_LOCAL_ASSIGNMENT, v.getName()));
+  }
+
+  /**
+   * Checks classes for illegal assignments to private methods. Skips scripts without {@link
+   * Feature#PRIVATE_ELEMENTS}.
+   */
+  private final class PrivateMemberReferenceCheck implements NodeTraversal.Callback {
+    // Stack of enclosing class private member scopes, innermost first. Maps each private member
+    // name (including `#`) to whether it is a private method (non-assignable).
+    private final Deque<Map<String, Boolean>> privateMemberIsMethodStack = new ArrayDeque<>();
+
+    @Override
+    public boolean shouldTraverse(NodeTraversal t, Node n, Node parent) {
+      if (n.isScript()) {
+        FeatureSet features = NodeUtil.getFeatureSetOfScript(n);
+        return features == null || features.contains(Feature.PRIVATE_ELEMENTS);
+      }
+      if (n.isClassMembers()) {
+        Map<String, Boolean> classPrivateMembers = null;
+        for (Node member = n.getFirstChild(); member != null; member = member.getNext()) {
+          if (member.isPrivateIdentifier()) {
+            if (classPrivateMembers == null) {
+              classPrivateMembers = new LinkedHashMap<>();
+            }
+            classPrivateMembers.put(member.getString(), member.isMemberFunctionDef());
+          }
+        }
+        privateMemberIsMethodStack.addFirst(
+            classPrivateMembers != null ? classPrivateMembers : ImmutableMap.of());
+      }
+      return true;
+    }
+
+    @Override
+    public void visit(NodeTraversal t, Node n, Node parent) {
+      if (n.isClassMembers()) {
+        privateMemberIsMethodStack.removeFirst();
+      } else if (n.isGetProp()
+          && n.isPrivateIdentifier()
+          && NodeUtil.isLValue(n)
+          && !parent.isVanillaFor()) {
+        for (Map<String, Boolean> classPrivateMembers : privateMemberIsMethodStack) {
+          Boolean isMethod = classPrivateMembers.get(n.getString());
+          if (isMethod != null) {
+            if (isMethod) {
+              compiler.report(JSError.make(n, ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT, n.getString()));
+            }
+            break;
+          }
+        }
+      }
+    }
   }
 }
