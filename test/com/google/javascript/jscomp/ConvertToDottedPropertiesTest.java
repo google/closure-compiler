@@ -47,8 +47,8 @@ public final class ConvertToDottedPropertiesTest extends CompilerTestCase {
     test("a.b['c'].p", "a.b.c.p");
     test("a['p']();", "a.p();");
     test("a()['p']", "a().p");
-    // ASCII in Unicode is safe.
-    test("a['\u0041A']", "a.AA");
+    // ASCII in a JS Unicode escape is safe.
+    test("a['\\u0041A']", "a.AA");
   }
 
   @Test
