@@ -108,6 +108,7 @@ class ClosureUnawareOptions {
 
     shadowOptions.setAssumeForOfIteratorCloseIsNotNeeded(false);
     shadowOptions.setAssumeGettersArePure(false);
+    shadowOptions.setAssumePrivateReadsArePure(false);
     shadowOptions.setAssumePropertiesAreStaticallyAnalyzable(false);
     shadowOptions.setAssumeStaticInheritanceIsNotUsed(false);
     shadowOptions.setAssumeStrictThis(false);

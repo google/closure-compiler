@@ -1211,6 +1211,24 @@ public class CompilerOptions {
   }
 
   /**
+   * When {@code true}, the compiler assumes that non-accessor private property reads ({@code o.#x},
+   * {@code o?.#x}, {@code this.#x}) do not throw a {@code TypeError} on an unbranded receiver,
+   * matching how normal property reads ({@code o.x}) are treated for dead-code removal and
+   * inlining.
+   *
+   * <p>When {@code false}, private property reads are treated as potentially side-effectful.
+   */
+  private boolean assumePrivateReadsArePure = true;
+
+  public void setAssumePrivateReadsArePure(boolean x) {
+    this.assumePrivateReadsArePure = x;
+  }
+
+  public boolean getAssumePrivateReadsArePure() {
+    return assumePrivateReadsArePure;
+  }
+
+  /**
    * When {@code true}, the compiler assumes that all non-quoted properties are only referenced by
    * their non-quoted names (not reflectively), or otherwise are defined in the externs. This is
    * basically the set of assumptions that {@link PropertyRenamingPolicy.ALL_UNQUOTED} makes, but
@@ -3414,6 +3432,7 @@ public class CompilerOptions {
         .add("angularPass", angularPass)
         .add("assumeForOfIteratorCloseIsNotNeeded", assumeForOfIteratorCloseIsNotNeeded)
         .add("assumeGettersArePure", assumeGettersArePure)
+        .add("assumePrivateReadsArePure", assumePrivateReadsArePure)
         .add("assumePropertiesAreStaticallyAnalyzable", assumePropertiesAreStaticallyAnalyzable)
         .add("assumeStrictThis", assumeStrictThis())
         .add("browserResolverPrefixReplacements", browserResolverPrefixReplacements)

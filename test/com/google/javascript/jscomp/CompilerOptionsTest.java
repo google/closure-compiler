@@ -323,6 +323,7 @@ public final class CompilerOptionsTest {
     String expected =
         "CompilerOptions{aliasStringsMode=NONE, ambiguateProperties=false, angularPass=false,"
             + " assumeForOfIteratorCloseIsNotNeeded=false, assumeGettersArePure=true,"
+            + " assumePrivateReadsArePure=true,"
             + " assumePropertiesAreStaticallyAnalyzable=true, assumeStrictThis=false,"
             + " browserResolverPrefixReplacements={}, checkDeterminism=false,"
             + " checkSuspiciousCode=false, checkSymbols=false, checkTypes=false, checksOnly=false,"
