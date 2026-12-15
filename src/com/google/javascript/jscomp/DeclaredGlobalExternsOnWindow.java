@@ -51,14 +51,16 @@ class DeclaredGlobalExternsOnWindow extends NodeTraversal.AbstractShallowStateme
 
   private void addWindowProperties() {
     if (!nodes.isEmpty()) {
+      boolean preserveDetailedSourceInfo = compiler.getOptions().preservesDetailedSourceInfo();
       for (Node node : nodes) {
-        addExtern(node, windowInExterns);
+        addExtern(node, windowInExterns, preserveDetailedSourceInfo);
         compiler.reportChangeToEnclosingScope(node);
       }
     }
   }
 
-  private static void addExtern(Node node, boolean defineOnWindow) {
+  private static void addExtern(
+      Node node, boolean defineOnWindow, boolean preserveDetailedSourceInfo) {
     String name = node.getString();
     JSDocInfo oldJSDocInfo = NodeUtil.getBestJSDocInfo(node);
 
@@ -108,7 +110,9 @@ class DeclaredGlobalExternsOnWindow extends NodeTraversal.AbstractShallowStateme
 
     newNode.srcrefTree(node);
     newNode.setOriginalName(name);
-    newNode.makeNonIndexableRecursive();
+    if (preserveDetailedSourceInfo) {
+      newNode.makeNonIndexableRecursive();
+    }
     node.getGrandparent().addChildToBack(IR.exprResult(newNode));
   }
 

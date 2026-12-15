@@ -96,7 +96,6 @@ final class PropTranslator {
       case IS_GENERATOR_MARKER -> NodeProperty.IS_GENERATOR_MARKER;
       case IS_GENERATOR_SAFE -> NodeProperty.IS_GENERATOR_SAFE;
       case COLOR_FROM_CAST -> NodeProperty.COLOR_FROM_CAST;
-      case NON_INDEXABLE -> NodeProperty.NON_INDEXABLE;
       case DELETED -> NodeProperty.DELETED;
       case IS_UNUSED_PARAMETER -> NodeProperty.IS_UNUSED_PARAMETER;
       case IS_SHORTHAND_PROPERTY -> NodeProperty.IS_SHORTHAND_PROPERTY;
@@ -129,6 +128,8 @@ final class PropTranslator {
           // Stage-1-only JSDoc summary for skipping check passes; not serialized to TypedAST
           // (absent/null conservatively defaults to traversing the script).
           SCRIPT_JSDOC_TAGS,
+          // Only needed for single-stage IDE/indexing runs (SymbolTable / Kythe); not serialized.
+          NON_INDEXABLE,
           SIDE_EFFECT_FLAGS,
           DECLARED_TYPE_EXPR,
           FEATURE_SET,
@@ -171,6 +172,9 @@ final class PropTranslator {
         }
         case CLOSURE_UNAWARE_SHADOW -> {
           // this is a special case where the property is a Node pointer, not a boolean
+        }
+        case NON_INDEXABLE -> {
+          // No longer serialized; ignored during deserialization for backward compatibility.
         }
         default ->
             // everything else should be a 1-to-1 match with a boolean property

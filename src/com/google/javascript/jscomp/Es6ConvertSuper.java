@@ -172,7 +172,6 @@ public final class Es6ConvertSuper extends NodeTraversal.AbstractPostOrderCallba
       callTarget = astFactory.createGetPropWithUnknownType(callTarget.detach(), "call");
       grandparent.addChildToFront(callTarget);
       Node thisNode = astFactory.createThis(type(clazz));
-      thisNode.makeNonIndexable(); // no direct correlation with original source
       thisNode.insertAfter(callTarget);
       grandparent.srcrefTreeIfMissing(parent);
 
@@ -189,7 +188,6 @@ public final class Es6ConvertSuper extends NodeTraversal.AbstractPostOrderCallba
       callTarget = astFactory.createGetPropWithUnknownType(callTarget.detach(), "call");
       grandparent.addChildToFront(callTarget);
       Node thisNode = astFactory.createThisForEs6Class(clazz);
-      thisNode.makeNonIndexable(); // no direct correlation with original source
       thisNode.insertAfter(callTarget);
       grandparent.putBooleanProp(Node.FREE_CALL, false);
       grandparent.srcrefTreeIfMissing(parent);
@@ -259,7 +257,6 @@ public final class Es6ConvertSuper extends NodeTraversal.AbstractPostOrderCallba
           enclosingMemberDef.isStaticMember()
               ? astFactory.createThis(type(clazz))
               : astFactory.createThisForEs6Class(clazz);
-      thisNode.makeNonIndexable(); // no direct correlation with original source
       Node reflect = astFactory.createConstantName("Reflect", type(StandardColors.UNKNOWN));
 
       Node replaced = isAssignment ? grandparent : parent;

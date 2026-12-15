@@ -1000,7 +1000,6 @@ public final class Es6RewriteDestructuring implements NodeTraversal.Callback, Co
   /** Helper for transpiling DEFAULT_VALUE trees. */
   private Node defaultValueHook(Node getprop, Node defaultValue) {
     Node undefined = astFactory.createUndefinedValue();
-    undefined.makeNonIndexable();
     Node getpropClone = getprop.cloneTree();
     return astFactory.createHook(
         astFactory.createSheq(getprop, undefined), defaultValue, getpropClone);

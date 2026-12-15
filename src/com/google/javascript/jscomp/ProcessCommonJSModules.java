@@ -971,7 +971,9 @@ public final class ProcessCommonJSModules extends NodeTraversal.AbstractPreOrder
 
       Node initModule = IR.var(IR.name(moduleName), IR.objectlit());
       initModule.getFirstChild().putBooleanProp(Node.MODULE_EXPORT, true);
-      initModule.getFirstChild().makeNonIndexable();
+      if (compiler.getOptions().preservesDetailedSourceInfo()) {
+        initModule.getFirstChild().makeNonIndexable();
+      }
       JSDocInfo.Builder builder = JSDocInfo.builder().parseDocumentation();
       builder.recordConstancy();
       initModule.setJSDocInfo(builder.build());

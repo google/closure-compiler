@@ -845,6 +845,23 @@ public class NodeTest {
   }
 
   @Test
+  public void testSerializeProperties_nonIndexableNotSerialized() {
+    Node node = Node.newString(Token.NAME, "x");
+    node.makeNonIndexable();
+    assertNode(node).isIndexable(false);
+    assertThat(node.serializeProperties()).isEqualTo(0);
+  }
+
+  @Test
+  public void testDeserializeProperties_ignoresLegacyNonIndexable() {
+    Node node = Node.newString(Token.NAME, "x");
+    node.setSourceFileForTesting("sourcefile");
+    node.deserializeProperties(
+        bitsetFromNodeProperties(ImmutableSet.of(NodeProperty.NON_INDEXABLE)), false);
+    assertNode(node).isIndexable(true);
+  }
+
+  @Test
   public void testSerializeProperties_privateIdentifier() {
     Node node = Node.newString(Token.NAME, "#field");
     node.setPrivateIdentifier();

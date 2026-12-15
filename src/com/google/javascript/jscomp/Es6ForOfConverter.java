@@ -75,7 +75,6 @@ public final class Es6ForOfConverter extends NodeTraversal.AbstractPostOrderCall
         astFactory.createName(
             ITER_BASE + compiler.getUniqueIdSupplier().getUniqueId(t.getInput()),
             type(StandardColors.ITERATOR_ID));
-    iterName.makeNonIndexable();
     // `$jscomp$iter$0.next()`
     Node getNext =
         astFactory.createCallWithUnknownType(
@@ -95,7 +94,6 @@ public final class Es6ForOfConverter extends NodeTraversal.AbstractPostOrderCall
     }
     // `$jscomp$key$extraName`
     Node iterResult = astFactory.createNameWithUnknownType(iteratorResultName);
-    iterResult.makeNonIndexable();
 
     // `$jscomp.makeIterator(iterable)`
     Node callMakeIterator =

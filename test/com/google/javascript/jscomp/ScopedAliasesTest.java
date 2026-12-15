@@ -43,6 +43,7 @@ public final class ScopedAliasesTest extends CompilerTestCase {
   private static final String EXTERNS = MINIMAL_EXTERNS + "var window;";
 
   private InvalidModuleGetHandling invalidModuleGetHandling;
+  private boolean preserveDetailedSourceInfo;
 
   public ScopedAliasesTest() {
     super(EXTERNS);
@@ -56,7 +57,15 @@ public final class ScopedAliasesTest extends CompilerTestCase {
     enableRunTypeCheckAfterProcessing();
     enableCreateModuleMap();
     this.invalidModuleGetHandling = InvalidModuleGetHandling.GIVE_UNIQUE_NAME;
+    this.preserveDetailedSourceInfo = false;
     setGenericNameReplacements(ImmutableMap.of("SCOPED_ALIASES", "jscomp$scopedAliases$"));
+  }
+
+  @Override
+  protected CompilerOptions getOptions() {
+    CompilerOptions options = super.getOptions();
+    options.setPreserveDetailedSourceInfo(preserveDetailedSourceInfo);
+    return options;
   }
 
   private void testScoped(String code, String expected, Postcondition... postconditions) {
@@ -1521,6 +1530,33 @@ public final class ScopedAliasesTest extends CompilerTestCase {
         /** @constructor */ function() { };
         """,
         warning(TypeValidator.TYPE_MISMATCH_WARNING));
+  }
+
+  @Test
+  public void testNonIndexableGatedOnPreserveDetailedSourceInfo() {
+    preserveDetailedSourceInfo = false;
+    testScoped(
+        "var Bar = foo.Bar; use(Bar);",
+        "use(foo.Bar);",
+        (Compiler compiler) -> {
+          Node script = compiler.getJsRoot().getFirstChild();
+          Node call = script.getOnlyChild().getOnlyChild();
+          Node getProp = call.getSecondChild();
+          assertNode(getProp).isGetProp().matchesQualifiedName("foo.Bar").isIndexable(true);
+          assertNode(getProp.getFirstChild()).isName("foo").isIndexable(true);
+        });
+
+    preserveDetailedSourceInfo = true;
+    testScoped(
+        "var Bar = foo.Bar; use(Bar);",
+        "use(foo.Bar);",
+        (Compiler compiler) -> {
+          Node script = compiler.getJsRoot().getFirstChild();
+          Node call = script.getOnlyChild().getOnlyChild();
+          Node getProp = call.getSecondChild();
+          assertNode(getProp).isGetProp().matchesQualifiedName("foo.Bar").isIndexable(true);
+          assertNode(getProp.getFirstChild()).isName("foo").isIndexable(false);
+        });
   }
 
   @Override

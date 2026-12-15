@@ -1451,7 +1451,6 @@ public final class Es6NormalizeClasses implements NodeTraversal.ScopedCallback, 
 
   private Node createDefaultValueHook(Node paramName, Node defaultValue) {
     Node undefined = astFactory.createUndefinedValue();
-    undefined.makeNonIndexable();
     return astFactory.createHook(
         astFactory.createSheq(paramName.cloneNode(), undefined),
         defaultValue,

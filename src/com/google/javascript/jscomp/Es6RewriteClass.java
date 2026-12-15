@@ -490,7 +490,6 @@ public final class Es6RewriteClass implements NodeTraversal.Callback, CompilerPa
             ? metadata.fullClassNameNode().cloneTree()
             : metadata.classPrototypeNode().cloneTree();
 
-    context.makeNonIndexableRecursive();
     if (member.isComputedProp()) {
       return astFactory
           .createGetElem(context, member.removeFirstChild())

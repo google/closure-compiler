@@ -164,8 +164,7 @@ public final class Es6ConvertSuperTest extends CompilerTestCase {
     assertNode(thisNode)
         .hasToken(Token.THIS)
         .hasLineno(4) // position and length of `super.g`
-        .hasCharno(14)
-        .isIndexable(false); // there's no direct correlation with text in the original source
+        .hasCharno(14);
     assertNode(thisNode).hasColorThat().isEqualTo(classBInstanceType);
   }
 
@@ -264,8 +263,7 @@ public final class Es6ConvertSuperTest extends CompilerTestCase {
     assertNode(thisNode)
         .hasToken(Token.THIS)
         .hasLineno(5) // position and length of `super['g']`
-        .hasCharno(12)
-        .isIndexable(false); // there's no direct correlation with text in the original source
+        .hasCharno(12);
     assertNode(thisNode).hasColorThat().isEqualTo(classBInstanceType);
   }
 
@@ -490,7 +488,6 @@ public final class Es6ConvertSuperTest extends CompilerTestCase {
     Node thisNode = rhs.getNext();
     assertNode(thisNode)
         .hasToken(Token.THIS)
-        .isIndexable(false)
         .hasColorThat()
         .isEqualTo(classBInstanceType);
   }
@@ -584,7 +581,6 @@ public final class Es6ConvertSuperTest extends CompilerTestCase {
         .isEqualTo(classAType);
     assertNode(reflectSetCall.getLastChild())
         .hasToken(Token.THIS)
-        .isIndexable(false)
         .hasColorThat()
         .isEqualTo(classBType);
   }
@@ -983,8 +979,7 @@ public final class Es6ConvertSuperTest extends CompilerTestCase {
     assertNode(thisNode)
         .hasToken(Token.THIS)
         .hasLineno(5) // position and length of `super['g']`
-        .hasCharno(19)
-        .isIndexable(false); // there's no direct correlation with text in the original source
+        .hasCharno(19);
     assertNode(thisNode).hasColorThat().isEqualTo(classBType);
   }
 
@@ -1219,8 +1214,7 @@ public final class Es6ConvertSuperTest extends CompilerTestCase {
     assertNode(thisNode)
         .hasToken(Token.THIS)
         .hasLineno(4) // position and length of `super.g`
-        .hasCharno(18)
-        .isIndexable(false); // there's no direct correlation with text in the original source
+        .hasCharno(18);
     assertNode(thisNode).hasColorThat().isEqualTo(classBInstanceType);
   }
 
@@ -1321,8 +1315,7 @@ public final class Es6ConvertSuperTest extends CompilerTestCase {
     assertNode(thisNode)
         .hasToken(Token.THIS)
         .hasLineno(5) // position and length of `super.g`
-        .hasCharno(19)
-        .isIndexable(false); // there's no direct correlation with text in the original source
+        .hasCharno(19);
     assertNode(thisNode).hasColorThat().isEqualTo(classBInstanceType);
   }
 
@@ -1462,16 +1455,14 @@ public final class Es6ConvertSuperTest extends CompilerTestCase {
     assertNode(constructorMemberFunctionDefForA)
         .isMemberFunctionDef("constructor")
         .hasLineno(1) // synthetic constructor gets position and length of original class definition
-        .hasCharno(0)
-        .isIndexable(false);
+        .hasCharno(0);
     assertNode(constructorMemberFunctionDefForA).hasColorThat().isEqualTo(classAConstructorType);
 
     Node constructorFunctionForA = constructorMemberFunctionDefForA.getOnlyChild();
     assertNode(constructorFunctionForA)
         .hasToken(Token.FUNCTION)
         .hasLineno(1) // synthetic constructor gets position and length of original class definition
-        .hasCharno(0)
-        .isIndexable(false);
+        .hasCharno(0);
     assertNode(constructorFunctionForA).hasColorThat().isEqualTo(classAConstructorType);
   }
 
@@ -1515,16 +1506,14 @@ public final class Es6ConvertSuperTest extends CompilerTestCase {
     assertNode(constructorMemberFunctionDefForB)
         .isMemberFunctionDef("constructor")
         .hasLineno(5) // synthetic constructor gets position and length of original class definition
-        .hasCharno(0)
-        .isIndexable(false);
+        .hasCharno(0);
     assertNode(constructorMemberFunctionDefForB).hasColorThat().isEqualTo(classBConstructorType);
 
     Node constructorFunctionForB = constructorMemberFunctionDefForB.getOnlyChild();
     assertNode(constructorFunctionForB)
         .hasToken(Token.FUNCTION)
         .hasLineno(5) // synthetic constructor gets position and length of original class definition
-        .hasCharno(0)
-        .isIndexable(false);
+        .hasCharno(0);
     assertNode(constructorFunctionForB).hasColorThat().isEqualTo(classBConstructorType);
 
     // super(...arguments)
@@ -1536,16 +1525,14 @@ public final class Es6ConvertSuperTest extends CompilerTestCase {
     assertNode(superConstructorCall)
         .hasToken(Token.CALL)
         .hasLineno(5) // synthetic constructor gets position and length of original class definition
-        .hasCharno(0)
-        .isIndexable(false);
+        .hasCharno(0);
     assertNode(superConstructorCall).hasColorThat().isEqualTo(classBInstanceType);
 
     Node superNode = superConstructorCall.getFirstChild();
     assertNode(superNode)
         .hasToken(Token.SUPER)
         .hasLineno(5) // synthetic constructor gets position and length of original class definition
-        .hasCharno(0)
-        .isIndexable(false);
+        .hasCharno(0);
     assertNode(superNode).hasColorThat().isEqualTo(classAConstructorType);
 
     Node argumentsNode =
@@ -1555,8 +1542,7 @@ public final class Es6ConvertSuperTest extends CompilerTestCase {
     assertNode(argumentsNode)
         .isName("arguments")
         .hasLineno(5) // synthetic constructor gets position and length of original class definition
-        .hasCharno(0)
-        .isIndexable(false);
+        .hasCharno(0);
   }
 
   @Test
@@ -1578,16 +1564,14 @@ public final class Es6ConvertSuperTest extends CompilerTestCase {
     assertNode(constructorMemberFunctionDefForA)
         .isMemberFunctionDef("constructor")
         .hasLineno(1) // synthetic constructor gets position and length of original class definition
-        .hasCharno(18)
-        .isIndexable(false);
+        .hasCharno(18);
     assertNode(constructorMemberFunctionDefForA).hasColorThat().isEqualTo(classAConstructorType);
 
     Node constructorFunctionForA = constructorMemberFunctionDefForA.getOnlyChild();
     assertNode(constructorFunctionForA)
         .hasToken(Token.FUNCTION)
         .hasLineno(1) // synthetic constructor gets position and length of original class definition
-        .hasCharno(18)
-        .isIndexable(false);
+        .hasCharno(18);
     assertNode(constructorFunctionForA).hasColorThat().isEqualTo(classAConstructorType);
   }
 

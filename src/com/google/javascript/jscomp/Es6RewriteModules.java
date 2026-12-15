@@ -592,7 +592,9 @@ public final class Es6RewriteModules implements CompilerPass, NodeTraversal.Call
 
     // Rename the exports object to something we can reference later.
     moduleVar.getFirstChild().setString(moduleName);
-    moduleVar.makeNonIndexableRecursive();
+    if (compiler.getOptions().preservesDetailedSourceInfo()) {
+      moduleVar.makeNonIndexableRecursive();
+    }
     declareGlobalVariable(moduleVar.getFirstChild(), t);
 
     // rewriteRequires is here (rather than being part of the main visit() method, because we only

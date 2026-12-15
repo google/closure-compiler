@@ -333,7 +333,7 @@ class ScopedAliases implements CompilerPass {
       // Given that replacement is GETPROP node, prefix is first child. It's also possible that
       // replacement is single-part namespace. Like goog.provide('Foo') in that case replacement
       // won't have children.
-      if (replacement.hasChildren()) {
+      if (replacement.hasChildren() && compiler.getOptions().preservesDetailedSourceInfo()) {
         replacement.getFirstChild().makeNonIndexableRecursive();
       }
       aliasReference.replaceWith(replacement);

@@ -363,7 +363,8 @@ enum NodeProperty {
   // Indicates that this epxression was casted but we don't necessarily know to
   // which type
   COLOR_FROM_CAST = 28;
-  // Indicates the node should not be indexed by analysis tools.
+  // Legacy/unused: NON_INDEXABLE is only populated for indexing runs and is no
+  // longer serialized into TypedAST payloads.
   NON_INDEXABLE = 29;
   // Indicates that a SCRIPT node is a goog.module. Remains set after the
   // goog.module is desugared.

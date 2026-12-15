@@ -56,7 +56,6 @@ class ThisAndArgumentsReferenceUpdater implements NodeTraversal.Callback {
 
       Node name =
           astFactory.createName(THIS_VAR + "$" + context.uniqueId, context.getThisType()).srcref(n);
-      name.makeNonIndexable();
       if (compiler.getOptions().preservesDetailedSourceInfo()) {
         name.setOriginalName("this");
       }
@@ -138,7 +137,6 @@ class ThisAndArgumentsReferenceUpdater implements NodeTraversal.Callback {
         Node thisVar = IR.constNode(name, astFactory.createThis(getThisType()));
         NodeUtil.addFeatureToScript(script, Feature.CONST_DECLARATIONS, compiler);
         thisVar.srcrefTreeIfMissing(scopeBody);
-        makeTreeNonIndexable(thisVar);
 
         if (lastSuperStatement == null) {
           insertVarDeclaration(thisVar, scopeBody);
@@ -176,13 +174,6 @@ class ThisAndArgumentsReferenceUpdater implements NodeTraversal.Callback {
         }
       } else {
         scopeBody.addChildToFront(varDeclaration);
-      }
-    }
-
-    private static void makeTreeNonIndexable(Node n) {
-      n.makeNonIndexable();
-      for (Node child = n.getFirstChild(); child != null; child = child.getNext()) {
-        makeTreeNonIndexable(child);
       }
     }
   }

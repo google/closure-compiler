@@ -2284,7 +2284,7 @@ public final class ClosureRewriteModule implements CompilerPass {
     // Given that replacement is GETPROP node, prefix is first child. It's also possible that
     // replacement is single-part namespace. Like goog.provide('Bar') in that case replacement
     // won't have children.
-    if (newQualifiedName.hasChildren()) {
+    if (newQualifiedName.hasChildren() && compiler.getOptions().preservesDetailedSourceInfo()) {
       newQualifiedName.getFirstChild().makeNonIndexableRecursive();
     }
     compiler.reportChangeToEnclosingScope(newQualifiedName);

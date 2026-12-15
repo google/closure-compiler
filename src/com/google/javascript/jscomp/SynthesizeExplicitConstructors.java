@@ -81,7 +81,6 @@ final class SynthesizeExplicitConstructors {
       memberDef = astFactory.createMemberFunctionDef("constructor", constructor);
     }
     memberDef.srcrefTreeIfMissing(classNode);
-    memberDef.makeNonIndexableRecursive();
     classMembers.addChildToFront(memberDef);
     NodeUtil.addFeatureToScript(t.getCurrentScript(), Feature.MEMBER_DECLARATIONS, compiler);
     // report newly created constructor

@@ -552,7 +552,6 @@ public class InstrumentAsyncContext implements CompilerPass, NodeTraversal.Callb
     Node newInnerMethod =
         astFactory.createFunction("", innerParams, generatorBody, AstFactory.type(f));
     IR.memberFunctionDef(innerMethodName, newInnerMethod).insertAfter(f.getParent());
-    newInnerMethod.getFirstChild().makeNonIndexable();
 
     // Move the async/generator flags from the original method to the new one.
     newInnerMethod.setIsAsyncFunction(f.isAsyncFunction());
@@ -659,7 +658,6 @@ public class InstrumentAsyncContext implements CompilerPass, NodeTraversal.Callb
         if (compiler.getOptions().preservesDetailedSourceInfo()) {
           n.setOriginalName("arguments");
         }
-        n.makeNonIndexable();
         n.putBooleanProp(Node.IS_CONSTANT_NAME, true);
       }
     }
