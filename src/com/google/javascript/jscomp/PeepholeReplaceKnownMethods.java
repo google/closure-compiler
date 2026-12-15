@@ -22,6 +22,7 @@ import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.base.Strings.isNullOrEmpty;
 import static com.google.javascript.jscomp.base.JSCompDoubles.ecmascriptToInt32;
 import static com.google.javascript.jscomp.base.JSCompDoubles.ecmascriptToUint32;
+import static java.lang.Math.abs;
 import static java.lang.Math.max;
 import static java.lang.Math.min;
 
@@ -101,6 +102,9 @@ class PeepholeReplaceKnownMethods extends AbstractPeepholeOptimization {
             case "Number" -> {
               return tryFoldKnownNumberMethods(subtree, callTarget);
             }
+            case "String" -> {
+              return tryFoldStringFromCharCode(subtree, callTarget);
+            }
             default -> {}
           }
         }
@@ -111,6 +115,39 @@ class PeepholeReplaceKnownMethods extends AbstractPeepholeOptimization {
     }
 
     return subtree;
+  }
+
+  private Node tryFoldStringFromCharCode(Node subtree, Node callTarget) {
+    if (!callTarget.getString().equals("fromCharCode")) {
+      return subtree;
+    }
+
+    // InlineCostEstimator assumes shortened identifiers, so count the full call separately.
+    int callSize = "String.fromCharCode()".length();
+    StringBuilder result = new StringBuilder();
+    for (Node arg = callTarget.getNext(); arg != null; arg = arg.getNext()) {
+      if (!NodeUtil.isNumericLiteral(arg)) {
+        return subtree;
+      }
+      double value = NodeUtil.getNumericLiteralValue(arg);
+      // Narrowing the ToInt32 result to char keeps the low 16 bits, as required by ToUint16.
+      result.append((char) ecmascriptToInt32(value));
+      callSize += CodeConsumer.formatNumber(abs(value)).length();
+      if (!arg.isNumber()) {
+        callSize++; // Unary sign.
+      }
+      if (arg.getNext() != null) {
+        callSize++; // Comma.
+      }
+    }
+
+    Node replacement = IR.string(result.toString()).srcref(subtree);
+    if (InlineCostEstimator.getCost(replacement) > callSize) {
+      return subtree;
+    }
+    subtree.replaceWith(replacement);
+    reportChangeToEnclosingScope(replacement);
+    return replacement;
   }
 
   /** Tries to evaluate a method on the Array object */
