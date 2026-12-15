@@ -628,6 +628,10 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
                 flags.setMutatesThis();
               }
             }
+          } else if (callNode.isNew() && calleeSummary.returnsNonLocal()) {
+            // A constructor (or its superclass) that returns a non-local value may cause subclass
+            // field initializers or `this` mutations to modify an existing object.
+            flags.setMutatesGlobalState();
           }
         }
       }
@@ -923,6 +927,15 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
 
         case THROW:
           this.recordThrowsBasedOnContext(encloserSummary);
+          break;
+
+        case RETURN:
+          if (node.hasChildren()) {
+            Node returnValue = node.getOnlyChild();
+            if (!returnValue.isThis() && !NodeUtil.evaluatesToLocalValue(returnValue)) {
+              encloserSummary.setReturnsNonLocal();
+            }
+          }
           break;
 
         case YIELD:
@@ -1423,10 +1436,14 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
     boolean propagate(AmbiguatedFunctionSummary callee, AmbiguatedFunctionSummary caller) {
       int initialCallerFlags = caller.bitmask;
       long initialCallerParamMask = caller.mutatedParamMask;
+      boolean initialCallerReturnsNonLocal = caller.returnsNonLocal;
 
       if (callerIsAlias) {
         caller.setMask(callee.bitmask);
         caller.mutatedParamMask |= callee.mutatedParamMask;
+        if (callee.returnsNonLocal()) {
+          caller.setReturnsNonLocal();
+        }
       } else if (callee.mutatesGlobalState()) {
         // If the callee modifies global state then so does that caller.
         caller.setMutatesGlobalStateAndAllOtherFlags(invocation);
@@ -1439,6 +1456,13 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
           // If the callee mutates its input arguments and the arguments escape the caller then it
           // has unbounded side effects.
           caller.setMutatesGlobalStateAndAllOtherFlags(invocation);
+        }
+        if (callee.returnsNonLocal()) {
+          if (invocation.getFirstChild().isSuper()) {
+            caller.setReturnsNonLocal();
+          } else if (invocation.isNew()) {
+            caller.setMutatesGlobalStateAndAllOtherFlags(invocation);
+          }
         }
         if (callee.mutatesThis()) {
           if (invocation.isNew()) {
@@ -1454,7 +1478,8 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
       }
 
       return caller.bitmask != initialCallerFlags
-          || caller.mutatedParamMask != initialCallerParamMask;
+          || caller.mutatedParamMask != initialCallerParamMask
+          || caller.returnsNonLocal != initialCallerReturnsNonLocal;
     }
   }
 
@@ -1485,6 +1510,11 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
     private int bitmask = 0;
     // The indices of the parameters (0..63) mutated by this function, if MUTATES_ARGUMENTS is set.
     private long mutatedParamMask = 0L;
+    // Whether this function (or a superclass constructor it invokes via `super()`) may return a
+    // non-local value other than `this`. Ignored for regular calls, but marks `new` invocations as
+    // impure because subclass field initializers or `this` mutations would modify the returned
+    // object.
+    private boolean returnsNonLocal = false;
     private boolean collectImpureDebuggingReason;
     // FUNCTION nodes with a name corresponding to this summary that are impure.
     // Only ever initialized if `collectImpureDebuggingReason` is true, and if
@@ -1586,6 +1616,14 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
       long paramBit = paramIndex < Long.SIZE ? 1L << paramIndex : ~0L;
       this.mutatedParamMask |= paramBit;
       return setMask(MUTATES_ARGUMENTS);
+    }
+
+    boolean returnsNonLocal() {
+      return this.returnsNonLocal;
+    }
+
+    void setReturnsNonLocal() {
+      this.returnsNonLocal = true;
     }
 
     boolean hasNoFlagsSet() {

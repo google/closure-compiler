@@ -796,6 +796,127 @@ public final class PureFunctionIdentifierTest extends CompilerTestCase {
   }
 
   @Test
+  public void testConstructorReturningNonLocalObjectIsNotPure_implicitSubclassPublicField() {
+    disableTypeCheck();
+    // Subclass with implicit constructor inheriting from a superclass constructor that returns its
+    // argument: `new Stamp(o)` installs fields on `o`, so it must not be marked pure.
+    assertPureCallsMarked(
+        """
+        class Ret {
+          constructor(o) { return o; }
+        }
+        class Stamp extends Ret {
+          id = 1;
+        }
+        const o = {};
+        new Stamp(o);
+        """,
+        ImmutableList.of());
+  }
+
+  @Test
+  public void testConstructorReturningNonLocalObjectIsNotPure_implicitSubclassPrivateField() {
+    disableTypeCheck();
+    assertPureCallsMarked(
+        """
+        class Ret {
+          constructor(o) { return o; }
+        }
+        class Stamp extends Ret {
+          #id = 1;
+        }
+        const o = {};
+        new Stamp(o);
+        """,
+        ImmutableList.of());
+  }
+
+  @Test
+  public void testConstructorReturningNonLocalObjectIsNotPure_explicitSuperAndMultiLevel() {
+    disableTypeCheck();
+    // Explicit subclass constructor calling `super(o)` and multi-level inheritance, plus a wrapper
+    // function invoking `new SubStamp(o)`.
+    assertPureCallsMarked(
+        """
+        class Ret {
+          constructor(o) { return o; }
+        }
+        class Stamp extends Ret {
+          constructor(o) {
+            super(o);
+            this.x = 1;
+          }
+        }
+        class SubStamp extends Stamp {
+          constructor(o) {
+            super(o);
+          }
+        }
+        function wrap(o) {
+          new SubStamp(o);
+        }
+        const o = {};
+        new Stamp(o);
+        new SubStamp(o);
+        wrap(o);
+        """,
+        ImmutableList.of());
+  }
+
+  @Test
+  public void testConstructorReturningNonLocalObjectIsNotPure_functionSuperclass() {
+    disableTypeCheck();
+    // Plain function superclass returning its argument.
+    assertPureCallsMarked(
+        """
+        function Ret(o) { return o; }
+        class Stamp extends Ret {
+          x = 1;
+        }
+        const o = {};
+        new Stamp(o);
+        """,
+        ImmutableList.of());
+  }
+
+  @Test
+  public void testConstructorSafeReturnsRemainPure() {
+    disableTypeCheck();
+    // Bare `return;`, `return this;`, and returning a fresh local value do not escape an existing
+    // object, so `new` stays pure. Regular (non-`new`) calls to a function returning a non-local
+    // value also stay pure.
+    assertPureCallsMarked(
+        """
+        class EarlyReturn {
+          constructor(x) {
+            if (!x) return;
+            this.x = x;
+          }
+        }
+        class ReturnThis {
+          constructor(x) {
+            this.x = x;
+            return this;
+          }
+        }
+        class ReturnLocal {
+          constructor() {
+            return {};
+          }
+        }
+        function identity(o) {
+          return o;
+        }
+        const o = {};
+        new EarlyReturn(1);
+        new ReturnThis(1);
+        new ReturnLocal();
+        identity(o);
+        """,
+        ImmutableList.of("EarlyReturn", "ReturnThis", "ReturnLocal", "identity"));
+  }
+
+  @Test
   public void testClassStaticFieldSideEffectsDoNotAffectInstantiation() {
     disableTypeCheck();
     assertPureCallsMarked(
