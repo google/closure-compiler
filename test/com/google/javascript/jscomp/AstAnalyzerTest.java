@@ -168,6 +168,7 @@ public final class AstAnalyzerTest {
     private boolean useTypesForLocalOptimizations = false;
     private boolean hasGlobalRegexpReferences = true;
     private boolean assumeGettersArePure = true;
+    boolean assumePrivateReadsArePure = true;
     private boolean assumeBuiltinsPure = true;
     private JSTypeRegistry typeRegistry;
     private final AccessorSummary accessorSummary =
@@ -225,6 +226,7 @@ public final class AstAnalyzerTest {
               .setUseTypesForLocalOptimization(useTypesForLocalOptimizations)
               .setHasRegexpGlobalReferences(hasGlobalRegexpReferences)
               .setAssumeGettersArePure(assumeGettersArePure)
+              .setAssumePrivateReadsArePure(assumePrivateReadsArePure)
               .setAssumeKnownBuiltinsArePure(assumeBuiltinsPure)
               .build(),
           typeRegistry,
@@ -737,19 +739,16 @@ public final class AstAnalyzerTest {
           kase().expect(true).js("Symbol(foo())"),
           kase().expect(true).js("Symbol()").assumeBuiltinsPure(false),
 
-          // Expected behavior: the private reads `o.#x`, `o?.#x`, and `this.#x` have side effects,
-          // but `#x in o` doesn't. A private read throws a TypeError if the object has no `#x`,
-          // also on `this` (as in `C.prototype.m.call(other)`), and code uses that as a brand
-          // check. `#x in o` throws only if `o` is not an object, like `'x' in o`, which has no
-          // side effects either.
-          //
-          // TODO(b/236744850): Private member reads are treated as free of side effects.
-          // Current behavior: `mayHaveSideEffects` returns false for the 3 reads below. It also
-          //   returns false for the last case, `#x in o`, which is correct.
-          // Why it's a bug: passes remove the brand checks. For example, `PeepholeRemoveDeadCode`
-          //   removes `if (o.#x) {}`, so
-          //   `try { if (o.#x) {} return true; } catch (e) { return false; }` returns true for
-          //   any `o`.
+          // Won't fix (b/236744850): Private non-accessor reads (`o.#x`, `o?.#x`, `this.#x`) are
+          // treated as free of side effects, just like `#x in o`.
+          // Native behavior: Reading `o.#x` throws a TypeError if the receiver has no `#x`, whereas
+          //   `#x in o` returns a boolean and only throws if `o` is not an Object, like `'x' in o`.
+          // Current behavior: `mayHaveSideEffects` returns `false` for all 4 expressions below.
+          // Why it's a bug: Dead-code elimination removes brand checks such as
+          //   `try { o.#x; return true; } catch { return false; }`.
+          // Why we won't fix it: Like `o.x` on null/undefined and `o[k]`, treating every private
+          //   field read as potentially throwing would block dead-code and unused-code elimination
+          //   across classes using private fields; `#x in o` is the supported brand-check idiom.
           kase().expect(false).token(GETPROP).js("class C { #x; m(o) { o.#x; } }"),
           kase().expect(false).token(OPTCHAIN_GETPROP).js("class C { #x; m(o) { o?.#x; } }"),
           kase().expect(false).token(GETPROP).js("class C { #x; m() { this.#x; } }"),
@@ -1083,6 +1082,82 @@ public final class AstAnalyzerTest {
       AstAnalyzer astAnalyzer = parseHelper.getAstAnalyzer();
       // we know nothing about the class being instantiated, so assume side effects occur.
       assertThat(astAnalyzer.constructorCallHasSideEffects(newNode)).isFalse();
+    }
+  }
+
+  @RunWith(JUnit4.class)
+  public static class PrivateReadSideEffectsTests {
+    @Test
+    public void privateReadPureWhenAssumed() {
+      ParseHelper parseHelper = new ParseHelper();
+      parseHelper.assumePrivateReadsArePure = true;
+      Node getProp = parseHelper.parseFirst(GETPROP, "class C { #x = 1; m(o) { o.#x; } }");
+      Node optChainGetProp =
+          parseHelper.parseFirst(OPTCHAIN_GETPROP, "class C { #x = 1; m(o) { o?.#x; } }");
+      AstAnalyzer analyzer = parseHelper.getAstAnalyzer();
+      assertThat(analyzer.mayHaveSideEffects(getProp)).isFalse();
+      assertThat(analyzer.nodeTypeMayHaveSideEffects(getProp)).isFalse();
+      assertThat(analyzer.mayHaveSideEffects(optChainGetProp)).isFalse();
+      assertThat(analyzer.nodeTypeMayHaveSideEffects(optChainGetProp)).isFalse();
+    }
+
+    @Test
+    public void privateReadHasSideEffectsWhenNotAssumed() {
+      ParseHelper parseHelper = new ParseHelper();
+      parseHelper.assumePrivateReadsArePure = false;
+      Node getProp = parseHelper.parseFirst(GETPROP, "class C { #x = 1; m(o) { o.#x; } }");
+      Node optChainGetProp =
+          parseHelper.parseFirst(OPTCHAIN_GETPROP, "class C { #x = 1; m(o) { o?.#x; } }");
+      AstAnalyzer analyzer = parseHelper.getAstAnalyzer();
+      assertThat(analyzer.mayHaveSideEffects(getProp)).isTrue();
+      assertThat(analyzer.nodeTypeMayHaveSideEffects(getProp)).isTrue();
+      assertThat(analyzer.mayHaveSideEffects(optChainGetProp)).isTrue();
+      assertThat(analyzer.nodeTypeMayHaveSideEffects(optChainGetProp)).isTrue();
+    }
+
+    @Test
+    public void privateBrandCheckAndPublicReadUnaffectedByAssumePrivateReadsArePure() {
+      ParseHelper parseHelper = new ParseHelper();
+      parseHelper.assumePrivateReadsArePure = false;
+      Node brandCheck = parseHelper.parseFirst(IN, "class C { #x = 1; m(o) { #x in o; } }");
+      Node publicGetProp = parseHelper.parseFirst(GETPROP, "class C { m(o) { o.x; } }");
+      Node publicOptChain = parseHelper.parseFirst(OPTCHAIN_GETPROP, "class C { m(o) { o?.x; } }");
+      AstAnalyzer analyzer = parseHelper.getAstAnalyzer();
+      assertThat(analyzer.mayHaveSideEffects(brandCheck)).isFalse();
+      assertThat(analyzer.nodeTypeMayHaveSideEffects(brandCheck)).isFalse();
+      assertThat(analyzer.mayHaveSideEffects(publicGetProp)).isFalse();
+      assertThat(analyzer.nodeTypeMayHaveSideEffects(publicGetProp)).isFalse();
+      assertThat(analyzer.mayHaveSideEffects(publicOptChain)).isFalse();
+      assertThat(analyzer.nodeTypeMayHaveSideEffects(publicOptChain)).isFalse();
+    }
+
+    @Test
+    public void compilerForwardsAssumePrivateReadsArePureToAstAnalyzer() {
+      ParseHelper parseHelper = new ParseHelper();
+      Node getProp = parseHelper.parseFirst(GETPROP, "class C { #x = 1; m(o) { o.#x; } }");
+
+      Compiler compilerFalse = new Compiler();
+      CompilerOptions optionsFalse = new CompilerOptions();
+      optionsFalse.setAssumePrivateReadsArePure(false);
+      compilerFalse.initOptions(optionsFalse);
+      assertThat(compilerFalse.getAstAnalyzer().mayHaveSideEffects(getProp)).isTrue();
+
+      Compiler compilerTrue = new Compiler();
+      CompilerOptions optionsTrue = new CompilerOptions();
+      optionsTrue.setAssumePrivateReadsArePure(true);
+      compilerTrue.initOptions(optionsTrue);
+      assertThat(compilerTrue.getAstAnalyzer().mayHaveSideEffects(getProp)).isFalse();
+    }
+
+    @Test
+    public void closureUnawareOptionsMarksPrivateReadsAsSideEffectful() {
+      ParseHelper parseHelper = new ParseHelper();
+      Node getProp = parseHelper.parseFirst(GETPROP, "class C { #x = 1; m(o) { o.#x; } }");
+
+      Compiler compiler = new Compiler();
+      compiler.initOptions(ClosureUnawareOptions.convert(new CompilerOptions()));
+      compiler.setAccessorSummary(AccessorSummary.create(ImmutableMap.of()));
+      assertThat(compiler.getAstAnalyzer().mayHaveSideEffects(getProp)).isTrue();
     }
   }
 }

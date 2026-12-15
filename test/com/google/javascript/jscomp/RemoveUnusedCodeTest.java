@@ -690,16 +690,16 @@ public final class RemoveUnusedCodeTest extends CompilerTestCase {
   }
 
   @Test
-  public void testUnusedPrivateFieldRead_knownBug() {
-    // Expected behavior: the unused constant `unused` is removed, but the read `o.#b` is kept as
-    // `o.#b;`, so `isC` keeps its parameter `o`. Reading `o.#b` throws a TypeError if `o` has no
-    // `#b`, and `isC` relies on that.
-    //
-    // TODO(b/236744850): The brand check `o.#b` is removed.
-    // Current behavior: `const unused = o.#b;` is removed entirely, and then the unused parameter
-    //   `o` too.
-    // Why it's a bug: natively `C.isC({})` returns false, because `o.#b` throws a TypeError for
-    //   `{}`; the compiled `C.isC({})` returns true.
+  public void testUnusedPrivateFieldRead_wontFix() {
+    // Won't fix (b/236744850): An unused private field read `const unused = o.#b;` is removed.
+    // Native behavior: Reading `o.#b` throws a TypeError if `o` has no `#b`, so `C.isC({})` catches
+    //   the error and returns `false`.
+    // Current behavior: Because `o.#b` is treated as side-effect-free, `const unused = o.#b;` and
+    //   the now-unused parameter `o` are removed.
+    // Why it's a bug: `C.isC({})` returns `true` instead of `false`.
+    // Why we won't fix it: Treating private field reads as side-effecting would prevent removing
+    //   unused local variables initialized from private fields; `#b in o` should be used for brand
+    //   checks instead of `try { o.#b } catch`.
     test(
         """
         class C {
@@ -727,6 +727,22 @@ public final class RemoveUnusedCodeTest extends CompilerTestCase {
           }
         }
         alert(C.isC({}));
+        """);
+  }
+
+  @Test
+  public void testUsedPrivateFieldReadIsKept() {
+    // Only an unused read like `const unused = o.#b;` is removed. A read whose value is used
+    // stays, so natively it still throws a TypeError if `o` has no `#b`.
+    testSame(
+        """
+        class C {
+          #b;
+          static getB(o) {
+            return o.#b;
+          }
+        }
+        alert(C.getB({}));
         """);
   }
 

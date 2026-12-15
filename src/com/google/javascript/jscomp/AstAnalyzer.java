@@ -73,6 +73,7 @@ public class AstAnalyzer {
   private final AccessorSummary accessorSummary;
   private final boolean useTypesForLocalOptimization;
   private final boolean assumeGettersArePure;
+  private final boolean assumePrivateReadsArePure;
   private final boolean assumeKnownBuiltinsArePure;
   private final boolean hasRegexpGlobalReferences;
 
@@ -87,6 +88,7 @@ public class AstAnalyzer {
     this.accessorSummary = accessorSummary;
     this.useTypesForLocalOptimization = options.useTypesForLocalOptimization;
     this.assumeGettersArePure = options.assumeGettersArePure;
+    this.assumePrivateReadsArePure = options.assumePrivateReadsArePure;
     this.hasRegexpGlobalReferences = options.hasRegexpGlobalReferences;
     this.assumeKnownBuiltinsArePure = options.assumeKnownBuiltinsArePure;
   }
@@ -94,6 +96,7 @@ public class AstAnalyzer {
   static record Options(
       boolean useTypesForLocalOptimization,
       boolean assumeGettersArePure,
+      boolean assumePrivateReadsArePure,
       boolean hasRegexpGlobalReferences,
       boolean assumeKnownBuiltinsArePure) {
     @AutoBuilder
@@ -101,6 +104,8 @@ public class AstAnalyzer {
       Builder setUseTypesForLocalOptimization(boolean value);
 
       Builder setAssumeGettersArePure(boolean value);
+
+      Builder setAssumePrivateReadsArePure(boolean value);
 
       Builder setHasRegexpGlobalReferences(boolean value);
 
@@ -430,8 +435,13 @@ public class AstAnalyzer {
       case GETELEM, OPTCHAIN_GETELEM -> checkForChangeStateInChildren(n, checkForNewObjects);
 
       case GETPROP, OPTCHAIN_GETPROP ->
+          // When assumePrivateReadsArePure is true (compiler option default), non-accessor private
+          // property reads (`o.#x`, `o?.#x`, `this.#x`) are treated as side-effect-free like public
+          // `o.x` reads, so dead-code removal can drop unused reads (`#x in o` is the supported
+          // brand check).
           // TODO(b/135640150): Use the parent nodes to determine whether this is a get or set.
-          getPropertyKind(n.getString()).hasGetterOrSetter()
+          (!assumePrivateReadsArePure && n.isPrivateIdentifier())
+              || getPropertyKind(n.getString()).hasGetterOrSetter()
               || checkForChangeStateInChildren(n, checkForNewObjects);
       default -> {
         if (NodeUtil.isSimpleOperator(n)) {
@@ -563,7 +573,9 @@ public class AstAnalyzer {
         }
         yield false;
       }
-      case GETPROP, OPTCHAIN_GETPROP -> getPropertyKind(n.getString()).hasGetterOrSetter();
+      case GETPROP, OPTCHAIN_GETPROP ->
+          (!assumePrivateReadsArePure && n.isPrivateIdentifier())
+              || getPropertyKind(n.getString()).hasGetterOrSetter();
       default -> false;
     };
   }

@@ -905,15 +905,18 @@ public final class RemoveUnusedCodeClassPropertiesTest extends CompilerTestCase 
   }
 
   @Test
-  public void testPrivateFieldReadOnThis_knownBug() {
-    // Expected behavior: the code is unchanged. Unlike `this.x;`, `this.#x;` doesn't declare a
-    // field: it reads `#x`, which throws a TypeError if `this` has no `#x`. So `#x` is used.
-    //
-    // TODO(b/236744850): `this.#x;` is removed like an unused field declaration.
-    // Current behavior: `this.#x;` is treated like the declaration `this.x;`, so `#x` looks
-    //   unused, and both `#x = 1;` and `this.#x;` are removed.
-    // Why it's a bug: natively `C.prototype.check.call({})` throws a TypeError, because `{}` has
-    //   no `#x`; with this output, it returns undefined.
+  public void testPrivateFieldReadOnThis_wontFix() {
+    // Won't fix (b/236744850): An unused `this.#x;` read statement and unread `#x = 1;` field are
+    // removed.
+    // Native behavior: `this.#x;` reads `#x` and throws a TypeError if `this` has no `#x` (e.g.
+    //   `C.prototype.check.call({})`).
+    // Current behavior: `this.#x;` has no side effects and its value is unused, so `#x = 1;` and
+    //   `this.#x;` are removed.
+    // Why it's a bug: `C.prototype.check.call({})` returns `undefined` instead of throwing a
+    //   TypeError.
+    // Why we won't fix it: We intentionally treat private field reads as side-effect-free so
+    //   unread private fields can be eliminated as dead code; explicit brand checks should use
+    //   `#x in this`.
     // In a full build: `CheckSideEffects` wraps a `this.#x;` statement from the source in
     //   `JSCOMPILER_PRESERVE`, so this pass sees such a statement only when another optimization
     //   creates it.

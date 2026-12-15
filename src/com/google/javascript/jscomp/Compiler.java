@@ -1491,6 +1491,7 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
         AstAnalyzer.Options.builder()
             .setUseTypesForLocalOptimization(options.shouldUseTypesForLocalOptimization())
             .setAssumeGettersArePure(options.getAssumeGettersArePure())
+            .setAssumePrivateReadsArePure(options.getAssumePrivateReadsArePure())
             .setHasRegexpGlobalReferences(this.hasRegExpGlobalReferences())
             .setAssumeKnownBuiltinsArePure(options.getAssumePropertiesAreStaticallyAnalyzable())
             .build();
