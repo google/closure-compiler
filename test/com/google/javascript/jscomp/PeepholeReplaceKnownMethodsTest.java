@@ -904,6 +904,9 @@ public final class PeepholeReplaceKnownMethodsTest extends CompilerTestCase {
   }
 
   @Test
+  // Keep ASCII 'I'/'i' written as Unicode escapes so that the UTF-16 code units in case-folding
+  // assertions for dotted and dotless I align visually with non-ASCII escapes.
+  @SuppressWarnings("UnicodeEscape")
   public void testToUpper() {
     fold("'a'.toUpperCase()", "'A'");
     fold("'A'.toUpperCase()", "'A'");
@@ -936,6 +939,9 @@ public final class PeepholeReplaceKnownMethodsTest extends CompilerTestCase {
   }
 
   @Test
+  // Keep ASCII 'I'/'i' written as Unicode escapes so that the UTF-16 code units in case-folding
+  // assertions for dotted and dotless I align visually with non-ASCII escapes.
+  @SuppressWarnings("UnicodeEscape")
   public void testToLower() {
     fold("'A'.toLowerCase()", "'a'");
     fold("'a'.toLowerCase()", "'a'");
