@@ -6940,5 +6940,68 @@ async function abc() {
             var r7 = (-2) ** 2;
             """);
   }
+
+  @Test
+  public void testTrailingCommasStrippedSingleStagePrettyPrint() {
+    CompilerOptions options = createCompilerOptions();
+    CompilationLevel.SIMPLE_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    options.setLanguageIn(LanguageMode.ECMASCRIPT_2017);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT5);
+    options.setVariableRenaming(VariableRenamingPolicy.OFF);
+    options.setPropertyRenaming(PropertyRenamingPolicy.OFF);
+    options.setPrettyPrint(true);
+
+    String input =
+        """
+        function f(a,) {
+          return [a, {x: 1,},];
+        }
+        window['res'] = f(1,);
+        """;
+    Compiler compiler = compile(options, input);
+    String compiledSource = compiler.toSource();
+
+    assertThat(compiler.getErrors()).isEmpty();
+    assertThat(compiler.getWarnings()).isEmpty();
+    assertThat(compiledSource)
+        .isEqualTo(
+            """
+            function f(a) {
+              return [a, {x:1}];
+            }
+            window.res = f(1);
+            """);
+  }
+
+  @Test
+  public void testTrailingCommasStrippedPropertyRenamingOnlyPrettyPrint() {
+    CompilerOptions options = createCompilerOptions();
+    options.setPropertyRenamingOnlyCompilationMode(true);
+    options.setPropertyRenaming(PropertyRenamingPolicy.ALL_UNQUOTED);
+    options.setLanguageIn(LanguageMode.ECMASCRIPT_2017);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT5);
+    options.setPrettyPrint(true);
+
+    String input =
+        """
+        function f(a,) {
+          return [a, {longProp: 1,},];
+        }
+        window['res'] = f(1,);
+        """;
+    Compiler compiler = compile(options, input);
+    String compiledSource = compiler.toSource();
+
+    assertThat(compiler.getErrors()).isEmpty();
+    assertThat(compiler.getWarnings()).isEmpty();
+    assertThat(compiledSource)
+        .isEqualTo(
+            """
+            function f(a) {
+              return [a, {a:1}];
+            }
+            window["res"] = f(1);
+            """);
+  }
 }
 

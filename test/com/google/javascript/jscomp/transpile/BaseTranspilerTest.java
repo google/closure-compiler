@@ -104,6 +104,13 @@ public final class BaseTranspilerTest {
   }
 
   @Test
+  public void testCompilerSupplier_stripsTrailingCommas() {
+    BaseTranspiler.CompileResult result = compiler.compile(SOURCE_JS, "const f = (a,) => [1,];");
+    assertThat(result.source).isEqualTo("var f = function(a) {\n  return [1];\n};\n");
+    assertThat(result.transpiled).isTrue();
+  }
+
+  @Test
   public void testCompilerSupplier_error() {
     try {
       compiler.compile(SOURCE_JS, "cons x = () => 42;");

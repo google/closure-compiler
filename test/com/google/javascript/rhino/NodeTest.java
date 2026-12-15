@@ -862,6 +862,24 @@ public class NodeTest {
   }
 
   @Test
+  public void testSerializeProperties_trailingComma() {
+    Node list = new Node(Token.ARRAYLIT);
+    list.setTrailingComma(true);
+    assertNode(list).hasTrailingComma();
+    assertThat(list.serializeProperties())
+        .isEqualTo(bitsetFromNodeProperties(ImmutableSet.of(NodeProperty.TRAILING_COMMA)));
+  }
+
+  @Test
+  public void testDeserializeProperties_trailingComma() {
+    Node list = new Node(Token.ARRAYLIT);
+    list.setSourceFileForTesting("sourcefile");
+    list.deserializeProperties(
+        bitsetFromNodeProperties(ImmutableSet.of(NodeProperty.TRAILING_COMMA)), false);
+    assertThat(list.hasTrailingComma()).isTrue();
+  }
+
+  @Test
   public void testSerializeProperties_privateIdentifier() {
     Node node = Node.newString(Token.NAME, "#field");
     node.setPrivateIdentifier();
