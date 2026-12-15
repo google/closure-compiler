@@ -22,7 +22,6 @@ import static com.google.common.base.Preconditions.checkState;
 import com.google.common.base.Ascii;
 import com.google.common.base.Preconditions;
 import com.google.debugging.sourcemap.Util;
-import com.google.javascript.jscomp.parsing.parser.FeatureSet;
 import com.google.javascript.jscomp.parsing.parser.FeatureSet.Feature;
 import com.google.javascript.jscomp.parsing.parser.util.SourcePosition;
 import com.google.javascript.rhino.JSDocInfo;
@@ -57,7 +56,7 @@ public class CodeGenerator {
   private final boolean trustedStrings;
   private final boolean quoteKeywordProperties;
   private final boolean useOriginalName;
-  private final FeatureSet outputFeatureSet;
+  private final boolean allowUnescapedLineOrParagraphSeparators;
   private final JSDocInfoPrinter jsDocInfoPrinter;
 
   private CodeGenerator(CodeConsumer consumer) {
@@ -70,7 +69,7 @@ public class CodeGenerator {
     gentsMode = false;
     quoteKeywordProperties = false;
     useOriginalName = false;
-    this.outputFeatureSet = FeatureSet.BARE_MINIMUM;
+    this.allowUnescapedLineOrParagraphSeparators = false;
     this.jsDocInfoPrinter = new JSDocInfoPrinter(false);
   }
 
@@ -85,7 +84,8 @@ public class CodeGenerator {
     this.gentsMode = options.getGentsMode();
     this.quoteKeywordProperties = options.shouldQuoteKeywordProperties();
     this.useOriginalName = options.getUseOriginalNamesInOutput();
-    this.outputFeatureSet = options.getOutputFeatureSet();
+    this.allowUnescapedLineOrParagraphSeparators =
+        options.getOutputFeatureSet().has(Feature.UNESCAPED_UNICODE_LINE_OR_PARAGRAPH_SEP);
     this.jsDocInfoPrinter = new JSDocInfoPrinter(useOriginalName);
   }
 
@@ -2056,22 +2056,20 @@ public class CodeGenerator {
         case '&' -> appendEscapedAmp(sb, isRegexp);
         case '>' -> appendEscapedGt(sb, s, i, isRegexp);
         case '<' -> appendEscapedLt(sb, s, i, isRegexp);
-        default -> {
-          if (isRegexp
-              || !outputFeatureSet.contains(Feature.UNESCAPED_UNICODE_LINE_OR_PARAGRAPH_SEP)) {
-            // In 2019 these characters (line and paragraph separators) are valid in strings but
-            // not regular expressions.
-            // https://github.com/tc39/proposal-json-superset
-            if (c == '\u2028') {
-              sb.append("\\u2028");
-              break;
-            }
-            if (c == '\u2029') {
-              sb.append("\\u2029");
-              break;
-            }
+        case '\u2028', '\u2029' -> {
+          // In 2019 these characters (line and paragraph separators) are valid in strings but
+          // not regular expressions.
+          // https://github.com/tc39/proposal-json-superset
+          if (!isRegexp
+              && allowUnescapedLineOrParagraphSeparators
+              && outputCharsetEncoder != null
+              && outputCharsetEncoder.canEncode(c)) {
+            sb.append(c);
+          } else {
+            sb.append(c == '\u2028' ? "\\u2028" : "\\u2029");
           }
-
+        }
+        default -> {
           if ((outputCharsetEncoder != null && outputCharsetEncoder.canEncode(c))
               || (c > 0x1f && c < 0x7f)) {
             // If we're given an outputCharsetEncoder, then check if the character can be

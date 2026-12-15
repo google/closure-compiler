@@ -205,11 +205,14 @@ public final class CodePrinterTest extends CodePrinterTestBase {
     languageMode = LanguageMode.ECMASCRIPT_2019;
     assertPrint("'\u2028'", "\"\\u2028\"");
     assertPrint("\"\u2028\"", "\"\\u2028\"");
+    assertPrintNode("/\\u2028/", IR.regexp(IR.string("\u2028")));
 
     outputCharset = UTF_8;
     // left unescaped for ES_2019 out
     assertPrint("'\u2028'", "\"\u2028\"");
     assertPrint("\"\u2028\"", "\"\u2028\"");
+    // still escaped in regular expressions even with UTF-8 output
+    assertPrintNode("/\\u2028/", IR.regexp(IR.string("\u2028")));
   }
 
   @Test
@@ -232,11 +235,14 @@ public final class CodePrinterTest extends CodePrinterTestBase {
 
     assertPrint("'\u2029'", "\"\\u2029\"");
     assertPrint("\"\u2029\"", "\"\\u2029\"");
+    assertPrintNode("/\\u2029/", IR.regexp(IR.string("\u2029")));
 
     outputCharset = UTF_8;
     // left unescaped for ES_2019 out
     assertPrint("'\u2029'", "\"\u2029\"");
     assertPrint("\"\u2029\"", "\"\u2029\"");
+    // still escaped in regular expressions even with UTF-8 output
+    assertPrintNode("/\\u2029/", IR.regexp(IR.string("\u2029")));
   }
 
   @Test
