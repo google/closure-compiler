@@ -92,6 +92,15 @@ class ClosureUnawareOptions {
   private void setSafeOptimizationAssumptions() {
     CompilationLevel.SIMPLE_OPTIMIZATIONS.setOptionsForCompilationLevel(shadowOptions);
     shadowOptions.setRemoveUnusedVariables(CompilerOptions.Reach.ALL);
+    if (original.getVariableRenaming() == VariableRenamingPolicy.OFF) {
+      // Closure-unaware code never gets global renaming, so we keep the SIMPLE_OPTIMIZATIONS
+      // policy of renaming only locals, even if the main compilation uses ALL. But if the main
+      // compilation disables variable renaming (e.g. unobfuscated builds), back off fully.
+      shadowOptions.setVariableRenaming(VariableRenamingPolicy.OFF);
+      // Coalescing merges local variables and their names, so it is also a form of renaming. The
+      // main compilation turns it off by default when variable renaming is off; match that.
+      shadowOptions.setCoalesceVariableNames(false);
+    }
 
     shadowOptions.setComputeFunctionSideEffects(false); // unsafe for properties.
     shadowOptions.setCodingConvention(CodingConventions.getDefault());

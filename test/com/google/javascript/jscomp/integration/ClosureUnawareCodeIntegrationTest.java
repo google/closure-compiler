@@ -282,13 +282,13 @@ public final class ClosureUnawareCodeIntegrationTest extends IntegrationTestCase
         """
         var module$exports$a$b = {};
         (function() {
-          var $obj$$ = {
+          var obj = {
             get [x()]() {
               return 1;
             },
-            set [x()]($value$$) {}
+            set [x()](value) {}
           };
-          globalThis.a_b = $obj$$;
+          globalThis.a_b = obj;
         }).call(globalThis);
         """);
   }

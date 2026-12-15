@@ -60,6 +60,8 @@ public class TranspileAndOptimizeClosureUnawareTest extends CompilerTestCase {
   @Override
   public CompilerOptions getOptions() {
     CompilerOptions baseOptions = super.getOptions();
+    // Match a typical main compilation, which renames variables. (CompilerOptions defaults to OFF.)
+    baseOptions.setVariableRenaming(VariableRenamingPolicy.ALL);
     extraOptions.accept(baseOptions);
     return baseOptions;
   }
@@ -564,6 +566,60 @@ public class TranspileAndOptimizeClosureUnawareTest extends CompilerTestCase {
               $tag$$($$jscomp$templatelit$m854121055$1$$, 42);
               $tag$$($$jscomp$templatelit$m854121055$2$$, -42);
             }).call(undefined, $jscomp.getRestArguments, $jscomp.createTemplateTagFirstArg);
+            """));
+  }
+
+  @Test
+  public void variableRenamingOff_keepsOriginalNames() {
+    extraOptions = (options) -> options.setVariableRenaming(VariableRenamingPolicy.OFF);
+
+    testSame(
+        closureUnaware(
+            """
+            return function(obj) {
+              var x = obj.x;
+              obj.y = 0;
+              console.log(x);
+            }
+            """));
+  }
+
+  @Test
+  public void variableRenamingOff_doesNotCoalesceVariables() {
+    extraOptions = (options) -> options.setVariableRenaming(VariableRenamingPolicy.OFF);
+
+    testSame(
+        closureUnaware(
+            """
+            return function(obj) {
+              var first = obj.x;
+              console.log(first, first);
+              var second = obj.y;
+              console.log(second, second);
+            }
+            """));
+  }
+
+  @Test
+  public void variableRenamingAll_onlyRenamesLocals() {
+    extraOptions = (options) -> options.setVariableRenaming(VariableRenamingPolicy.ALL);
+
+    test(
+        closureUnaware(
+            """
+            globalThis.someGlobal = function(obj) {
+              const x = obj.x;
+              obj.y = 0;
+              console.log(x, External);
+            }
+            """),
+        expectedClosureUnaware(
+            """
+            globalThis.someGlobal = function(a) {
+              var b = a.x;
+              a.y = 0;
+              console.log(b, External);
+            }
             """));
   }
 
