@@ -89,7 +89,6 @@ final class PropTranslator {
       case ASYNC_FN -> NodeProperty.ASYNC_FN;
       case GENERATOR_FN -> NodeProperty.GENERATOR_FN;
       case YIELD_ALL -> NodeProperty.YIELD_ALL;
-      case IS_PARENTHESIZED -> NodeProperty.IS_PARENTHESIZED;
       case SYNTHETIC -> NodeProperty.SYNTHETIC;
       case ADDED_BLOCK -> NodeProperty.ADDED_BLOCK;
       case STATIC_MEMBER -> NodeProperty.STATIC_MEMBER;
@@ -131,6 +130,8 @@ final class PropTranslator {
           NON_INDEXABLE,
           // Trailing commas are stripped during TypedAST serialization rather than serialized.
           TRAILING_COMMA,
+          // Unused by JSCompiler passes; kept only for direct in-memory parsing callers.
+          IS_PARENTHESIZED,
           SIDE_EFFECT_FLAGS,
           DECLARED_TYPE_EXPR,
           FEATURE_SET,
@@ -174,7 +175,7 @@ final class PropTranslator {
         case CLOSURE_UNAWARE_SHADOW -> {
           // this is a special case where the property is a Node pointer, not a boolean
         }
-        case NON_INDEXABLE, TRAILING_COMMA -> {
+        case NON_INDEXABLE, TRAILING_COMMA, IS_PARENTHESIZED -> {
           // No longer serialized; ignored during deserialization for backward compatibility.
         }
         default ->

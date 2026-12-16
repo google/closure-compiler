@@ -879,6 +879,23 @@ public class NodeTest {
   }
 
   @Test
+  public void testSerializeProperties_isParenthesizedNotSerialized() {
+    Node node = Node.newString(Token.NAME, "x");
+    node.setIsParenthesized(true);
+    assertThat(node.getIsParenthesized()).isTrue();
+    assertThat(node.serializeProperties()).isEqualTo(0);
+  }
+
+  @Test
+  public void testDeserializeProperties_ignoresLegacyIsParenthesized() {
+    Node node = Node.newString(Token.NAME, "x");
+    node.setSourceFileForTesting("sourcefile");
+    node.deserializeProperties(
+        bitsetFromNodeProperties(ImmutableSet.of(NodeProperty.IS_PARENTHESIZED)), false);
+    assertThat(node.getIsParenthesized()).isFalse();
+  }
+
+  @Test
   public void testSerializeProperties_privateIdentifier() {
     Node node = Node.newString(Token.NAME, "#field");
     node.setPrivateIdentifier();

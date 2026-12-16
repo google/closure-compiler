@@ -1370,6 +1370,10 @@ public class Node {
           // No longer serialized; strip on deserialization for backward compatibility with older
           // TypedAST payloads.
         }
+        case IS_PARENTHESIZED -> {
+          // TODO(b/597868735): Remove after the next JSCompiler release.
+          // No longer serialized; ignore if present in older TypedAST payloads.
+        }
         default -> {
           // All other properties are booleans that are 1-to-1 equivalent with Node properties.
           Prop prop = PropTranslator.deserialize(nodeProperty);

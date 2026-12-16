@@ -306,7 +306,8 @@ enum NodeKind {
 enum NodeProperty {
   NODE_PROPERTY_UNSPECIFIED = 0;
 
-  // Is this Node within parentheses
+  // Legacy/unused: IS_PARENTHESIZED is no longer serialized into TypedAST
+  // payloads and is ignored on deserialization.
   IS_PARENTHESIZED = 1;
   // A synthetic block. Used to make processing simpler, and does not represent
   // a real block in the source.

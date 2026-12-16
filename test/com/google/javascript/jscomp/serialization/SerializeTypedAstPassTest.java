@@ -256,8 +256,7 @@ public final class SerializeTypedAstPassTest extends CompilerTestCase {
                             AstNode.newBuilder()
                                 .setKind(NodeKind.NUMBER_LITERAL)
                                 .setBooleanProperties(
-                                    (1L << NodeProperty.IS_PARENTHESIZED.getNumber())
-                                        | (1L << NodeProperty.COLOR_FROM_CAST.getNumber()))
+                                    1L << NodeProperty.COLOR_FROM_CAST.getNumber())
                                 .setDoubleValue(1)
                                 .setType(unknownType)
                                 .build())

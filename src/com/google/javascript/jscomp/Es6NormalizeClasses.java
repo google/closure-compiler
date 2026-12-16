@@ -977,11 +977,10 @@ public final class Es6NormalizeClasses implements NodeTraversal.ScopedCallback, 
       placeholder.replaceWith(hook);
     }
     Node hookParent = hook.getParent();
-    if (hookParent != null && (hookParent.isCall() || hookParent.isOptChainCall())) {
-      hook.setIsParenthesized(true);
-      if (Objects.equals(hookParent.getFirstChild(), hook)) {
-        hookParent.putBooleanProp(Node.FREE_CALL, true);
-      }
+    if (hookParent != null
+        && (hookParent.isCall() || hookParent.isOptChainCall())
+        && Objects.equals(hookParent.getFirstChild(), hook)) {
+      hookParent.putBooleanProp(Node.FREE_CALL, true);
     }
     return hook;
   }
