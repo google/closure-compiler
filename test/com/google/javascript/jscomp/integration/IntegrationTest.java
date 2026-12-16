@@ -7003,5 +7003,111 @@ async function abc() {
             window["res"] = f(1);
             """);
   }
+
+  @Test
+  public void testUnusedComputedPropertyObjectLiteralRemovedInEs5() {
+    CompilerOptions options = createCompilerOptions();
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT5);
+    options.setEmitUseStrict(false);
+
+    externs =
+        ImmutableList.of(
+            SourceFile.fromCode(
+                "externs.js",
+                new TestExternsBuilder()
+                    .addObject()
+                    .addExtra(
+                        """
+                        /**
+                         * @constructor
+                         * @param {*=} opt_description
+                         * @return {symbol}
+                         */
+                        function Symbol(opt_description) {}
+                        /** @const {symbol} */ Symbol.hasInstance;
+                        /** @constructor */ function Error() {}
+                        /** @const */ var externalKeys = {};
+                        /** @type {string} */ externalKeys.a;
+                        /** @type {string} */ externalKeys.b;
+                        """)
+                    .build()));
+
+    // Unused object literals with dynamic computed keys (both standalone and passed to
+    // Object.defineProperties on an unused class) should compile away completely in ES5, including
+    // the injected $jscomp.createDataProperty and $jscomp.defineProperty runtime helpers.
+    test(
+        options,
+        """
+        var unusedMap = {[externalKeys.a]: 1, [externalKeys.b]: 2};
+
+        class UnusedClass {}
+        if (typeof Symbol != 'undefined' && typeof Symbol.hasInstance != 'undefined') {
+          Object.defineProperties(UnusedClass, {
+            [Symbol.hasInstance]: {
+              value: function() {
+                throw new Error();
+              },
+              configurable: false,
+              writable: false,
+              enumerable: false,
+            },
+          });
+        }
+        """,
+        "");
+  }
+
+  @Test
+  public void testComputedPropertyObjectLiteralAdvancedEs5() {
+    CompilerOptions options = createCompilerOptions();
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT5);
+    options.setEmitUseStrict(false);
+
+    externs =
+        ImmutableList.of(
+            SourceFile.fromCode(
+                "externs.js",
+                new TestExternsBuilder()
+                    .addObject()
+                    .addArray()
+                    .addExtra(
+                        """
+                        /** @const */ var window = {};
+                        /** @const */ var externalKeys = {};
+                        /** @type {string} */ externalKeys.a;
+                        /** @return {number} */ function sideEffect() {}
+                        """)
+                    .build()));
+
+    // 1. Live safe-literal fast path: lowers to plain property assignment and emits no
+    // $jscomp.createDataProperty helper.
+    test(options, "window['out'] = {['safe']: 1};", "var a = {}; window.out = (a.safe = 1, a);");
+
+    // 2. Unused literal with side-effectful value: drops dead literal and runtime helpers while
+    // preserving sideEffect().
+    test(options, "var unused = {[externalKeys.a]: sideEffect()};", "sideEffect();");
+
+    // 3. Live dynamic / '__proto__' computed key: preserves @noinline $jscomp.createDataProperty
+    // through CollapseProperties and RemoveUnusedCode.
+    test(
+        options,
+        "window['out'] = {[externalKeys.a]: 1, ['__proto__']: 2};",
+        """
+        var d = typeof Object.defineProperties == "function" ? Object.defineProperty : function(a, b, c) {
+          if (a == Array.prototype || a == Object.prototype) {
+            return a;
+          }
+          a[b] = c.value;
+          return a;
+        };
+        function e(a, b, c) {
+          typeof b != "string" && typeof b != "symbol" || b in a ? d(a, b, {value:c, enumerable:!0, configurable:!0, writable:!0}) : a[b] = c;
+        }
+        var f = {};
+        window.out = (e(f, externalKeys.a, 1), (e(f, "__proto__", 2), f));
+        """);
+  }
 }
 

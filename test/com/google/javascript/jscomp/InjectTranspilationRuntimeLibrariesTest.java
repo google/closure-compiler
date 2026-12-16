@@ -187,6 +187,41 @@ public class InjectTranspilationRuntimeLibrariesTest {
   }
 
   @Test
+  public void testComputedProperty_es5Out_injectsCreateDataProperty() {
+    ImmutableSet<String> injected = parseAndRunInjectionPass("var obj = {[k]: 1};");
+    assertThat(injected).containsExactly("es6/util/createdataproperty");
+
+    setup();
+    ImmutableSet<String> injectedForClassMethod = parseAndRunInjectionPass("class A { [k]() {} }");
+    assertThat(injectedForClassMethod).containsExactly("es6/util/createdataproperty");
+  }
+
+  @Test
+  public void testComputedProperty_es6Out_doesNotInjectCreateDataProperty() {
+    languageOut = LanguageMode.ECMASCRIPT_2015;
+    ImmutableSet<String> injected =
+        parseAndRunInjectionPass("var obj = {['__proto__']: 1, [k]: 2};");
+    assertThat(injected).isEmpty();
+  }
+
+  @Test
+  public void testClassGetterSetter_es5Out_injectsCreateDataProperty() {
+    ImmutableSet<String> injectedForGetter =
+        parseAndRunInjectionPass("class A { get __proto__() { return 1; } }");
+    assertThat(injectedForGetter).containsExactly("util/global", "es6/util/createdataproperty");
+
+    setup();
+    ImmutableSet<String> injectedForSetter = parseAndRunInjectionPass("class A { set x(v) {} }");
+    assertThat(injectedForSetter).containsExactly("util/global", "es6/util/createdataproperty");
+
+    setup();
+    languageOut = LanguageMode.ECMASCRIPT_2015;
+    ImmutableSet<String> injectedForEs6 =
+        parseAndRunInjectionPass("class A { get __proto__() { return 1; } }");
+    assertThat(injectedForEs6).isEmpty();
+  }
+
+  @Test
   public void testInjectRuntimeLibraries_forceInject() {
     Compiler compiler = new Compiler();
     CompilerOptions options = new CompilerOptions();

@@ -4121,4 +4121,250 @@ public final class RemoveUnusedCodeTest extends CompilerTestCase {
                 + " var unused = a.replace(/ /g, '\\u00a0'); alert(a);"),
         expected("var a = externString; alert(a);"));
   }
+
+  @Test
+  public void testRemoveUnusedJscompCreateDataProperty() {
+    // Uncollapsed $jscomp.createDataProperty on an unused local object literal is removed
+    // completely along with the helper definition if unreferenced elsewhere.
+    test(
+        """
+        var $jscomp = {};
+        $jscomp.createDataProperty = function(obj, key, value) {};
+        var a = {};
+        $jscomp.createDataProperty(a, 'k', 1);
+        """,
+        "");
+
+    // Collapsed $jscomp$createDataProperty on an unused local object literal is removed.
+    test(
+        """
+        var $jscomp$createDataProperty = function(obj, key, value) {};
+        var a = {};
+        $jscomp$createDataProperty(a, 'k', 1);
+        """,
+        "");
+
+    // Multiple calls inside a comma expression (the ES5 computed-property lowering shape).
+    test(
+        """
+        var $jscomp = {};
+        $jscomp.createDataProperty = function(obj, key, value) {};
+        var a = {};
+        ($jscomp.createDataProperty(a, 'k1', 1), $jscomp.createDataProperty(a, 'k2', 2));
+        """,
+        "");
+
+    // Preserve side effects in key and value in evaluation order.
+    test(
+        """
+        var $jscomp = {};
+        $jscomp.createDataProperty = function(obj, key, value) {};
+        var a = {};
+        $jscomp.createDataProperty(a, externFunction(), gen());
+        """,
+        "externFunction(), gen();");
+
+    test(
+        """
+        var $jscomp = {};
+        $jscomp.createDataProperty = function(obj, key, value) {};
+        var a = {};
+        $jscomp.createDataProperty(a, externFunction(), 1);
+        """,
+        "externFunction();");
+
+    test(
+        """
+        var $jscomp = {};
+        $jscomp.createDataProperty = function(obj, key, value) {};
+        var a = {};
+        $jscomp.createDataProperty(a, 'k', gen());
+        """,
+        "gen();");
+
+    // Inlined anonymous object literal target with unused call result is removed unconditionally.
+    test(
+        """
+        var $jscomp$createDataProperty = function(obj, key, value) {};
+        $jscomp$createDataProperty({}, 'k', 1);
+        """,
+        "");
+
+    test(
+        """
+        var $jscomp$createDataProperty = function(obj, key, value) {};
+        $jscomp$createDataProperty({a: externFunction()}, gen(), alert());
+        """,
+        "({a: externFunction()}), (gen(), alert());");
+
+    // Keep when target object is used.
+    testSame(
+        """
+        var $jscomp = {};
+        $jscomp.createDataProperty = function() {};
+        var a = {};
+        $jscomp.createDataProperty(a, 'k', 1);
+        alert(a);
+        """);
+
+    // Keep when target object is non-local (e.g., parameter or external reference).
+    testSame(
+        """
+        var $jscomp = {};
+        $jscomp.createDataProperty = function() {};
+        function f(obj) {
+          $jscomp.createDataProperty(obj, 'k', 1);
+        }
+        alert(f);
+        """);
+
+    testSame(
+        """
+        var $jscomp = {};
+        $jscomp.createDataProperty = function() {};
+        function f(obj = {}) {
+          $jscomp.createDataProperty(obj, 'k', 1);
+        }
+        alert(f);
+        """);
+
+    testSame(
+        """
+        var $jscomp = {};
+        $jscomp.createDataProperty = function() {};
+        function f({obj}) {
+          $jscomp.createDataProperty(obj, 'k', 1);
+        }
+        alert(f);
+        """);
+
+    testSame(
+        """
+        var $jscomp = {};
+        $jscomp.createDataProperty = function() {};
+        var a = externVar;
+        $jscomp.createDataProperty(a, 'k', 1);
+        """);
+
+    // Keep when call expression result is used.
+    testSame(
+        """
+        var $jscomp = {};
+        $jscomp.createDataProperty = function() {};
+        var a = {};
+        alert($jscomp.createDataProperty(a, 'k', 1));
+        """);
+
+    testSame(
+        """
+        var $jscomp$createDataProperty = function() {};
+        alert($jscomp$createDataProperty({}, 'k', 1));
+        """);
+
+    // Do not treat optional calls or calls with spread arguments as removable.
+    testSame(
+        """
+        var $jscomp = {};
+        $jscomp.createDataProperty = function() {};
+        var a = {};
+        $jscomp.createDataProperty?.(a, externFunction(), 1);
+        """);
+
+    testSame(
+        """
+        var $jscomp = {};
+        $jscomp.createDataProperty = function() {};
+        var a = {};
+        $jscomp.createDataProperty(a, ...externVar, 1);
+        """);
+
+    // Function or class expression value argument (e.g. transpiled computed method) is removed
+    // cleanly without crashing when checking side effects.
+    test(
+        """
+        var $jscomp = {};
+        $jscomp.createDataProperty = function(obj, key, value) {};
+        var a = {};
+        $jscomp.createDataProperty(a, 'k', function() { return 1; });
+        """,
+        "");
+
+    test(
+        """
+        var $jscomp = {};
+        $jscomp.createDataProperty = function(obj, key, value) {};
+        var a = {};
+        $jscomp.createDataProperty(a, 'k', class {});
+        """,
+        "");
+
+    // Self-referential value and nested removable calls are removed cleanly.
+    test(
+        """
+        var $jscomp = {};
+        $jscomp.createDataProperty = function(obj, key, value) {};
+        var a = {};
+        $jscomp.createDataProperty(a, 'k', a);
+        """,
+        "");
+
+    test(
+        """
+        var $jscomp$createDataProperty = function(obj, key, value) {};
+        var a = {};
+        $jscomp$createDataProperty({}, 'outer', ($jscomp$createDataProperty(a, 'inner', 1), 2));
+        """,
+        "");
+
+    // Unreferenced function containing `$jscomp$createDataProperty({}, ...)` is removed without
+    // keeping the helper alive.
+    test(
+        """
+        var $jscomp$createDataProperty = function(obj, key, value) {};
+        function unused() {
+          $jscomp$createDataProperty({}, 'k', 1);
+        }
+        """,
+        "");
+
+    // Unconditional removal inside an anonymous function expression that is traversed eagerly
+    // (because of the comma's side-effecting LHS) and then detached when `var b` is removed in
+    // removeUnreferencedVarsAndPolyfills(), exercising alreadyRemoved(callNode) when
+    // removeUnconditionalRemovals() runs.
+    test(
+        """
+        var $jscomp$createDataProperty = function(obj, key, value) {};
+        var a = {};
+        var b = ($jscomp$createDataProperty(a, 'k', 1), function() {
+          $jscomp$createDataProperty({}, 'inner', 1);
+        });
+        """,
+        "");
+
+    // With removeGlobal = false (SIMPLE mode), global target is kept while local target is removed.
+    removeGlobal = false;
+    testSame(
+        """
+        var $jscomp = {};
+        $jscomp.createDataProperty = function(obj, key, value) {};
+        var a = {};
+        $jscomp.createDataProperty(a, 'k', 1);
+        """);
+    test(
+        """
+        var $jscomp = {};
+        $jscomp.createDataProperty = function(obj, key, value) {};
+        function f() {
+          var a = {};
+          $jscomp.createDataProperty(a, 'k', 1);
+        }
+        alert(f);
+        """,
+        """
+        var $jscomp = {};
+        $jscomp.createDataProperty = function(obj, key, value) {};
+        function f() {}
+        alert(f);
+        """);
+  }
 }

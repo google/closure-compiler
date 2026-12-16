@@ -258,6 +258,7 @@ public final class ClosureUnawareCodeIntegrationTest extends IntegrationTestCase
     options.setGeneratePseudoNames(true);
     options.setLanguageOut(LanguageMode.ECMASCRIPT5);
     options.setDevMode(DevMode.EVERY_PASS);
+    options.setRuntimeLibraryMode(RuntimeLibraryMode.RECORD_ONLY);
 
     test(
         options,

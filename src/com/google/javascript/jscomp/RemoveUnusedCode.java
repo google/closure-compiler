@@ -114,6 +114,9 @@ class RemoveUnusedCode implements CompilerPass {
   /** Stores Removable objects for each property name that is currently considered removable. */
   private final Multimap<String, Removable> removablesForPropertyNames = HashMultimap.create();
 
+  /** Stores Removable objects that are always dead regardless of variable/property liveness. */
+  private final List<Removable> unconditionalRemovals = new ArrayList<>();
+
   /** Single value to use for all vars for which we cannot remove anything at all. */
   private final VarInfo canonicalUnremovableVarInfo;
 
@@ -391,9 +394,17 @@ class RemoveUnusedCode implements CompilerPass {
 
     removeUnreferencedVarsAndPolyfills();
     removeIndependentlyRemovableProperties();
+    removeUnconditionalRemovals();
     for (Scope fparamScope : allFunctionParamScopes) {
       removeUnreferencedFunctionArgs(fparamScope);
     }
+  }
+
+  private void removeUnconditionalRemovals() {
+    for (Removable removable : unconditionalRemovals) {
+      removable.remove(compiler);
+    }
+    unconditionalRemovals.clear();
   }
 
   private void storePolyfill(PolyfillUsage polyfillUsage) {
@@ -681,6 +692,8 @@ class RemoveUnusedCode implements CompilerPass {
     } else if (NodeUtil.isObjectDefinePropertiesDefinition(callNode)) {
       // TODO(bradfordcsmith): Should also handle Object.create() and Object.defineProperty().
       traverseObjectDefinePropertiesCall(callNode, scope);
+    } else if (isJscompCreateDataPropertyCall(callee, callNode)) {
+      traverseJscompCreateDataPropertyCall(callNode, scope);
     } else if (removeUnusedPolyfills && isJscompPolyfill(callee)) {
       Node firstArg = callee.getNext();
       String polyfillName = firstArg.getString();
@@ -780,6 +793,80 @@ class RemoveUnusedCode implements CompilerPass {
       }
       default -> false;
     };
+  }
+
+  /** Checks whether this is a recognizable call to $jscomp.createDataProperty(obj, key, value). */
+  private static boolean isJscompCreateDataPropertyCall(Node callee, Node callNode) {
+    if (!callNode.isCall()) {
+      return false;
+    }
+    return switch (callee.getToken()) {
+      case NAME ->
+          // Need to work correctly after CollapseProperties.
+          callee.getString().equals("$jscomp$createDataProperty") && callNode.hasXChildren(4);
+      case GETPROP ->
+          // Need to work correctly without CollapseProperties.
+          callee.getString().equals("createDataProperty")
+              && callee.getFirstChild().isName()
+              && callee.getFirstChild().getString().equals("$jscomp")
+              && callNode.hasXChildren(4);
+      default -> false;
+    };
+  }
+
+  /**
+   * Traverses `$jscomp.createDataProperty(targetObject, key, value)`.
+   *
+   * <p>When the call result is unused and `key`/`value` are not spreads,
+   * `$jscomp.createDataProperty` only defines an own data property on `targetObject`. The call is
+   * therefore safe to remove if `targetObject` is either an unreferenced local variable (enforced
+   * by {@link ClassSetupCall#preventsRemovalOfVariableWithNonLocalValueOrPrototype}) or a fresh
+   * object literal that cannot escape, as long as side effects in `targetObject`, `key`, and
+   * `value` are preserved.
+   */
+  private void traverseJscompCreateDataPropertyCall(Node callNode, Scope scope) {
+    Node callee = callNode.getFirstChild();
+    Node targetObject = callee.getNext();
+    Node key = targetObject.getNext();
+    Node value = key.getNext();
+
+    if (!NodeUtil.isExpressionResultUsed(callNode)
+        && (targetObject.isName() || targetObject.isObjectLit())
+        && !key.isSpread()
+        && !value.isSpread()) {
+      RemovableBuilder builder = new RemovableBuilder();
+      if (targetObject.isName()) {
+        VarInfo varInfo = traverseNameNode(targetObject, scope);
+        builder.addContinuation(new Continuation(callee, scope));
+        if (mayHaveSideEffects(key)) {
+          traverseNode(key, scope);
+        } else {
+          builder.addContinuation(new Continuation(key, scope));
+        }
+        if (mayHaveSideEffects(value)) {
+          traverseNode(value, scope);
+        } else {
+          builder.addContinuation(new Continuation(value, scope));
+        }
+        varInfo.addRemovable(builder.buildClassSetupCall(callNode));
+      } else {
+        // InlineVariables may inline `var obj = {};` into `$jscomp.createDataProperty({}, k, v)`.
+        // Since the call's return value is unused, the freshly created object literal cannot
+        // escape and the call is dead aside from any side effects in its arguments.
+        if (mayHaveSideEffects(targetObject)) {
+          traverseNode(targetObject, scope);
+        }
+        if (mayHaveSideEffects(key)) {
+          traverseNode(key, scope);
+        }
+        if (mayHaveSideEffects(value)) {
+          traverseNode(value, scope);
+        }
+        unconditionalRemovals.add(builder.buildClassSetupCall(callNode));
+      }
+    } else {
+      traverseChildren(callNode, scope);
+    }
   }
 
   /** Traverse `Object.defineProperties(someObject, propertyDefinitions);`. */
@@ -2758,18 +2845,23 @@ class RemoveUnusedCode implements CompilerPass {
 
     @Override
     public void removeInternal(AbstractCompiler compiler) {
+      if (alreadyRemoved(callNode)) {
+        return;
+      }
       Node parent = callNode.getParent();
 
       Node replacement = null;
       // Need to keep call args that have side effects.
       // Easiest thing to do is break apart the call node as we go.
-      // First child is the callee (aka. Object.defineProperties or equivalent)
-      callNode.removeFirstChild();
-      for (Node arg = callNode.getLastChild(); arg != null; arg = callNode.getLastChild()) {
-        arg.detach();
+      // First child is the callee (aka. Object.defineProperties or equivalent).
+      Node callee = callNode.getFirstChild();
+      for (Node arg = callNode.getLastChild(); arg != callee; arg = callNode.getLastChild()) {
         // If this is a class defining call, the arguments are well defined and verified so they are
-        // always safe to drop.
-        if (!classDefiningCall && mayHaveSideEffects(arg)) {
+        // always safe to drop. Check side effects before detaching because mayHaveSideEffects()
+        // inspects arg.getParent() (e.g. NodeUtil.isFunctionDeclaration() for a FUNCTION argument).
+        boolean keepForSideEffects = !classDefiningCall && mayHaveSideEffects(arg);
+        arg.detach();
+        if (keepForSideEffects) {
           if (replacement == null) {
             replacement = arg;
           } else {
@@ -2779,6 +2871,7 @@ class RemoveUnusedCode implements CompilerPass {
           NodeUtil.markFunctionsDeleted(arg, compiler);
         }
       }
+      callee.detach();
 
       // This can be part of an arbitrary expression but the results must be unused.
       if (replacement != null) {

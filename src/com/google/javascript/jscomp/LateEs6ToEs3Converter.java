@@ -20,6 +20,7 @@ import static com.google.common.base.Preconditions.checkNotNull;
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.javascript.jscomp.AstFactory.type;
 
+import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Lists;
 import com.google.javascript.jscomp.colors.StandardColors;
 import com.google.javascript.jscomp.parsing.parser.FeatureSet;
@@ -27,9 +28,12 @@ import com.google.javascript.jscomp.parsing.parser.FeatureSet.Feature;
 import com.google.javascript.rhino.IR;
 import com.google.javascript.rhino.Node;
 import com.google.javascript.rhino.QualifiedName;
+import com.google.javascript.rhino.StaticScope;
 import com.google.javascript.rhino.Token;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -45,6 +49,7 @@ import org.jspecify.annotations.Nullable;
 public final class LateEs6ToEs3Converter implements NodeTraversal.Callback, CompilerPass {
   private final AbstractCompiler compiler;
   private final AstFactory astFactory;
+  private final StaticScope namespace;
   private final Es6TemplateLiterals templateLiteralConverter;
   private static final FeatureSet transpiledFeatures =
       FeatureSet.BARE_MINIMUM.with(
@@ -62,6 +67,7 @@ public final class LateEs6ToEs3Converter implements NodeTraversal.Callback, Comp
   public LateEs6ToEs3Converter(AbstractCompiler compiler) {
     this.compiler = compiler;
     this.astFactory = compiler.createAstFactory();
+    this.namespace = compiler.getTranspilationNamespace();
     this.templateLiteralConverter = new Es6TemplateLiterals(compiler);
   }
 
@@ -150,6 +156,33 @@ public final class LateEs6ToEs3Converter implements NodeTraversal.Callback, Comp
     }
   }
 
+  private record LoweredProp(Node propdef, boolean needsCreateDataProperty) {}
+
+  private static boolean needsCreateDataProperty(
+      Node computedProp, boolean sawProtoKey, Set<String> accessorNames) {
+    if (sawProtoKey) {
+      return true;
+    }
+    String staticKey = getStaticLiteralPropertyKey(computedProp.getFirstChild());
+    return staticKey == null || staticKey.equals("__proto__") || accessorNames.contains(staticKey);
+  }
+
+  /**
+   * Returns the statically known property key string if {@code keyExpr} is a side-effect-free
+   * compile-time primitive literal, or {@code null} otherwise.
+   */
+  private static @Nullable String getStaticLiteralPropertyKey(Node keyExpr) {
+    return switch (keyExpr.getToken()) {
+      case STRINGLIT -> keyExpr.getString();
+      case NUMBER -> NodeUtil.getStringValue(keyExpr);
+      case BIGINT -> keyExpr.getBigInt().toString();
+      case TRUE -> "true";
+      case FALSE -> "false";
+      case NULL -> "null";
+      default -> null;
+    };
+  }
+
   /**
    * Transpiles an object node with computed property, and add type information to the new nodes if
    * this pass ran after type checking. For example,
@@ -158,37 +191,59 @@ public final class LateEs6ToEs3Converter implements NodeTraversal.Callback, Comp
    * var obj = {a: 1, [i++]: 2}
    * is transpiled to
    * var $jscomp$compprop0 = {};
-   * var obj = ($jscomp$compprop0.a = 1, ($jscomp$compprop0[i++] = 2, $jscomp$compprop0));
+   * var obj = ($jscomp$compprop0.a = 1,
+   *     ((0, $jscomp.createDataProperty)($jscomp$compprop0, i++, 2), $jscomp$compprop0));
    * }</pre>
    *
-   * Note that when adding type information to the nodes, the NAME node $jscomp$compprop0 would
+   * <p>Provably non-{@code __proto__} literal keys (with no colliding own accessor on the literal
+   * and no prior {@code __proto__} property) take the plain {@code obj[key] = value} fast path.
+   *
+   * <p>Note that when adding type information to the nodes, the NAME node $jscomp$compprop0 would
    * always be assigned the type of the entire object (in the above example {a: number}). This is
    * because we do not have sufficient type information during transpilation to know, for example,
    * $jscomp$compprop0 has type Object{} in the expression $jscomp$compprop0.a = 1
    */
   private void visitObjectWithComputedProperty(NodeTraversal t, Node obj) {
     checkArgument(obj.isObjectLit());
-    List<Node> props = new ArrayList<>();
-    Node currElement = obj.getFirstChild();
-    AstFactory.Type objectType = type(obj);
-
-    while (currElement != null) {
-      if (currElement.getBooleanProp(Node.COMPUTED_PROP_GETTER)
-          || currElement.getBooleanProp(Node.COMPUTED_PROP_SETTER)) {
+    Set<String> accessorNames = null;
+    for (Node child = obj.getFirstChild(); child != null; child = child.getNext()) {
+      if (child.getBooleanProp(Node.COMPUTED_PROP_GETTER)
+          || child.getBooleanProp(Node.COMPUTED_PROP_SETTER)) {
         compiler.report(
             JSError.make(
-                currElement,
+                child,
                 ReportUntranspilableFeatures.UNTRANSPILABLE_FEATURE_PRESENT,
                 "computed getter/setter in an object literal",
                 "ES2015",
                 ""));
         return;
-      } else if (currElement.isGetterDef() || currElement.isSetterDef()) {
+      } else if (child.isGetterDef() || child.isSetterDef()) {
+        if (accessorNames == null) {
+          accessorNames = new LinkedHashSet<>();
+        }
+        accessorNames.add(child.getString());
+      }
+    }
+
+    Set<String> resolvedAccessorNames = accessorNames != null ? accessorNames : ImmutableSet.of();
+    List<LoweredProp> props = new ArrayList<>();
+    Node currElement = obj.getFirstChild();
+    AstFactory.Type objectType = type(obj);
+    boolean sawProtoKey = false;
+
+    while (currElement != null) {
+      if (currElement.isGetterDef() || currElement.isSetterDef()) {
         currElement = currElement.getNext();
       } else {
         Node nextNode = currElement.getNext();
+        boolean needsHelper =
+            currElement.isComputedProp()
+                && needsCreateDataProperty(currElement, sawProtoKey, resolvedAccessorNames);
+        if (currElement.isStringKey() && currElement.getString().equals("__proto__")) {
+          sawProtoKey = true;
+        }
         currElement.detach();
-        props.add(currElement);
+        props.add(new LoweredProp(currElement, needsHelper));
         currElement = nextNode;
       }
     }
@@ -197,17 +252,33 @@ public final class LateEs6ToEs3Converter implements NodeTraversal.Callback, Comp
 
     props = Lists.reverse(props);
     Node result = astFactory.createName(objName, objectType);
-    for (Node propdef : props) {
+    for (LoweredProp loweredProp : props) {
+      Node propdef = loweredProp.propdef();
       if (propdef.isComputedProp()) {
         Node propertyExpression = propdef.removeFirstChild();
         Node value = propdef.removeFirstChild();
-        result =
-            astFactory.createComma(
-                astFactory.createAssign(
-                    astFactory.createGetElem(
-                        astFactory.createName(objName, objectType), propertyExpression),
-                    value),
-                result);
+        if (loweredProp.needsCreateDataProperty()) {
+          // A computed property is an own data property even when the key is `__proto__` or names
+          // an accessor, so it cannot be lowered to `obj[key] = value`: that assignment would
+          // invoke the inherited `__proto__` setter or an accessor on the object/prototype.
+          result =
+              astFactory.createComma(
+                  astFactory.createJscompCreateDataPropertyCall(
+                      namespace,
+                      objectType,
+                      astFactory.createName(objName, objectType),
+                      propertyExpression,
+                      value),
+                  result);
+        } else {
+          result =
+              astFactory.createComma(
+                  astFactory.createAssign(
+                      astFactory.createGetElem(
+                          astFactory.createName(objName, objectType), propertyExpression),
+                      value),
+                  result);
+        }
       } else {
         Node val = propdef.removeFirstChild();
         boolean isQuotedAccess = propdef.isQuotedStringKey();

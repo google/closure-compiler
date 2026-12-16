@@ -38,6 +38,8 @@
  * @param {*} key The computed property key.
  * @param {*} value The property value.
  * @return {!Object} The object literal under construction.
+ * @noinline Prevent inlining so RemoveUnusedCode can drop dead calls on unused
+ *     object literals.
  */
 $jscomp.createDataProperty = function(obj, key, value) {
   if ((typeof key == 'string' || typeof key == 'symbol') && !(key in obj)) {
