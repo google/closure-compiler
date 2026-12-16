@@ -100,7 +100,6 @@ final class PropTranslator {
       case IS_UNUSED_PARAMETER -> NodeProperty.IS_UNUSED_PARAMETER;
       case IS_SHORTHAND_PROPERTY -> NodeProperty.IS_SHORTHAND_PROPERTY;
       case START_OF_OPT_CHAIN -> NodeProperty.START_OF_OPT_CHAIN;
-      case TRAILING_COMMA -> NodeProperty.TRAILING_COMMA;
       case IS_CONSTANT_NAME -> NodeProperty.IS_CONSTANT_NAME;
       case IS_NAMESPACE -> NodeProperty.IS_NAMESPACE;
       case DIRECT_EVAL -> NodeProperty.DIRECT_EVAL;
@@ -130,6 +129,8 @@ final class PropTranslator {
           SCRIPT_JSDOC_TAGS,
           // Only needed for single-stage IDE/indexing runs (SymbolTable / Kythe); not serialized.
           NON_INDEXABLE,
+          // Trailing commas are stripped during TypedAST serialization rather than serialized.
+          TRAILING_COMMA,
           SIDE_EFFECT_FLAGS,
           DECLARED_TYPE_EXPR,
           FEATURE_SET,
@@ -173,7 +174,7 @@ final class PropTranslator {
         case CLOSURE_UNAWARE_SHADOW -> {
           // this is a special case where the property is a Node pointer, not a boolean
         }
-        case NON_INDEXABLE -> {
+        case NON_INDEXABLE, TRAILING_COMMA -> {
           // No longer serialized; ignored during deserialization for backward compatibility.
         }
         default ->

@@ -18,7 +18,7 @@ package com.google.javascript.jscomp.serialization;
 
 import com.google.javascript.jscomp.AbstractCompiler;
 import com.google.javascript.jscomp.CompilerPass;
-import com.google.javascript.jscomp.RemoveCastNodes;
+import com.google.javascript.jscomp.RemoveCastNodesAndTrailingCommas;
 import com.google.javascript.rhino.Node;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -82,7 +82,10 @@ public final class SerializeTypedAstPass implements CompilerPass {
 
   @Override
   public void process(Node externs, Node root) {
-    new RemoveCastNodes(compiler).process(externs, root);
+    // TypedAstSerializer drops TRAILING_COMMA during serialization, so skip clearing it here.
+    new RemoveCastNodesAndTrailingCommas(
+            compiler, /* removeCasts= */ true, /* removeTrailingCommas= */ false)
+        .process(externs, root);
     TypedAstSerializer serializer = new TypedAstSerializer(this.compiler, serializationOptions);
     TypedAst ast = serializer.serializeRoots(externs, root);
     consumer.accept(ast);

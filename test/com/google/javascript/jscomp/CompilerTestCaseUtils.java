@@ -27,7 +27,8 @@ public final class CompilerTestCaseUtils {
       List<SourceFile> externs,
       List<SourceFile> inputs,
       CodeChangeHandler changeHandler) {
-    new RemoveCastNodes(compiler).process(compiler.getExternsRoot(), compiler.getJsRoot());
+    new RemoveCastNodesAndTrailingCommas(compiler)
+        .process(compiler.getExternsRoot(), compiler.getJsRoot());
     ErrorManager errorManager = compiler.getErrorManager();
     try (ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
       compiler.getChangeTracker().removeChangeHandler(changeHandler);

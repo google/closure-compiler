@@ -889,9 +889,10 @@ public final class ClosureUnawareCodeIntegrationTest extends IntegrationTestCase
     CompilationLevel.ADVANCED_OPTIMIZATIONS.setTypeBasedOptimizationOptions(options);
     options.setLanguageOut(LanguageMode.ECMASCRIPT_2018);
 
-    // Normally, the RemoveCastNodes would remove all the CAST nodes from the AST before it is ever
-    // serialized into a TypedAST. We don't want to run RemoveCastNodes over closure-unaware code,
-    // so instead this test validates that during parsing we never create CAST nodes to begin with.
+    // Normally, RemoveCastNodesAndTrailingCommas would remove all the CAST nodes from the AST
+    // before it is ever serialized into a TypedAST. We don't want to run
+    // RemoveCastNodesAndTrailingCommas over closure-unaware code, so instead this test validates
+    // that during parsing we never create CAST nodes to begin with.
     test(
         options,
         """
@@ -936,9 +937,10 @@ public final class ClosureUnawareCodeIntegrationTest extends IntegrationTestCase
     options.setPreserveNonJSDocComments(true);
     options.setParseJsDocDocumentation(JsDocParsing.INCLUDE_ALL_COMMENTS);
 
-    // Normally, the RemoveCastNodes would remove all the CAST nodes from the AST before it is ever
-    // serialized into a TypedAST. We don't want to run RemoveCastNodes over closure-unaware code,
-    // so instead this test validates that during parsing we never create CAST nodes to begin with.
+    // Normally, RemoveCastNodesAndTrailingCommas would remove all the CAST nodes from the AST
+    // before it is ever serialized into a TypedAST. We don't want to run
+    // RemoveCastNodesAndTrailingCommas over closure-unaware code, so instead this test validates
+    // that during parsing we never create CAST nodes to begin with.
     test(
         options,
         """
@@ -1009,9 +1011,10 @@ public final class ClosureUnawareCodeIntegrationTest extends IntegrationTestCase
     options.setPreserveNonJSDocComments(true);
     options.setParseJsDocDocumentation(JsDocParsing.INCLUDE_ALL_COMMENTS);
 
-    // Normally, the RemoveCastNodes would remove all the CAST nodes from the AST before it is ever
-    // serialized into a TypedAST. We don't want to run RemoveCastNodes over closure-unaware code,
-    // so instead this test validates that during parsing we never create CAST nodes to begin with.
+    // Normally, RemoveCastNodesAndTrailingCommas would remove all the CAST nodes from the AST
+    // before it is ever serialized into a TypedAST. We don't want to run
+    // RemoveCastNodesAndTrailingCommas over closure-unaware code, so instead this test validates
+    // that during parsing we never create CAST nodes to begin with.
     test(
         options,
         """
@@ -1073,9 +1076,10 @@ public final class ClosureUnawareCodeIntegrationTest extends IntegrationTestCase
     options.setPreserveNonJSDocComments(true);
     options.setParseJsDocDocumentation(JsDocParsing.INCLUDE_ALL_COMMENTS);
 
-    // Normally, the RemoveCastNodes would remove all the CAST nodes from the AST before it is ever
-    // serialized into a TypedAST. We don't want to run RemoveCastNodes over closure-unaware code,
-    // so instead this test validates that during parsing we never create CAST nodes to begin with.
+    // Normally, RemoveCastNodesAndTrailingCommas would remove all the CAST nodes from the AST
+    // before it is ever serialized into a TypedAST. We don't want to run
+    // RemoveCastNodesAndTrailingCommas over closure-unaware code, so instead this test validates
+    // that during parsing we never create CAST nodes to begin with.
     test(
         options,
         """

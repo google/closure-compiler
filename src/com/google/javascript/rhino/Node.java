@@ -1365,6 +1365,11 @@ public class Node {
           // TODO(johnlenz): Remove after the next JSCompiler release.
           // No longer serialized; ignore if present in older TypedAST payloads.
         }
+        case TRAILING_COMMA -> {
+          // TODO(johnlenz): Remove after the next JSCompiler release.
+          // No longer serialized; strip on deserialization for backward compatibility with older
+          // TypedAST payloads.
+        }
         default -> {
           // All other properties are booleans that are 1-to-1 equivalent with Node properties.
           Prop prop = PropTranslator.deserialize(nodeProperty);

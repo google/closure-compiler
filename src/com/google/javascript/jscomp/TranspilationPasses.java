@@ -594,7 +594,8 @@ public class TranspilationPasses {
     featuresToMarkRemoved =
         featuresToMarkRemoved.with(
             Feature.STRING_CONTINUATION, // transpiled away during parsing
-            Feature.TRAILING_COMMA // transpiled away during Normalization
+            Feature.TRAILING_COMMA // stripped during TypedAST serialization or non-TypedAST
+            // normalization
             );
 
     // ES_NEXT_RUNTIME and ES_UNSTABLE_RUNTIME are not "real" features. They only exist to ensure

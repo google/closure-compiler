@@ -1208,7 +1208,7 @@ public abstract class CompilerTestCase {
             }
           } else if (replaceTypesWithColors) {
             recentChange.reset();
-            new RemoveCastNodes(compiler).process(externsRoot, mainRoot);
+            new RemoveCastNodesAndTrailingCommas(compiler).process(externsRoot, mainRoot);
             new ConvertTypesToColors(
                     compiler, SerializationOptions.builder().setIncludeDebugInfo(true).build())
                 .process(externsRoot, mainRoot);
@@ -1613,7 +1613,7 @@ public abstract class CompilerTestCase {
 
     // Normalize CAST nodes from the expected AST if asked.
     if (replaceTypesWithColors || multistageCompilation) {
-      new RemoveCastNodes(compiler).process(externsRoot, mainRoot);
+      new RemoveCastNodesAndTrailingCommas(compiler).process(externsRoot, mainRoot);
     }
 
     if (closurePassEnabled && closurePassEnabledForExpected && !compiler.hasErrors()) {

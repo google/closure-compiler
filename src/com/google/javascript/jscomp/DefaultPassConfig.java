@@ -162,6 +162,9 @@ public final class DefaultPassConfig extends PassConfig {
     passes.maybeAdd(injectRuntimeLibraries);
 
     // Passes below this point may rely on normalization and must maintain normalization.
+    passes.maybeAdd(
+        createRemoveCastNodesAndTrailingCommasPass(
+            /* removeCasts= */ !options.shouldPreserveTypeAnnotations()));
     passes.maybeAdd(normalize);
 
     passes.maybeAdd(gatherGettersAndSetters);
@@ -484,6 +487,7 @@ public final class DefaultPassConfig extends PassConfig {
       TranspilationPasses.addTranspilationRuntimeLibraries(passes);
       passes.maybeAdd(closureProvidesRequires);
       passes.maybeAdd(processDefinesOptimize);
+      passes.maybeAdd(removeCastNodesAndTrailingCommas);
       passes.maybeAdd(normalize);
       passes.maybeAdd(gatherGettersAndSetters);
       TranspilationPasses.addTranspilationPasses(passes, options);
@@ -1141,7 +1145,7 @@ public final class DefaultPassConfig extends PassConfig {
    * getChecks(), that has not gone through TypedAST serialization/deserialization.
    */
   private void addNonTypedAstNormalizationPasses(PassListBuilder passes) {
-    passes.maybeAdd(removeCastNodes);
+    passes.maybeAdd(removeCastNodesAndTrailingCommas);
     passes.maybeAdd(typesToColors);
   }
 
@@ -2838,11 +2842,17 @@ public final class DefaultPassConfig extends PassConfig {
                       options.getConformanceReportingMode()))
           .build();
 
-  private final PassFactory removeCastNodes =
-      PassFactory.builder()
-          .setName("removeCastNodes")
-          .setInternalFactory(RemoveCastNodes::new)
-          .build();
+  private PassFactory createRemoveCastNodesAndTrailingCommasPass(boolean removeCasts) {
+    return PassFactory.builder()
+        .setName("removeCastNodesAndTrailingCommas")
+        .setInternalFactory(compiler ->
+            new RemoveCastNodesAndTrailingCommas(
+                compiler, removeCasts, /* removeTrailingCommas= */ true))
+        .build();
+  }
+
+  private final PassFactory removeCastNodesAndTrailingCommas =
+      createRemoveCastNodesAndTrailingCommasPass(/* removeCasts= */ true);
 
   /** Convert types from type-checking to optimization "colors" */
   private final PassFactory typesToColors =

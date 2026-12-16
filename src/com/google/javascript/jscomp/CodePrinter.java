@@ -404,9 +404,11 @@ public final class CodePrinter {
     }
 
     @Override
-    void optionalListSeparator() {
-      add(",");
-      maybeLineBreak();
+    void optionalListSeparator(Node listNode) {
+      if (listNode.hasTrailingComma()) {
+        add(",");
+        maybeLineBreak();
+      }
     }
 
     @Override

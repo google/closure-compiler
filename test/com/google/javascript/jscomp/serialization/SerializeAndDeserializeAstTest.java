@@ -446,9 +446,28 @@ public final class SerializeAndDeserializeAstTest extends CompilerTestCase {
 
   @Test
   public void testTrailingComma() {
-    testSame("function f(x, y,) {}");
-    testSame("function f(x) {} f(1,);");
-    testSame("class C {constructor(x) {}} new C(1,);");
+    String code =
+        """
+        function f(x, y,) {}
+        f(1, 2,);
+        class C {constructor(x) {}}
+        new C(1,);
+        const a = [1,];
+        const o = {a: 1,};
+        f?.(1, 2,);
+        """;
+    Result result = testAndReturnResult(srcs(code), expected(code));
+    Node script = result.sourceRoot.getOnlyChild();
+    assertThat(((FeatureSet) script.getFeatureSet()).contains(Feature.TRAILING_COMMA)).isFalse();
+    NodeTraversal.traverse(
+        result.compiler,
+        result.sourceRoot,
+        new NodeTraversal.AbstractPostOrderCallback() {
+          @Override
+          public void visit(NodeTraversal t, Node n, Node parent) {
+            assertThat(n.hasTrailingComma()).isFalse();
+          }
+        });
   }
 
   @Test
@@ -1064,7 +1083,10 @@ public final class SerializeAndDeserializeAstTest extends CompilerTestCase {
     ImmutableMap<SourceFile, FeatureSet> featureSetsOfNewScripts = getFeatureSetsOfScripts(newRoot);
     assertThat(featureSetsOfNewScripts.keySet()).isEqualTo(featureSetsOfOldScripts.keySet());
     for (SourceFile sourceFile : featureSetsOfOldScripts.keySet()) {
-      FeatureSet oldFeatureSet = featureSetsOfOldScripts.get(sourceFile);
+      // Trailing commas are stripped during TypedAST serialization, so deserialized scripts never
+      // carry Feature.TRAILING_COMMA.
+      FeatureSet oldFeatureSet =
+          featureSetsOfOldScripts.get(sourceFile).without(Feature.TRAILING_COMMA);
       FeatureSet newFeatureSet = featureSetsOfNewScripts.get(sourceFile);
       checkState(
           oldFeatureSet.equals(newFeatureSet),

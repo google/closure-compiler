@@ -244,4 +244,17 @@ public final class TranspileOnlyIntegrationTest extends IntegrationTestCase {
     assertThat(compiler.getErrors()).isEmpty();
     assertThat(compiler.getWarnings()).isEmpty();
   }
+
+  @Test
+  public void testPreserveTypeAnnotations_keepsCastAndStripsTrailingCommas() {
+    options.setLanguageOut(LanguageMode.ECMASCRIPT5);
+    options.setPreserveTypeAnnotations(true);
+    options.setPrettyPrint(true);
+
+    Compiler compiler = compile(options, "var x = /** @type {number} */ (f(1,));");
+
+    assertThat(compiler.getErrors()).isEmpty();
+    assertThat(compiler.getWarnings()).isEmpty();
+    assertThat(compiler.toSource()).isEqualTo("var x = /** @type {number} */ (f(1));\n");
+  }
 }

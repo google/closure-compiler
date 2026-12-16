@@ -1117,8 +1117,8 @@ public class CodeGenerator {
           checkState(NodeUtil.isObjLitProperty(c) || c.isSpread(), c);
           add(c);
         }
-        if (first != null && node.hasTrailingComma()) {
-          cc.optionalListSeparator();
+        if (first != null) {
+          cc.optionalListSeparator(node);
         }
         add("}");
         if (needsParens) {
@@ -1825,8 +1825,8 @@ public class CodeGenerator {
         addExpr(n, minPrecedence, getContextForNoInOperator(lhsContext));
       }
     }
-    if (isArrayOrFunctionArgument && checkNotNull(firstInList.getParent()).hasTrailingComma()) {
-      cc.optionalListSeparator();
+    if (isArrayOrFunctionArgument) {
+      cc.optionalListSeparator(checkNotNull(firstInList.getParent()));
     }
   }
 
@@ -1900,8 +1900,8 @@ public class CodeGenerator {
 
     if (lastWasEmpty) {
       cc.listSeparator();
-    } else if (firstInList.getParent().hasTrailingComma()) {
-      cc.optionalListSeparator();
+    } else {
+      cc.optionalListSeparator(firstInList.getParent());
     }
   }
 

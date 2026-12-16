@@ -284,7 +284,6 @@ final class Normalize implements CompilerPass {
           empty.cloneNode().insertAfter(expr);
           reportCodeChange("WHILE node", n);
         }
-        case ARRAYLIT, CALL, PARAM_LIST, NEW, OBJECTLIT, OPTCHAIN_CALL -> n.setTrailingComma(false);
         case NAME -> {
           annotateConstantsByConvention(n);
           annotateFunctionExpressionNameAsConstant(n);
