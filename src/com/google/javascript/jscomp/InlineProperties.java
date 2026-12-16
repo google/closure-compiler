@@ -254,7 +254,11 @@ final class InlineProperties implements CompilerPass {
   class ReplaceCandidates extends AbstractPostOrderCallback {
     @Override
     public void visit(NodeTraversal t, Node n, Node parent) {
-      if (n.isGetProp() && !NodeUtil.isLValue(n)) {
+      // Property reads (public and #private when assumePrivateReadsArePure is true) are assumed
+      // not to throw; see AstAnalyzer.
+      if (n.isGetProp()
+          && !NodeUtil.isLValue(n)
+          && (compiler.getOptions().getAssumePrivateReadsArePure() || !n.isPrivateIdentifier())) {
         Node target = n.getFirstChild();
         String propName = n.getString();
         PropertyInfo info = props.get(propName);

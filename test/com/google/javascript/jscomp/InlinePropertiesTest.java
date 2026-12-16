@@ -40,6 +40,7 @@ public final class InlinePropertiesTest extends CompilerTestCase {
           """;
 
   private boolean runSmartNameRemoval = false;
+  private boolean assumePrivateReadsArePure = true;
 
   public InlinePropertiesTest() {
     super(EXTERNS);
@@ -48,6 +49,7 @@ public final class InlinePropertiesTest extends CompilerTestCase {
   @Override
   protected CompilerOptions getOptions() {
     CompilerOptions options = super.getOptions();
+    options.setAssumePrivateReadsArePure(assumePrivateReadsArePure);
     // Ignore a few type warnings: we intentionally trigger these warnings
     // to make sure that the pass still operates correctly with bad code.
     DiagnosticGroup ignored =
@@ -91,6 +93,7 @@ public final class InlinePropertiesTest extends CompilerTestCase {
     enableRewriteClosureProvides();
     enableGatherExternProperties();
     this.runSmartNameRemoval = false;
+    this.assumePrivateReadsArePure = true;
     replaceTypesWithColors();
     disableCompareJsDoc();
   }
@@ -1027,14 +1030,14 @@ public final class InlinePropertiesTest extends CompilerTestCase {
   }
 
   @Test
-  public void testPrivateClassField_knownBug() {
-    // Expected behavior: `InlineProperties` leaves `o.#a` alone. Reading `o.#a` throws a
-    // TypeError if `o` has no `#a`, so it can't be replaced by the initial value `1`.
-    //
-    // TODO(b/236744850): `o.#a` is replaced by its initial value.
-    // Current behavior: `return o.#a;` becomes `return 1;`.
-    // Why it's a bug: natively `C.read({})` throws a TypeError, because `{}` has no `#a`; the
-    //   compiled code returns 1 instead.
+  public void testPrivateClassField_wontFix() {
+    // Won't fix (b/236744850): Constant private field `o.#a` is inlined to its literal value.
+    // Native behavior: Reading `o.#a` throws a TypeError if `o` has no `#a` at runtime (e.g.
+    //   `C.read(/** @type {?} */ ({}))`).
+    // Current behavior: `InlineProperties` replaces `o.#a` with `1`.
+    // Why it's a bug: `C.read({})` returns `1` instead of throwing a TypeError.
+    // Why we won't fix it: Just as `InlineProperties` inlines `o.a` without preserving TypeErrors
+    //   on null/mistyped receivers, we intentionally keep constant private fields inlineable.
     test(
         """
         class C {
@@ -1046,6 +1049,32 @@ public final class InlinePropertiesTest extends CompilerTestCase {
         class C {
           #a = 1;
           static read(o) { return 1; }
+        }
+        """);
+  }
+
+  @Test
+  public void testPrivateClassField_notInlinedWhenPrivateReadsMayThrow() {
+    // With `assumePrivateReadsArePure` off, `o.#a` is kept, because reading it throws a TypeError
+    // if `o` has no `#a`.
+    assumePrivateReadsArePure = false;
+    testSame(
+        """
+        class C {
+          #a = 1;
+          static read(/** !C */ o) { return o.#a; }
+        }
+        """);
+  }
+
+  @Test
+  public void testPrivateClassField_notInlinedWhenWritten() {
+    testSame(
+        """
+        class C {
+          #a = 1;
+          static read(/** !C */ o1) { return o1.#a; }
+          static write(/** !C */ o2) { o2.#a = 2; }
         }
         """);
   }
