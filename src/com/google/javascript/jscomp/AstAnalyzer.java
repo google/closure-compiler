@@ -238,18 +238,15 @@ public class AstAnalyzer {
           // to avoid leaking mutating global state changes, it is just necessary that
           // the regex object can't be referenced.
           Node param = callee.getNext();
-          if (param != null) {
-            if (param.isStringLit()) {
-              if (STRING_REGEXP_METHODS.contains(method)) {
-                return false;
-              }
-            } else if (param.isRegExp()) {
-              if ("replace".equals(method)) {
-                // Assume anything but a string constant has side-effects
-                return !param.getNext().isStringLit();
-              } else if (STRING_REGEXP_METHODS.contains(method)) {
-                return false;
-              }
+          if (param != null && (param.isStringLit() || param.isRegExp())) {
+            if ("replace".equals(method)) {
+              // The replacement is called once per match when it is a function, so assume
+              // anything but a string constant has side-effects. An absent argument is replaced
+              // with the string "undefined" and is safe.
+              Node replacement = param.getNext();
+              return replacement != null && !replacement.isStringLit();
+            } else if (STRING_REGEXP_METHODS.contains(method)) {
+              return false;
             }
           }
         }
