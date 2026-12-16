@@ -18,6 +18,11 @@ package com.google.javascript.jscomp;
 
 import static com.google.common.truth.Truth.assertThat;
 import static com.google.common.truth.Truth.assertWithMessage;
+import static java.nio.charset.StandardCharsets.ISO_8859_1;
+import static java.nio.charset.StandardCharsets.US_ASCII;
+import static java.nio.charset.StandardCharsets.UTF_16;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.Assert.assertThrows;
 
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
@@ -446,5 +451,26 @@ public final class CompilerOptionsTest {
     int zzPos = generated.indexOf("zZ");
     assertThat(zzPos).isAtLeast(0);
     assertThat(generated.get(zzPos + 1)).isEqualTo("a0");
+  }
+
+  @Test
+  public void testSetOutputCharset() {
+    CompilerOptions options = new CompilerOptions();
+    options.setOutputCharset(null);
+    assertThat(options.getOutputCharset()).isNull();
+
+    options.setOutputCharset(US_ASCII);
+    assertThat(options.getOutputCharset()).isEqualTo(US_ASCII);
+
+    options.setOutputCharset(UTF_8);
+    assertThat(options.getOutputCharset()).isEqualTo(UTF_8);
+
+    IllegalArgumentException latin1Ex =
+        assertThrows(IllegalArgumentException.class, () -> options.setOutputCharset(ISO_8859_1));
+    assertThat(latin1Ex).hasMessageThat().contains("Only US-ASCII and UTF-8 are supported.");
+
+    IllegalArgumentException utf16Ex =
+        assertThrows(IllegalArgumentException.class, () -> options.setOutputCharset(UTF_16));
+    assertThat(utf16Ex).hasMessageThat().contains("Only US-ASCII and UTF-8 are supported.");
   }
 }

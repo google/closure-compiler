@@ -76,6 +76,8 @@ import java.io.StringWriter;
 import java.io.Writer;
 import java.lang.reflect.Type;
 import java.nio.charset.Charset;
+import java.nio.charset.IllegalCharsetNameException;
+import java.nio.charset.UnsupportedCharsetException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -377,10 +379,11 @@ public abstract class AbstractCommandLineRunner<A extends Compiler, B extends Co
     options.setSummaryDetailLevel(config.summaryDetailLevel);
     options.setTrustedStrings(true);
 
-    legacyOutputCharset = getLegacyOutputCharset();
+    Charset configuredCharset = resolveConfiguredCharset();
+    legacyOutputCharset = configuredCharset != null ? configuredCharset : US_ASCII;
     options.setOutputCharset(legacyOutputCharset);
-    outputCharset2 = getOutputCharset2();
-    inputCharset = getInputCharset();
+    outputCharset2 = configuredCharset != null ? configuredCharset : UTF_8;
+    inputCharset = configuredCharset != null ? configuredCharset : UTF_8;
 
     if (config.jsOutputFile.length() > 0) {
       if (config.skipNormalOutputs) {
@@ -1779,54 +1782,46 @@ public abstract class AbstractCommandLineRunner<A extends Compiler, B extends Co
   }
 
   /**
-   * Query the flag for the input charset, and return a Charset object representing the selection.
+   * Resolves the configured {@code --charset} flag, returning {@code null} to use the default
+   * charsets (UTF-8 for input and auxiliary outputs, US-ASCII for JS output).
    *
-   * @return Charset to use when reading inputs
-   * @throws FlagUsageException if flag is not a valid Charset name.
+   * <p>Only {@code US-ASCII} and {@code UTF-8} are supported. If another valid charset is
+   * specified, delegates to {@link #handleUnsupportedCharset(String)}.
+   *
+   * @throws FlagUsageException if the flag is not a valid charset name or is rejected by the
+   *     runner.
    */
-  private Charset getInputCharset() {
-    if (!config.charset.isEmpty()) {
-      if (!Charset.isSupported(config.charset)) {
-        throw new FlagUsageException(config.charset + " is not a valid charset name.");
-      }
-      return Charset.forName(config.charset);
+  private @Nullable Charset resolveConfiguredCharset() {
+    if (config.charset.isEmpty()) {
+      return null;
     }
-    return UTF_8;
+    Charset charset;
+    try {
+      charset = Charset.forName(config.charset);
+    } catch (IllegalCharsetNameException | UnsupportedCharsetException e) {
+      throw new FlagUsageException(config.charset + " is not a valid charset name.", e);
+    }
+    if (!charset.equals(US_ASCII) && !charset.equals(UTF_8)) {
+      return handleUnsupportedCharset(config.charset);
+    }
+    return charset;
   }
 
   /**
-   * Query the flag for the output charset.
+   * Handles a valid charset name other than {@code US-ASCII} or {@code UTF-8}.
    *
-   * <p>Let the outputCharset be the same as the input charset... except if we're reading in UTF-8
-   * by default. By tradition, we've always output ASCII to avoid various hiccups with different
-   * browsers, proxies and firewalls.
-   *
-   * @return Name of the charset to use when writing outputs. Guaranteed to be a supported charset.
-   * @throws FlagUsageException if flag is not a valid Charset name.
+   * <p>By default, emits a warning to {@link #getErrorPrintStream()} and returns {@code null} so
+   * input and auxiliary outputs default to UTF-8 and JS output defaults to US-ASCII. Subclasses in
+   * this package may override this method to reject unsupported charsets instead.
    */
-  private Charset getLegacyOutputCharset() {
-    if (!config.charset.isEmpty()) {
-      if (!Charset.isSupported(config.charset)) {
-        throw new FlagUsageException(config.charset + " is not a valid charset name.");
-      }
-      return Charset.forName(config.charset);
-    }
-    return US_ASCII;
-  }
-
-  /**
-   * Query the flag for the output charset. Defaults to UTF-8.
-   *
-   * @throws FlagUsageException if flag is not a valid Charset name.
-   */
-  private Charset getOutputCharset2() {
-    if (!config.charset.isEmpty()) {
-      if (!Charset.isSupported(config.charset)) {
-        throw new FlagUsageException(config.charset + " is not a valid charset name.");
-      }
-      return Charset.forName(config.charset);
-    }
-    return UTF_8;
+  @Nullable Charset handleUnsupportedCharset(String charsetName) {
+    getErrorPrintStream()
+        .println(
+            "WARNING - Unsupported charset '"
+                + charsetName
+                + "'. Only US-ASCII and UTF-8 are supported; defaulting to UTF-8 input and"
+                + " US-ASCII output.");
+    return null;
   }
 
   protected List<SourceFile> createExterns(CompilerOptions options) throws IOException {
@@ -2917,7 +2912,7 @@ public abstract class AbstractCommandLineRunner<A extends Compiler, B extends Co
 
     private String charset = "";
 
-    /** Input charset for all files. */
+    /** Input and output charset for all files. Only US-ASCII and UTF-8 are supported. */
     @CanIgnoreReturnValue
     public CommandLineConfig setCharset(String charset) {
       this.charset = charset;

@@ -17,6 +17,7 @@
 package com.google.javascript.jscomp.ant;
 
 import static java.lang.Math.max;
+import static java.nio.charset.StandardCharsets.US_ASCII;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.google.common.base.Ascii;
@@ -45,6 +46,8 @@ import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.nio.charset.Charset;
+import java.nio.charset.IllegalCharsetNameException;
+import java.nio.charset.UnsupportedCharsetException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
@@ -75,7 +78,7 @@ public final class CompileTask
   private CompilerOptions.LanguageMode languageOut;
   private WarningLevel warningLevel;
   private boolean debugOptions;
-  private String encoding = "UTF-8";
+  private Charset encoding = UTF_8;
   private Charset outputEncoding = UTF_8;
   private CompilationLevel compilationLevel;
   private CompilerOptions.Environment environment;
@@ -247,18 +250,32 @@ public final class CompileTask
     this.replaceProperties = value;
   }
 
-  /**
-   * Set input file encoding
-   */
+  /** Set input file encoding. Only {@code US-ASCII} and {@code UTF-8} are supported. */
   public void setEncoding(String encoding) {
-    this.encoding = encoding;
+    this.encoding = parseSupportedCharset("encoding", encoding);
   }
 
-  /**
-   * Set output file encoding
-   */
+  /** Set output file encoding. Only {@code US-ASCII} and {@code UTF-8} are supported. */
   public void setOutputEncoding(String outputEncoding) {
-    this.outputEncoding = Charset.forName(outputEncoding);
+    this.outputEncoding = parseSupportedCharset("outputEncoding", outputEncoding);
+  }
+
+  private static Charset parseSupportedCharset(String optionName, String value) {
+    Charset charset;
+    try {
+      charset = Charset.forName(value);
+    } catch (IllegalCharsetNameException | UnsupportedCharsetException e) {
+      throw new BuildException("Invalid '" + optionName + "' option value (" + value + ")", e);
+    }
+    if (!charset.equals(US_ASCII) && !charset.equals(UTF_8)) {
+      throw new BuildException(
+          "Unsupported '"
+              + optionName
+              + "' option value ("
+              + value
+              + "). Only US-ASCII and UTF-8 are supported.");
+    }
+    return charset;
   }
 
   /**
@@ -638,7 +655,7 @@ public final class CompileTask
       // Construct path to file, relative to current working directory.
       java.nio.file.Path path =
           java.nio.file.Path.of("").toAbsolutePath().relativize(fr.getFile().toPath());
-      files.add(SourceFile.fromPath(path, Charset.forName(encoding)));
+      files.add(SourceFile.fromPath(path, encoding));
     }
     return files;
   }

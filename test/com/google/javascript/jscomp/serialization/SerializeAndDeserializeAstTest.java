@@ -20,7 +20,7 @@ import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.truth.Truth.assertThat;
 import static com.google.javascript.jscomp.testing.ColorSubject.assertThat;
 import static com.google.javascript.rhino.testing.NodeSubject.assertNode;
-import static java.nio.charset.StandardCharsets.UTF_16;
+import static java.nio.charset.StandardCharsets.US_ASCII;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.google.common.collect.ImmutableList;
@@ -718,19 +718,18 @@ public final class SerializeAndDeserializeAstTest extends CompilerTestCase {
   }
 
   @Test
-  public void serializeAndDeserializeFileOnDiskWithUTF16() throws IOException {
+  public void serializeAndDeserializeFileOnDiskWithAscii() throws IOException {
     Path pathA = Files.createTempFile("tmp", "a.js");
-    Files.write(pathA, ImmutableList.of("const ಠ_ಠ = 0;"), UTF_16);
+    Files.write(pathA, ImmutableList.of("const a = 0;"), US_ASCII);
 
-    SourceFile a = SourceFile.fromFile(pathA.toString(), UTF_16);
+    SourceFile a = SourceFile.fromFile(pathA.toString(), US_ASCII);
 
     Result result =
         this.testAndReturnResult(srcs(ImmutableList.of(a)), expected(ImmutableList.of(a)));
     Node scriptA = result.sourceRoot.getFirstChild();
 
     assertThat(scriptA.getStaticSourceFile()).isInstanceOf(SourceFile.class);
-    assertThat(((SourceFile) scriptA.getStaticSourceFile()).getCode())
-        .isEqualTo("const ಠ_ಠ = 0;\n");
+    assertThat(((SourceFile) scriptA.getStaticSourceFile()).getCode()).isEqualTo("const a = 0;\n");
   }
 
   @Test

@@ -23,4 +23,8 @@ public class FlagUsageException extends RuntimeException {
   public FlagUsageException(String message) {
     super(message);
   }
+
+  public FlagUsageException(String message, Throwable cause) {
+    super(message, cause);
+  }
 }

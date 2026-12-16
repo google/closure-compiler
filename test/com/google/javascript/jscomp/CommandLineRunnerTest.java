@@ -1899,9 +1899,72 @@ public final class CommandLineRunnerTest {
   public void testCharSetExpansion() {
     testSame("");
     assertThat(lastCompiler.getOptions().getOutputCharset()).isEqualTo(US_ASCII);
+    assertThat(errReader.toString(UTF_8)).isEmpty();
+
     args.add("--charset=UTF-8");
     testSame("");
     assertThat(lastCompiler.getOptions().getOutputCharset()).isEqualTo(UTF_8);
+    assertThat(errReader.toString(UTF_8)).isEmpty();
+  }
+
+  @Test
+  public void testCharsetAliases() {
+    args.add("--charset=ascii");
+    testSame("");
+    assertThat(lastCompiler.getOptions().getOutputCharset()).isEqualTo(US_ASCII);
+    assertThat(errReader.toString(UTF_8)).isEmpty();
+
+    args.clear();
+    args.add("--charset=utf8");
+    testSame("");
+    assertThat(lastCompiler.getOptions().getOutputCharset()).isEqualTo(UTF_8);
+    assertThat(errReader.toString(UTF_8)).isEmpty();
+  }
+
+  @Test
+  public void testUnsupportedCharsetWarnsAndFallsBackToDefaults() throws Exception {
+    File srcFile = temporaryFolder.newFile("input.js");
+    File outFile = temporaryFolder.newFile("output.js");
+    java.nio.file.Files.writeString(srcFile.toPath(), "var moscow = \"Москва\";\n", UTF_8);
+
+    CommandLineRunner runner =
+        new CommandLineRunner(
+            new String[] {
+              "--charset=KOI8-R",
+              "--js=" + srcFile.getAbsolutePath(),
+              "--js_output_file=" + outFile.getAbsolutePath(),
+              "--env=CUSTOM",
+            },
+            new PrintStream(outReader),
+            new PrintStream(errReader));
+
+    assertThat(runner.doRun()).isEqualTo(0);
+    assertThat(runner.getCompiler().getOptions().getOutputCharset()).isEqualTo(US_ASCII);
+    assertThat(errReader.toString(UTF_8))
+        .contains(
+            "WARNING - Unsupported charset 'KOI8-R'. Only US-ASCII and UTF-8 are supported;"
+                + " defaulting to UTF-8 input and US-ASCII output.");
+    assertThat(java.nio.file.Files.readString(outFile.toPath(), US_ASCII))
+        .isEqualTo("var moscow=\"\\u041c\\u043e\\u0441\\u043a\\u0432\\u0430\";\n");
+  }
+
+  @Test
+  public void testInvalidCharsetNameThrows() {
+    CommandLineRunner unknownRunner =
+        new CommandLineRunner(
+            new String[] {"--charset=Bogus"},
+            new PrintStream(outReader),
+            new PrintStream(errReader));
+    FlagUsageException unknownEx = assertThrows(FlagUsageException.class, unknownRunner::doRun);
+    assertThat(unknownEx).hasMessageThat().contains("Bogus is not a valid charset name.");
+
+    CommandLineRunner illegalRunner =
+        new CommandLineRunner(
+            new String[] {"--charset=bad charset"},
+            new PrintStream(outReader),
+            new PrintStream(errReader));
+    FlagUsageException illegalEx = assertThrows(FlagUsageException.class, illegalRunner::doRun);
+    assertThat(illegalEx).hasMessageThat().contains("bad charset is not a valid charset name.");
   }
 
   @Test

@@ -29,7 +29,7 @@ final class OutputCharsetEncoder {
 
   private final @Nullable CharsetEncoder encoder;
 
-  OutputCharsetEncoder(Charset outputCharset) {
+  OutputCharsetEncoder(@Nullable Charset outputCharset) {
     if (outputCharset == null || outputCharset == US_ASCII) {
       // If we want our default (pretending to be UTF-8, but escaping anything
       // outside of straight ASCII), then don't use the encoder, but

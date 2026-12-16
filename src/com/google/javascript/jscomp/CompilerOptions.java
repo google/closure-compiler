@@ -19,6 +19,8 @@ package com.google.javascript.jscomp;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkNotNull;
 import static com.google.common.base.Preconditions.checkState;
+import static java.nio.charset.StandardCharsets.US_ASCII;
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Ascii;
@@ -1168,7 +1170,7 @@ public class CompilerOptions {
   private boolean sourceMapMergeIdenticalSegments = true;
 
   /** Charset to use when generating code. If null, then output ASCII. */
-  private transient Charset outputCharset;
+  private transient @Nullable Charset outputCharset;
 
   /** When set, assume that apparently side-effect free code is meaningful. */
   private boolean protectHiddenSideEffects;
@@ -2017,13 +2019,20 @@ public class CompilerOptions {
     return extraAnnotationNames;
   }
 
-  /** Sets the output charset. */
-  public void setOutputCharset(Charset charset) {
+  /**
+   * Sets the output charset. Only {@code US-ASCII}, {@code UTF-8}, or {@code null} (defaults to
+   * ASCII) are supported.
+   */
+  public void setOutputCharset(@Nullable Charset charset) {
+    checkArgument(
+        charset == null || charset.equals(US_ASCII) || charset.equals(UTF_8),
+        "Unsupported output charset: %s. Only US-ASCII and UTF-8 are supported.",
+        charset);
     this.outputCharset = charset;
   }
 
   /** Gets the output charset. */
-  Charset getOutputCharset() {
+  @Nullable Charset getOutputCharset() {
     return outputCharset;
   }
 

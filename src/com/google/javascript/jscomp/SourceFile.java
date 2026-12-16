@@ -22,6 +22,7 @@ import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.base.Strings.isNullOrEmpty;
 import static java.lang.Math.max;
 import static java.lang.Math.min;
+import static java.nio.charset.StandardCharsets.US_ASCII;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.google.common.io.CharStreams;
@@ -509,6 +510,7 @@ public final class SourceFile implements StaticSourceFile {
 
   public static List<SourceFile> fromZipFile(String zipName, Charset inputCharset)
       throws IOException {
+    validateCharset(inputCharset);
     try (InputStream input = new FileInputStream(zipName)) {
       return fromZipInput(zipName, input, inputCharset);
     }
@@ -516,6 +518,7 @@ public final class SourceFile implements StaticSourceFile {
 
   public static List<SourceFile> fromZipInput(
       String zipName, InputStream input, Charset inputCharset) throws IOException {
+    validateCharset(inputCharset);
     final String absoluteZipPath = new File(zipName).getAbsolutePath();
     List<SourceFile> sourceFiles = new ArrayList<>();
 
@@ -735,6 +738,14 @@ public final class SourceFile implements StaticSourceFile {
     };
   }
 
+  private static void validateCharset(Charset charset) {
+    checkNotNull(charset);
+    checkArgument(
+        charset.equals(US_ASCII) || charset.equals(UTF_8),
+        "Unsupported charset: %s. Only US-ASCII and UTF-8 are supported.",
+        charset);
+  }
+
   private static Charset toCharset(String protoCharset) {
     if (protoCharset.isEmpty()) {
       return UTF_8;
@@ -774,9 +785,13 @@ public final class SourceFile implements StaticSourceFile {
       return this;
     }
 
-    /** Set the charset to use when reading from an input stream or file. */
+    /**
+     * Set the charset to use when reading from an input stream or file. Only {@code US-ASCII} and
+     * {@code UTF-8} are supported.
+     */
     @CanIgnoreReturnValue
     public Builder withCharset(Charset charset) {
+      validateCharset(charset);
       this.charset = charset;
       return this;
     }

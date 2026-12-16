@@ -18,6 +18,9 @@ package com.google.javascript.jscomp;
 
 import static com.google.common.truth.Truth.assertThat;
 import static com.google.common.truth.extensions.proto.ProtoTruth.assertThat;
+import static java.nio.charset.StandardCharsets.ISO_8859_1;
+import static java.nio.charset.StandardCharsets.US_ASCII;
+import static java.nio.charset.StandardCharsets.UTF_16;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.Assert.assertThrows;
 
@@ -30,6 +33,7 @@ import com.google.javascript.rhino.StaticSourceFile.SourceKind;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -816,6 +820,77 @@ public final class SourceFileTest {
     IllegalArgumentException ex =
         assertThrows(IllegalArgumentException.class, () -> missingSf.getLineOffset(57));
     assertThat(ex).hasMessageThat().contains("Expected line number between 1 and 1");
+  }
+
+  @Test
+  public void testSupportedAndUnsupportedCharsets() throws IOException {
+    Path file = folder.newFile("charset_test.js").toPath();
+    Files.writeString(file, "var x = 1;", US_ASCII);
+    assertThat(SourceFile.fromPath(file, US_ASCII).getCode()).isEqualTo("var x = 1;");
+    assertThat(SourceFile.fromPath(file, UTF_8).getCode()).isEqualTo("var x = 1;");
+
+    SourceFile.Builder builder = SourceFile.builder();
+    assertThrows(NullPointerException.class, () -> builder.withCharset(null));
+
+    IllegalArgumentException builderEx =
+        assertThrows(IllegalArgumentException.class, () -> builder.withCharset(ISO_8859_1));
+    assertThat(builderEx).hasMessageThat().contains("Only US-ASCII and UTF-8 are supported.");
+
+    IllegalArgumentException fromFileEx =
+        assertThrows(
+            IllegalArgumentException.class, () -> SourceFile.fromFile(file.toString(), UTF_16));
+    assertThat(fromFileEx).hasMessageThat().contains("Only US-ASCII and UTF-8 are supported.");
+
+    IllegalArgumentException fromNonexistentZipEx =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> SourceFile.fromZipFile("/nonexistent/charset_test.js.zip", ISO_8859_1));
+    assertThat(fromNonexistentZipEx)
+        .hasMessageThat()
+        .contains("Only US-ASCII and UTF-8 are supported.");
+
+    Path emptyZipPath = folder.newFile("empty_charset_test.js.zip").toPath();
+    try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(emptyZipPath.toFile()))) {
+      zos.putNextEntry(new ZipEntry("README.txt"));
+      zos.write("not js".getBytes(UTF_8));
+      zos.closeEntry();
+    }
+    try (InputStream zipInput = Files.newInputStream(emptyZipPath)) {
+      IllegalArgumentException fromEmptyZipInputEx =
+          assertThrows(
+              IllegalArgumentException.class,
+              () -> SourceFile.fromZipInput(emptyZipPath.toString(), zipInput, ISO_8859_1));
+      assertThat(fromEmptyZipInputEx)
+          .hasMessageThat()
+          .contains("Only US-ASCII and UTF-8 are supported.");
+    }
+
+    SourceFileProto fileOnDiskProto =
+        SourceFileProto.newBuilder()
+            .setFilename("a.js")
+            .setSourceKind(SourceFileProto.SourceKind.CODE)
+            .setFileOnDisk(
+                SourceFileProto.FileOnDisk.newBuilder()
+                    .setActualPath(file.toString())
+                    .setCharset("ISO-8859-1"))
+            .build();
+    IllegalArgumentException fromFileProtoEx =
+        assertThrows(IllegalArgumentException.class, () -> SourceFile.fromProto(fileOnDiskProto));
+    assertThat(fromFileProtoEx).hasMessageThat().contains("Only US-ASCII and UTF-8 are supported.");
+
+    SourceFileProto zipEntryProto =
+        SourceFileProto.newBuilder()
+            .setFilename("a.js")
+            .setSourceKind(SourceFileProto.SourceKind.CODE)
+            .setZipEntry(
+                SourceFileProto.ZipEntryOnDisk.newBuilder()
+                    .setZipPath(emptyZipPath.toString())
+                    .setEntryName("a.js")
+                    .setCharset("UTF-16"))
+            .build();
+    IllegalArgumentException fromZipProtoEx =
+        assertThrows(IllegalArgumentException.class, () -> SourceFile.fromProto(zipEntryProto));
+    assertThat(fromZipProtoEx).hasMessageThat().contains("Only US-ASCII and UTF-8 are supported.");
   }
 
   private static String stringOfLength(int length) {
