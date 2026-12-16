@@ -1506,6 +1506,133 @@ public final class VariableReferenceCheckTest extends CompilerTestCase {
         """);
   }
 
+  @Test
+  public void testGetterOnlyPrivateAccessorAssignment_reportsError() {
+    testError(
+        """
+        class C {
+          get #ro() { return 1; }
+          write() {
+            this.#ro = 2;
+          }
+        }
+        """,
+        ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT);
+  }
+
+  @Test
+  public void testStaticGetterOnlyPrivateAccessorAssignment_reportsError() {
+    testError(
+        """
+        class C {
+          static get #ro() { return 1; }
+          static write() {
+            C.#ro = 2;
+          }
+        }
+        """,
+        ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT);
+  }
+
+  @Test
+  public void testGetterOnlyPrivateAccessorCompoundAndUpdate_reportsError() {
+    testError(
+        """
+        class C {
+          get #ro() { return 1; }
+          write() {
+            this.#ro += 1;
+          }
+        }
+        """,
+        ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT);
+    testError(
+        """
+        class C {
+          get #ro() { return 1; }
+          write() {
+            this.#ro++;
+          }
+        }
+        """,
+        ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT);
+  }
+
+  @Test
+  public void testGetterAndSetterPrivateAccessorAssignment_allowed() {
+    testSame(
+        """
+        class GetFirst {
+          get #rw() { return 1; }
+          set #rw(v) {}
+          write() {
+            this.#rw = 2;
+          }
+        }
+        class SetFirst {
+          set #rw(v) {}
+          get #rw() { return 1; }
+          write() {
+            this.#rw = 2;
+          }
+        }
+        """);
+  }
+
+  @Test
+  public void testInnerClassFieldShadowsOuterGetterOnlyAccessor_allowed() {
+    testSame(
+        """
+        class Outer {
+          get #x() { return 1; }
+          m() {
+            return class Inner {
+              #x = 2;
+              write() {
+                this.#x = 3;
+              }
+            };
+          }
+        }
+        """);
+  }
+
+  @Test
+  public void testInnerClassGetterOnlyAccessorShadowsOuterField_reportsError() {
+    testError(
+        """
+        class Outer {
+          #x = 1;
+          m() {
+            return class Inner {
+              get #x() { return 2; }
+              write() {
+                this.#x = 3;
+              }
+            };
+          }
+        }
+        """,
+        ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT);
+  }
+
+  @Test
+  public void testOuterWritableFieldAfterNestedClassWithGetterOnlyAccessor_allowed() {
+    testSame(
+        """
+        class Outer {
+          #x = 1;
+          m() {
+            class Inner {
+              get #x() { return 2; }
+            }
+            this.#x = 3;
+            return Inner;
+          }
+        }
+        """);
+  }
+
   /** Expects the JS to generate one bad-read error. */
   private void assertRedeclare(String js) {
     testWarning(js, REDECLARED_VARIABLE);

@@ -64,7 +64,8 @@ class VariableReferenceCheck implements CompilerPass {
   static final DiagnosticType ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT =
       DiagnosticType.error(
           "JSC_ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT",
-          "Invalid assignment to private method ''{0}''. Private methods cannot be reassigned.");
+          "Invalid assignment to private member ''{0}''. Private methods and getter-only private"
+              + " accessors cannot be assigned.");
 
   static final DiagnosticType REASSIGNED_CONSTANT =
       DiagnosticType.error("JSC_REASSIGNED_CONSTANT", "Constant reassigned: {0}");
@@ -493,13 +494,14 @@ class VariableReferenceCheck implements CompilerPass {
   }
 
   /**
-   * Checks classes for illegal assignments to private methods. Skips scripts without {@link
-   * Feature#PRIVATE_ELEMENTS}.
+   * Checks classes for illegal assignments to private methods and getter-only private accessors.
+   * Skips scripts without {@link Feature#PRIVATE_ELEMENTS}.
    */
   private final class PrivateMemberReferenceCheck implements NodeTraversal.Callback {
     // Stack of enclosing class private member scopes, innermost first. Maps each private member
-    // name (including `#`) to whether it is a private method (non-assignable).
-    private final Deque<Map<String, Boolean>> privateMemberIsMethodStack = new ArrayDeque<>();
+    // name (including `#`) to whether it is non-writable (a private method or getter-only
+    // accessor).
+    private final Deque<Map<String, Boolean>> nonWritablePrivateMembersStack = new ArrayDeque<>();
 
     @Override
     public boolean shouldTraverse(NodeTraversal t, Node n, Node parent) {
@@ -508,17 +510,27 @@ class VariableReferenceCheck implements CompilerPass {
         return features == null || features.contains(Feature.PRIVATE_ELEMENTS);
       }
       if (n.isClassMembers()) {
-        Map<String, Boolean> classPrivateMembers = null;
+        Map<String, Boolean> nonWritableMembers = null;
         for (Node member = n.getFirstChild(); member != null; member = member.getNext()) {
-          if (member.isPrivateIdentifier()) {
-            if (classPrivateMembers == null) {
-              classPrivateMembers = new LinkedHashMap<>();
-            }
-            classPrivateMembers.put(member.getString(), member.isMemberFunctionDef());
+          if (!member.isPrivateIdentifier()) {
+            continue;
+          }
+          if (nonWritableMembers == null) {
+            nonWritableMembers = new LinkedHashMap<>();
+          }
+          String name = member.getString();
+          switch (member.getToken()) {
+            case MEMBER_FUNCTION_DEF -> nonWritableMembers.put(name, true);
+            // A getter-only private accessor is non-writable unless paired with a setter.
+            case GETTER_DEF -> nonWritableMembers.putIfAbsent(name, true);
+            // Fields and setters (including getter+setter pairs) are writable.
+            case SETTER_DEF, MEMBER_FIELD_DEF -> nonWritableMembers.put(name, false);
+            default ->
+                throw new IllegalStateException("Unexpected private class member: " + member);
           }
         }
-        privateMemberIsMethodStack.addFirst(
-            classPrivateMembers != null ? classPrivateMembers : ImmutableMap.of());
+        nonWritablePrivateMembersStack.addFirst(
+            nonWritableMembers != null ? nonWritableMembers : ImmutableMap.of());
       }
       return true;
     }
@@ -526,15 +538,15 @@ class VariableReferenceCheck implements CompilerPass {
     @Override
     public void visit(NodeTraversal t, Node n, Node parent) {
       if (n.isClassMembers()) {
-        privateMemberIsMethodStack.removeFirst();
+        nonWritablePrivateMembersStack.removeFirst();
       } else if (n.isGetProp()
           && n.isPrivateIdentifier()
           && NodeUtil.isLValue(n)
           && !parent.isVanillaFor()) {
-        for (Map<String, Boolean> classPrivateMembers : privateMemberIsMethodStack) {
-          Boolean isMethod = classPrivateMembers.get(n.getString());
-          if (isMethod != null) {
-            if (isMethod) {
+        for (Map<String, Boolean> nonWritableMembers : nonWritablePrivateMembersStack) {
+          Boolean isNonWritable = nonWritableMembers.get(n.getString());
+          if (isNonWritable != null) {
+            if (isNonWritable) {
               compiler.report(JSError.make(n, ILLEGAL_PRIVATE_MEMBER_ASSIGNMENT, n.getString()));
             }
             break;
