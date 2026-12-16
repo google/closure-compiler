@@ -34,7 +34,9 @@ $jscomp.polyfill('Array.prototype.copyWithin', function(orig) {
    * @template VALUE
    */
   var polyfill = function(target, start, opt_end) {
-    var len = this.length;
+    var len = +this.length;
+    // Implements ToLength.
+    len = len > 0 ? Math.min(Math.floor(len), 9007199254740991) : 0;
     target = $jscomp.toIntegerOrInfinity(target);
     start = $jscomp.toIntegerOrInfinity(start);
     var end =

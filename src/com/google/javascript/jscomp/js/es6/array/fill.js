@@ -32,7 +32,9 @@ $jscomp.polyfill('Array.prototype.fill', function(orig) {
    * @suppress {reportUnknownTypes, strictPrimitiveOperators}
    */
   var polyfill = function(value, opt_start, opt_end) {
-    var length = this.length || 0;
+    var length = +this.length;
+    // Implements ToLength.
+    length = length > 0 ? Math.min(Math.floor(length), 9007199254740991) : 0;
     var start = $jscomp.toIntegerOrInfinity(opt_start);
     start = start < 0 ? Math.max(0, length + start) : Math.min(start, length);
     var end =

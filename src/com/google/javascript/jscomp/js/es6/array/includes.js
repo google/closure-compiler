@@ -38,7 +38,9 @@ $jscomp.polyfill('Array.prototype.includes', function(orig) {
     if (array instanceof String) {
       array = /** @type {!IArrayLike} */ (String(array));
     }
-    var len = array.length;
+    var len = +array.length;
+    // Implements ToLength.
+    len = len > 0 ? Math.min(Math.floor(len), 9007199254740991) : 0;
     var i = $jscomp.toIntegerOrInfinity(opt_fromIndex);
     if (i < 0) {
       i = Math.max(i + len, 0);
