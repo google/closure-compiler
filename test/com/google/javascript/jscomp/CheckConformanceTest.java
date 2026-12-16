@@ -4925,6 +4925,28 @@ public final class CheckConformanceTest extends CompilerTestCase {
         "Violation: Use of C.p is not allowed");
 
     testNoWarning(externs(externs), srcs("use(new D()?.p);"));
+    // Receivers narrowed to null or undefined short-circuit and must not trigger loose-type
+    // warnings.
+    testNoWarning(externs(externs), srcs("const x = null; use(x?.p);"));
+    testNoWarning(externs(externs), srcs("use(undefined?.p);"));
+    testNoWarning(externs(externs), srcs("use(undefined?.['p']);"));
+    testNoWarning(
+        externs(externs), srcs("/** @param {null|undefined} x */ function f(x) { use(x?.p); }"));
+    // Non-optional-chain null receivers and unresolved forward-declared receivers still report
+    // loose-type violations.
+    test(
+        externs(externs),
+        srcs("const x = null; use(x.p);"),
+        warning(TypeValidator.TYPE_MISMATCH_WARNING),
+        warning(CheckConformance.CONFORMANCE_POSSIBLE_VIOLATION));
+    testWarning(
+        externs(externs),
+        srcs("goog.forwardDeclare('Foo'); /** @param {!Foo} x */ function f(x) { use(x?.p); }"),
+        warning(CheckConformance.CONFORMANCE_POSSIBLE_VIOLATION));
+    testWarning(
+        externs(externs),
+        srcs("goog.forwardDeclare('Foo'); /** @param {?Foo} x */ function f(x) { use(x?.p); }"),
+        warning(CheckConformance.CONFORMANCE_POSSIBLE_VIOLATION));
 
     configuration =
         """
@@ -4942,6 +4964,8 @@ public final class CheckConformanceTest extends CompilerTestCase {
         "Violation: Use of C.p is not allowed");
 
     testNoWarning(externs(externs), srcs("use(new D()?.p);"));
+    testNoWarning(externs(externs), srcs("const x = null; use(x?.p);"));
+    testNoWarning(externs(externs), srcs("use(undefined?.p);"));
 
     configuration =
         """
@@ -4965,6 +4989,8 @@ public final class CheckConformanceTest extends CompilerTestCase {
         "Violation: Use of C.m is not allowed");
 
     testNoWarning(externs(externs), srcs("use(new C()?.m);"));
+    testNoWarning(externs(externs), srcs("const x = null; x?.m();"));
+    testNoWarning(externs(externs), srcs("undefined?.m();"));
   }
 
   @Test
@@ -5072,8 +5098,10 @@ public final class CheckConformanceTest extends CompilerTestCase {
     testWarning(code + "ns?.f('str');", CheckConformance.CONFORMANCE_VIOLATION);
     testWarning(code + "ns.f?.('str');", CheckConformance.CONFORMANCE_VIOLATION);
     testWarning(code + "ns?.f.call(null, 'str');", CheckConformance.CONFORMANCE_VIOLATION);
+    testWarning(code + "ns?.f?.call(null, 'str');", CheckConformance.CONFORMANCE_VIOLATION);
     testWarning(code + "(ns?.f).call(null, 'str');", CheckConformance.CONFORMANCE_VIOLATION);
     testNoWarning(code + "(ns?.f).call(null, 1);");
+    testNoWarning(code + "function getObj() { return {a: {f: ns.f}}; } getObj().a.f('str');");
   }
 
   @Test
@@ -5157,6 +5185,35 @@ public final class CheckConformanceTest extends CompilerTestCase {
         CheckConformance.CONFORMANCE_VIOLATION,
         "Violation: BanCreateDom Message");
 
+    testWarning(
+        externs(externs),
+        srcs(
+            """
+            /** @param {?goog.dom.DomHelper} helper */
+            function f(helper) { helper.createDom?.('iframe', {'src': src}); }
+            """),
+        CheckConformance.CONFORMANCE_VIOLATION,
+        "Violation: BanCreateDom Message");
+
+    testWarning(
+        externs(externs),
+        srcs(
+            """
+            /** @param {?{helper: !goog.dom.DomHelper}} ctx */
+            function f(ctx) { (ctx?.helper).createDom('iframe', {'src': src}); }
+            """),
+        CheckConformance.CONFORMANCE_VIOLATION,
+        "Violation: BanCreateDom Message");
+
+    testNoWarning(externs(externs), srcs("const x = null; x?.createDom('iframe', {'src': src});"));
+
+    // Only a type mismatch warning (no conformance violation) when the optional-chain receiver
+    // strips to empty.
+    testWarning(
+        externs(externs),
+        srcs("const ctx = null; (ctx?.helper).createDom('iframe', {'src': src});"),
+        warning(TypeValidator.TYPE_MISMATCH_WARNING));
+
     testNoWarning(
         externs(externs),
         srcs(
@@ -5165,7 +5222,8 @@ public final class CheckConformanceTest extends CompilerTestCase {
             function f(helper) { helper?.createDom('iframe', {'class': src}); }
             """));
 
-    // Null stripping only applies to ?. calls; plain calls on a nullable helper are unchanged.
+    // Null stripping only applies to ?. calls or ?. receivers; plain calls on a nullable helper are
+    // unchanged.
     testNoWarning(
         externs(externs),
         srcs(
@@ -5249,6 +5307,43 @@ public final class CheckConformanceTest extends CompilerTestCase {
 
     testWarning(
         externs(externs),
+        srcs(
+            """
+            /** @param {?Element} e */
+            function f(e) { e.attr?.('src', 'xxx'); }
+            """),
+        CheckConformance.CONFORMANCE_VIOLATION,
+        "Violation: BanSettingAttributes Message");
+
+    testWarning(
+        externs(externs),
+        srcs(
+            """
+            /** @param {?{el: !Element}} ctx */
+            function f(ctx) { (ctx?.el).attr('src', 'xxx'); }
+            """),
+        CheckConformance.CONFORMANCE_VIOLATION,
+        "Violation: BanSettingAttributes Message");
+
+    // Null stripping only applies to ?. calls or ?. receivers; plain calls on a nullable Element
+    // are unchanged.
+    testNoWarning(
+        externs(externs),
+        srcs(
+            """
+            /** @param {?Element} e */
+            function f(e) { e.attr('src', 'xxx'); }
+            """));
+
+    // Only a type mismatch warning (no conformance violation) when the optional-chain receiver
+    // strips to empty.
+    testWarning(
+        externs(externs),
+        srcs("const ctx = null; (ctx?.el).attr('src', 'xxx');"),
+        warning(TypeValidator.TYPE_MISMATCH_WARNING));
+
+    testWarning(
+        externs(externs),
         srcs("(new Element).attr?.('src', 'xxx');"),
         CheckConformance.CONFORMANCE_VIOLATION,
         "Violation: BanSettingAttributes Message");
@@ -5281,6 +5376,16 @@ public final class CheckConformanceTest extends CompilerTestCase {
     testWarning(
         externs(externs),
         srcs("(new Document).execCommand?.('insertHtml', false, 'xxx')"),
+        CheckConformance.CONFORMANCE_VIOLATION,
+        "Violation: BanExecCommand message");
+
+    testWarning(
+        externs(externs),
+        srcs(
+            """
+            /** @param {?Document} doc */
+            function f(doc) { doc?.execCommand('insertHtml', false, 'xxx'); }
+            """),
         CheckConformance.CONFORMANCE_VIOLATION,
         "Violation: BanExecCommand message");
 

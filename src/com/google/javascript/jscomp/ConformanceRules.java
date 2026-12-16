@@ -52,7 +52,6 @@ import com.google.javascript.rhino.IR;
 import com.google.javascript.rhino.JSDocInfo;
 import com.google.javascript.rhino.JSTypeExpression;
 import com.google.javascript.rhino.Node;
-import com.google.javascript.rhino.QualifiedName;
 import com.google.javascript.rhino.Token;
 import com.google.javascript.rhino.jstype.EnumElementType;
 import com.google.javascript.rhino.jstype.FunctionType;
@@ -683,15 +682,12 @@ public final class ConformanceRules {
        * <p>These could be a precondition, but they don't usually need to be checked. Since they're
        * kind of expensive, it's cheaper overall to defer them.
        */
-      Node qname = ConformanceUtil.asQualifiedName(n);
-      if (qname == null
-          || NodeUtil.isInSyntheticScript(n)
-          || !isRootOfQualifiedNameGlobal(t, qname)) {
+      if (NodeUtil.isInSyntheticScript(n) || !isRootOfQualifiedNameGlobal(t, n)) {
         return ConformanceResult.CONFORMANCE;
       }
 
       for (int i = this.qualifiedNames.size() - 1; i >= 0; i--) {
-        if (qname.matchesQualifiedName(this.qualifiedNames.get(i))) {
+        if (ConformanceUtil.matchesQualifiedName(n, this.qualifiedNames.get(i))) {
           return ConformanceResult.VIOLATION;
         }
       }
@@ -700,7 +696,8 @@ public final class ConformanceRules {
     }
 
     private static boolean isRootOfQualifiedNameGlobal(NodeTraversal t, Node n) {
-      String rootName = NodeUtil.getRootOfQualifiedName(n).getQualifiedName();
+      String rootName =
+          ConformanceUtil.getRootOfNormalOrOptChainQualifiedName(n).getQualifiedName();
       Var v = t.getScope().getVar(rootName);
       // TODO(b/189382837): Turn the nullness check back into an assertion once the bug is fixed.
       return v != null && v.isGlobal();
@@ -825,7 +822,11 @@ public final class ConformanceRules {
       if (foundType == null) {
         return ConformanceResult.CONFORMANCE;
       }
-      foundType = foundType.restrictByNotNullOrUndefined();
+      JSType restrictedType = foundType.restrictByNotNullOrUndefined();
+      if (NodeUtil.isOptChainGet(n) && !foundType.isNoType() && restrictedType.isNoType()) {
+        return ConformanceResult.CONFORMANCE;
+      }
+      foundType = restrictedType;
 
       for (JSType checkType : checkTypes) {
         ConformanceResult result = this.matchTypes(foundType, checkType);
@@ -987,28 +988,22 @@ public final class ConformanceRules {
     }
 
     /**
-     * Returns {@code n} if it is a qualified name, a detached copy of the name it reads with any
-     * optional chaining removed (e.g. {@code a.b.c} for {@code a?.b.c}), or null if it is neither.
+     * Gets the root node of a normal or optional-chain qualified name (e.g. {@code a} for {@code
+     * a?.b.c} or {@code (a?.b).c}). Must end at {@code NAME}, {@code THIS}, or {@code SUPER}.
      */
-    static @Nullable Node asQualifiedName(Node n) {
-      if (n.isQualifiedName()) {
-        return n;
+    static Node getRootOfNormalOrOptChainQualifiedName(Node qName) {
+      for (Node current = qName; true; current = current.getFirstChild()) {
+        if (current.isName() || current.isThis() || current.isSuper()) {
+          return current;
+        }
+        checkState(
+            NodeUtil.isNormalOrOptChainGetProp(current), "Not a getprop node: (%s)", current);
       }
-      if (!NodeUtil.isNormalOrOptChainGetProp(n)) {
-        return null;
-      }
-      Node owner = asQualifiedName(n.getFirstChild());
-      if (owner == null) {
-        return null;
-      }
-      // Only the original AST node needs copying; a rebuilt owner is already detached.
-      return IR.getprop(owner.getParent() != null ? owner.cloneTree() : owner, n.getString());
     }
 
     /**
      * Whether {@code n} would be a qualified name with any optional chaining removed, e.g. {@code
-     * a?.b.c} or {@code (a?.b).c}. Cheaper than {@link #asQualifiedName} since it doesn't build a
-     * new node.
+     * a?.b.c} or {@code (a?.b).c}.
      */
     static boolean isNormalOrOptChainQualifiedName(Node n) {
       while (NodeUtil.isNormalOrOptChainGetProp(n)) {
@@ -1017,10 +1012,19 @@ public final class ConformanceRules {
       return n.isQualifiedName();
     }
 
-    /** Whether {@code n} reads {@code name}, looking through any optional chaining. */
-    static boolean matchesQualifiedName(QualifiedName name, Node n) {
-      Node qname = asQualifiedName(n);
-      return qname != null && name.matches(qname);
+    /**
+     * Returns whether {@code n} matches qualified name {@code qname}, looking through any optional
+     * chaining (e.g. {@code a?.b.c} or {@code (a?.b).c} matches {@code a.b.c}).
+     */
+    static boolean matchesQualifiedName(Node n, Node qname) {
+      while (qname.isGetProp()) {
+        if (!NodeUtil.isNormalOrOptChainGetProp(n) || !n.getString().equals(qname.getString())) {
+          return false;
+        }
+        n = n.getFirstChild();
+        qname = qname.getFirstChild();
+      }
+      return n.matchesQualifiedName(qname);
     }
 
     static boolean isLooseType(JSType type) {
@@ -1267,20 +1271,19 @@ public final class ConformanceRules {
 
     @Override
     protected ConformanceResult checkConformance(NodeTraversal t, Node n) {
-      Node target = ConformanceUtil.isCallTarget(n) ? ConformanceUtil.asQualifiedName(n) : null;
-      if (target != null) {
+      if (ConformanceUtil.isCallTarget(n)) {
         // TODO(johnlenz): restrict to global names
         for (int i = 0; i < restrictions.size(); i++) {
           Restriction r = restrictions.get(i);
 
-          if (target.matchesQualifiedName(r.name)) {
+          if (ConformanceUtil.matchesQualifiedName(n, r.name)) {
             if (!ConformanceUtil.validateCall(
                 compiler, n.getParent(), r.restrictedCallType, false)) {
               return ConformanceResult.VIOLATION;
             }
-          } else if (target.isGetProp()
-              && target.getString().equals("call")
-              && target.getFirstChild().matchesQualifiedName(r.name)) {
+          } else if (NodeUtil.isNormalOrOptChainGetProp(n)
+              && n.getString().equals("call")
+              && ConformanceUtil.matchesQualifiedName(n.getFirstChild(), r.name)) {
             if (!ConformanceUtil.validateCall(
                 compiler, n.getParent(), r.restrictedCallType, true)) {
               return ConformanceResult.VIOLATION;
@@ -2476,8 +2479,8 @@ public final class ConformanceRules {
     }
   }
 
-  private static final QualifiedName GOOG_DOM = QualifiedName.of("goog.dom");
-  private static final QualifiedName GOOG_DOM_TAGNAME = QualifiedName.of("goog.dom.TagName");
+  private static final Node GOOG_DOM = IR.getprop(IR.name("goog"), "dom");
+  private static final Node GOOG_DOM_TAGNAME = IR.getprop(IR.name("goog"), "dom", "TagName");
 
   /**
    * Bans {@code document.createElement} and similar methods with string literal parameter specified
@@ -2528,7 +2531,7 @@ public final class ConformanceRules {
       }
 
       Node srcObj = target.getFirstChild();
-      if (ConformanceUtil.matchesQualifiedName(GOOG_DOM, srcObj)) {
+      if (ConformanceUtil.matchesQualifiedName(srcObj, GOOG_DOM)) {
         return ConformanceResult.VIOLATION;
       }
       JSType type = srcObj.getJSType();
@@ -2666,7 +2669,7 @@ public final class ConformanceRules {
       if (tag.isStringLit()) {
         return ImmutableSet.of(tag.getString().toLowerCase(Locale.ROOT));
       } else if (NodeUtil.isNormalOrOptChainGetProp(tag)
-          && ConformanceUtil.matchesQualifiedName(GOOG_DOM_TAGNAME, tag.getFirstChild())) {
+          && ConformanceUtil.matchesQualifiedName(tag.getFirstChild(), GOOG_DOM_TAGNAME)) {
         return ImmutableSet.of(tag.getString().toLowerCase(Locale.ROOT));
       }
       // TODO(jakubvrana): Support union, e.g. {!TagName<!HTMLDivElement>|!TagName<!HTMLBRElement>}.
@@ -2776,15 +2779,15 @@ public final class ConformanceRules {
       }
 
       Node srcObj = target.getFirstChild();
-      if (ConformanceUtil.matchesQualifiedName(GOOG_DOM, srcObj)) {
+      if (ConformanceUtil.matchesQualifiedName(srcObj, GOOG_DOM)) {
         return true;
       }
       JSType type = srcObj.getJSType();
       if (type == null) {
         return false;
       }
-      if (n.isOptChainCall() || target.isOptChainGetProp()) {
-        // Only for ?. calls, whose receivers are usually nullable; plain calls are unchanged.
+      if (n.isOptChainCall() || target.isOptChainGetProp() || NodeUtil.isOptChainNode(srcObj)) {
+        // Only for ?. calls or ?. receivers, which are usually nullable; plain calls are unchanged.
         type = type.restrictByNotNullOrUndefined();
       }
       if (type.equals(domHelperType)) {
@@ -3185,12 +3188,15 @@ public final class ConformanceRules {
       if (!NodeUtil.isNormalOrOptChainGetProp(target)) {
         return Optional.absent();
       }
-      JSType type = target.getFirstChild().getJSType();
+      Node receiver = target.getFirstChild();
+      JSType type = receiver.getJSType();
       if (type == null) {
         return Optional.absent();
       }
-      if (node.isOptChainCall() || target.isOptChainGetProp()) {
-        // Only for ?. calls, whose receivers are usually nullable; plain calls are unchanged.
+      if (node.isOptChainCall()
+          || target.isOptChainGetProp()
+          || NodeUtil.isOptChainNode(receiver)) {
+        // Only for ?. calls or ?. receivers, which are usually nullable; plain calls are unchanged.
         type = type.restrictByNotNullOrUndefined();
       }
       if (type.isEmptyType()) {
