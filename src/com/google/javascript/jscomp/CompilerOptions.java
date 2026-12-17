@@ -2115,10 +2115,12 @@ public class CompilerOptions {
   }
 
   /**
-   * Disables emitting public class fields natively, forcing them to be transpiled into constructor
-   * assignments.
+   * Disables emitting class fields natively, forcing them to be transpiled.
+   *
+   * <p>TODO(b/236744850): Also transpile private class elements when this is enabled so public and
+   * private field initializers continue to run in declaration order.
    */
-  public void setTranspilePublicClassFields(boolean transpile) {
+  public void setTranspileClassFields(boolean transpile) {
     if (transpile) {
       setOutputFeatureSet(getOutputFeatureSet().without(FeatureSet.Feature.PUBLIC_CLASS_FIELDS));
     } else {
@@ -2126,7 +2128,7 @@ public class CompilerOptions {
     }
   }
 
-  public boolean getTranspilePublicClassFields() {
+  public boolean getTranspileClassFields() {
     return !getOutputFeatureSet().has(FeatureSet.Feature.PUBLIC_CLASS_FIELDS);
   }
 

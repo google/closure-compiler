@@ -673,7 +673,7 @@ public final class ES2022IntegrationTest extends IntegrationTestCase {
     // initializers still run in declaration order. So `#b` reads `a` after `a = 1` has run, and
     // `new C().getB()` returns 1, as in the input.
     CompilerOptions options = createCompilerOptions();
-    options.setTranspilePublicClassFields(true);
+    options.setTranspileClassFields(true);
     externs = ImmutableList.of(new TestExternsBuilder().addConsole().buildExternsFile("externs"));
 
     // TODO(b/236744850): Lowering only the public fields changes the initializer order.
@@ -681,7 +681,7 @@ public final class ES2022IntegrationTest extends IntegrationTestCase {
     //   field, and fields are initialized before the constructor body runs.
     // Why it's a bug: `#b` reads `this.a` before `this.a = 1` runs, so `new C().getB()` returns
     //   undefined instead of 1.
-    // In a full build: only when a tool calls `setTranspilePublicClassFields(true)`. No flag sets
+    // In a full build: only when a tool calls `setTranspileClassFields(true)`. No flag sets
     //   it, and no output language lowers public fields but keeps private ones.
     test(
         options,
