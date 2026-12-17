@@ -1294,6 +1294,136 @@ public final class RenamePropertiesTest extends CompilerTestCase {
         """);
   }
 
+  @Test
+  public void testConstructorProperty_computedKeysAndBodyInClass() {
+    // Default EXTERNS omits `constructor`.
+    // TODO(b/597784024): `constructor` references visited before `MEMBER_FUNCTION_DEF`
+    // ("constructor") are renamed to `.a` while references visited afterward stay `constructor`.
+    test(
+        """
+        class C {
+          [x.constructor]() {}
+          [x.constructor] = y.constructor;
+          constructor() {
+            use(this.constructor);
+          }
+          toString() {
+            return this.constructor;
+          }
+        }
+        use(new C().constructor);
+        """,
+        """
+        class C {
+          [x.a]() {}
+          [x.a] = y.a;
+          constructor() {
+            use(this.a);
+          }
+          toString() {
+            return this.constructor;
+          }
+        }
+        use((new C()).constructor);
+        """);
+  }
+
+  @Test
+  public void testConstructorProperty_renamePropertyCalls() {
+    // Default EXTERNS omits `constructor`.
+    // TODO(b/597784024): `JSCompiler_renameProperty('constructor')` before `constructor() {}`
+    // inserts `"constructor"` into `propertyMap`, renaming both calls to `'a'` while leaving
+    // `this.constructor` after `constructor() {}` unrenamed.
+    test(
+        """
+        class C {
+          [JSCompiler_renameProperty('constructor')]() {}
+          constructor() {}
+          toString() {
+            return this.constructor;
+          }
+        }
+        use(JSCompiler_renameProperty('constructor'));
+        """,
+        """
+        class C {
+          ['a']() {}
+          constructor() {}
+          toString() {
+            return this.constructor;
+          }
+        }
+        use('a');
+        """);
+
+    // When `JSCompiler_renameProperty('constructor')` appears only after `constructor() {}`,
+    // `"constructor"` is already in `externedNames` and stays unrenamed.
+    test(
+        """
+        class C {
+          constructor() {}
+          toString() {
+            return this.constructor;
+          }
+        }
+        use(JSCompiler_renameProperty('constructor'));
+        """,
+        """
+        class C {
+          constructor() {}
+          toString() {
+            return this.constructor;
+          }
+        }
+        use('constructor');
+        """);
+  }
+
+  @Test
+  public void testConstructorProperty_withoutEs6Constructor() {
+    // Default EXTERNS omits `constructor`.
+    // TODO(b/597784024): `constructor` should not be renamed even when no ES6 `constructor() {}`
+    // is present.
+    test(
+        """
+        function F() {}
+        use(F.prototype.constructor);
+        use(JSCompiler_renameProperty('constructor'));
+        """,
+        """
+        function F() {}
+        use(F.prototype.a);
+        use('a');
+        """);
+
+    // TODO(b/597784024): Static `constructor` methods and `.constructor` accesses on classes
+    // without an explicit ES6 `constructor() {}` should not be renamed.
+    test(
+        """
+        class C {
+          static constructor() {}
+        }
+        use(new C().constructor);
+        """,
+        """
+        class C {
+          static a() {}
+        }
+        use((new C()).a);
+        """);
+
+    // TODO(b/597784024): Object literal `constructor` methods should not be renamed.
+    test(
+        """
+        const o = { constructor() {} };
+        use(o.constructor);
+        """,
+        """
+        const o = { a() {} };
+        use(o.a);
+        """);
+  }
+
   private Compiler compileChunks(String externs, JSChunk[] chunks) {
     SourceFile externsInput = SourceFile.fromCode("externs", externs);
 
