@@ -1378,6 +1378,54 @@ public final class ES2022IntegrationTest extends IntegrationTestCase {
   }
 
   @Test
+  public void privateClassMembers_superReflectPolyfillInjection_knownBug() {
+    // Expected behavior: lowering `super.a = v` and `super.b` inside a private method to
+    // `Reflect.set` and `Reflect.get` on ES5 output with `--rewrite_polyfills=true` injects
+    // `es6/reflect/get` and `es6/reflect/set`, while ES2021 output needs neither.
+    //
+    // TODO(b/596105420): Inject `es6/reflect/get` and `es6/reflect/set` for ES5 private `super`
+    // accesses.
+    // Current behavior: `InjectTranspilationRuntimeLibraries` and `RewritePolyfills` run before
+    //   `Es6NormalizeClasses`, so the output calls `Reflect.get` and `Reflect.set` without
+    //   injecting either polyfill.
+    // Why it's a bug: ES5 runtimes without native `Reflect` fail at runtime with `ReferenceError`
+    //   or `TypeError`.
+    CompilerOptions options = createCompilerOptions();
+    // Avoids the separate `@const Reflect` validity crash pinned in
+    // `privateClassMembers_superReadWithConstReflectExterns_knownBug` (b/236744850).
+    options.setDevMode(DevMode.OFF);
+    options.setRewritePolyfills(true);
+    String src =
+        """
+        class Base {}
+        class Sub extends Base {
+          #m(v) {
+            super.a = v;
+            return super.b;
+          }
+        }
+        """;
+
+    options.setLanguageOut(LanguageMode.ECMASCRIPT5);
+    Compiler es5Compiler = compile(options, src);
+    assertThat(es5Compiler.getErrors()).isEmpty();
+    assertThat(es5Compiler.getWarnings()).isEmpty();
+    assertThat(es5Compiler.toSource()).contains("Reflect.get(");
+    assertThat(es5Compiler.toSource()).contains("Reflect.set(");
+    assertThat(es5Compiler.getRuntimeJsLibManager().getInjectedLibraries())
+        .containsNoneOf("es6/reflect/get", "es6/reflect/set");
+
+    options.setLanguageOut(LanguageMode.ECMASCRIPT_2021);
+    Compiler es2021Compiler = compile(options, src);
+    assertThat(es2021Compiler.getErrors()).isEmpty();
+    assertThat(es2021Compiler.getWarnings()).isEmpty();
+    assertThat(es2021Compiler.toSource()).contains("Reflect.get(");
+    assertThat(es2021Compiler.toSource()).contains("Reflect.set(");
+    assertThat(es2021Compiler.getRuntimeJsLibManager().getInjectedLibraries())
+        .containsNoneOf("es6/reflect/get", "es6/reflect/set");
+  }
+
+  @Test
   public void privateClassMembers_nativeOutputWithAdvancedOptimizations_knownBug() {
     // Expected behavior: when private elements are not lowered, ADVANCED optimizations keep the
     // private members in `C` and rename them to other private names. Private names are valid only

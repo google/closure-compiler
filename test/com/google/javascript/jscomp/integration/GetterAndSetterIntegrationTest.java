@@ -16,8 +16,11 @@
 
 package com.google.javascript.jscomp.integration;
 
+import static com.google.common.truth.Truth.assertThat;
+
 import com.google.common.collect.ImmutableList;
 import com.google.javascript.jscomp.CompilationLevel;
+import com.google.javascript.jscomp.Compiler;
 import com.google.javascript.jscomp.CompilerOptions;
 import com.google.javascript.jscomp.CompilerOptions.DevMode;
 import com.google.javascript.jscomp.CompilerOptions.LanguageMode;
@@ -2026,5 +2029,144 @@ public final class GetterAndSetterIntegrationTest extends IntegrationTestCase {
         f.b = 2;
         alert(f.b);
         """);
+  }
+
+  @Test
+  public void testSuperGetterAndSetter_es5ReflectPolyfillInjection_knownBug() {
+    // Expected behavior: lowering `super.g` and `super.g = v` to `Reflect.get` and `Reflect.set`
+    // on ES5 output with `--rewrite_polyfills=true` injects `es6/reflect/get` and
+    // `es6/reflect/set`.
+    //
+    // TODO(b/596105420): Inject `es6/reflect/get` and `es6/reflect/set` for ES5 super accesses.
+    // Current behavior: `InjectTranspilationRuntimeLibraries` and `RewritePolyfills` run before
+    //   `Es6ConvertSuper`, so the output calls `Reflect.get` and `Reflect.set` without injecting
+    //   either polyfill.
+    // Why it's a bug: ES5 runtimes without native `Reflect` fail at runtime with `ReferenceError`
+    //   or `TypeError`.
+    CompilerOptions options = createCompilerOptions();
+    options.setLanguageOut(LanguageMode.ECMASCRIPT5);
+    options.setRewritePolyfills(true);
+    String src =
+        """
+        class A {
+          /** @return {number} */
+          get g() { return 1; }
+          /** @param {number} v */
+          set g(v) { alert(v); }
+        }
+        class B extends A {
+          /** @override @return {number} */
+          get g() { return super.g; }
+          /** @override @param {number} v */
+          set g(v) { super.g = v; }
+        }
+        const b = new B();
+        b.g = 2;
+        alert(b.g);
+        """;
+
+    Compiler compiler = compile(options, src);
+
+    assertThat(compiler.getErrors()).isEmpty();
+    assertThat(compiler.getWarnings()).isEmpty();
+    assertThat(compiler.toSource()).contains("Reflect.get(");
+    assertThat(compiler.toSource()).contains("Reflect.set(");
+    assertThat(compiler.getRuntimeJsLibManager().getInjectedLibraries())
+        .containsNoneOf("es6/reflect/get", "es6/reflect/set");
+  }
+
+  @Test
+  public void testSuperGetterAndSetter_es5NoReflectPolyfillWhenRewritePolyfillsDisabled() {
+    CompilerOptions options = createCompilerOptions();
+    options.setLanguageOut(LanguageMode.ECMASCRIPT5);
+    options.setRewritePolyfills(false);
+    String src =
+        """
+        class A {
+          /** @return {number} */
+          get g() { return 1; }
+          /** @param {number} v */
+          set g(v) { alert(v); }
+        }
+        class B extends A {
+          /** @override @return {number} */
+          get g() { return super.g; }
+          /** @override @param {number} v */
+          set g(v) { super.g = v; }
+        }
+        const b = new B();
+        b.g = 2;
+        alert(b.g);
+        """;
+
+    Compiler compiler = compile(options, src);
+
+    assertThat(compiler.getErrors()).isEmpty();
+    assertThat(compiler.getWarnings()).isEmpty();
+    assertThat(compiler.toSource()).contains("Reflect.get(");
+    assertThat(compiler.toSource()).contains("Reflect.set(");
+    assertThat(compiler.getRuntimeJsLibManager().getInjectedLibraries())
+        .containsNoneOf("es6/reflect/get", "es6/reflect/set");
+  }
+
+  @Test
+  public void testSuperGetterAndSetter_es2015NoReflectPolyfill() {
+    CompilerOptions options = createCompilerOptions();
+    options.setLanguageOut(LanguageMode.ECMASCRIPT_2015);
+    options.setRewritePolyfills(true);
+    String src =
+        """
+        class A {
+          /** @return {number} */
+          get g() { return 1; }
+          /** @param {number} v */
+          set g(v) { alert(v); }
+        }
+        class B extends A {
+          /** @override @return {number} */
+          get g() { return super.g; }
+          /** @override @param {number} v */
+          set g(v) { super.g = v; }
+        }
+        const b = new B();
+        b.g = 2;
+        alert(b.g);
+        """;
+
+    Compiler compiler = compile(options, src);
+
+    assertThat(compiler.getErrors()).isEmpty();
+    assertThat(compiler.getWarnings()).isEmpty();
+    assertThat(compiler.getRuntimeJsLibManager().getInjectedLibraries())
+        .containsNoneOf("es6/reflect/get", "es6/reflect/set");
+  }
+
+  @Test
+  public void testSuperMethodCallOnly_es5NoReflectPolyfill() {
+    CompilerOptions options = createCompilerOptions();
+    options.setLanguageOut(LanguageMode.ECMASCRIPT5);
+    options.setRewritePolyfills(true);
+    String src =
+        """
+        class A {
+          /** @return {number} */
+          m() { return 1; }
+        }
+        class B extends A {
+          constructor() {
+            super();
+          }
+          /** @override @return {number} */
+          m() { return super.m() + 1; }
+        }
+        alert(new B().m());
+        """;
+
+    Compiler compiler = compile(options, src);
+
+    assertThat(compiler.getErrors()).isEmpty();
+    assertThat(compiler.getWarnings()).isEmpty();
+    assertThat(compiler.getRuntimeJsLibManager().getInjectedLibraries())
+        .containsNoneOf("es6/reflect/get", "es6/reflect/set");
   }
 }
