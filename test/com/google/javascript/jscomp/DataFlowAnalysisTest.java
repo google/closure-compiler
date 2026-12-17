@@ -30,6 +30,7 @@ import com.google.javascript.rhino.InputId;
 import com.google.javascript.rhino.Node;
 import com.google.javascript.rhino.Token;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
@@ -787,6 +788,33 @@ public final class DataFlowAnalysisTest {
                 }
                 """))
         .isEmpty();
+  }
+
+  @Test
+  public void testEscapedUnnormalizedBlocklessArrowBody() {
+    // TODO(b/597785825): should contain "x"
+    assertThat(computeEscapedLocalNames("function f() { let x = 1; return () => x; }")).isEmpty();
+    assertThat(computeEscapedLocalNames("function f() { let x = 1; return () => { return x; }; }"))
+        .containsExactly("x");
+    assertThat(computeEscapedLocalNames("function f() { let x = 1; return () => x + 1; }"))
+        .containsExactly("x");
+    assertThat(computeEscapedLocalNames("function f() { let x = 1; return (x) => x; }")).isEmpty();
+  }
+
+  @Test
+  public void testNotEscapedInnerFunctionName() {
+    assertThat(computeEscapedLocalNames("function f() { function foo() {} return foo; }"))
+        .isEmpty();
+    assertThat(computeEscapedLocalNames("function f() { let foo = 1; return function foo() {}; }"))
+        .isEmpty();
+  }
+
+  private Set<String> computeEscapedLocalNames(String src) {
+    Set<String> names = new LinkedHashSet<>();
+    for (Var var : computeEscapedLocals(src)) {
+      names.add(var.getName());
+    }
+    return names;
   }
 
   // test computeEscaped helper method that returns the liveness analysis performed by the
