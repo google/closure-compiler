@@ -506,6 +506,162 @@ public class FunctionTypeTest extends BaseJSTypeTestCase {
   }
 
   @Test
+  public void testCallBindApplySignatures_unknownThisType() {
+    FunctionType fn =
+        FunctionType.builder(registry)
+            .withTypeOfThis(UNKNOWN_TYPE)
+            .withParameters(registry.createParameters(STRING_TYPE))
+            .withReturnType(BOOLEAN_TYPE)
+            .build();
+
+    FunctionType callFn = fn.getPropertyType("call").toMaybeFunctionType();
+    FunctionType bindFn = fn.getPropertyType("bind").toMaybeFunctionType();
+    FunctionType applyFn = fn.getPropertyType("apply").toMaybeFunctionType();
+
+    JSType callThisParam = callFn.getParameters().get(0).getJSType();
+    JSType bindThisParam = bindFn.getParameters().get(0).getJSType();
+    JSType applyThisParam = applyFn.getParameters().get(0).getJSType();
+
+    // TODO(b/597784412): call and bind should match apply (bare ?, not explicitly voidable).
+    assertThat(callThisParam.toString()).isEqualTo("(?|undefined)");
+    assertThat(callThisParam.isExplicitlyVoidable()).isTrue();
+    assertThat(bindThisParam.toString()).isEqualTo("(?|undefined)");
+    assertThat(bindThisParam.isExplicitlyVoidable()).isTrue();
+    assertThat(callFn.toString()).isEqualTo("function((?|undefined), string): boolean");
+    assertThat(bindFn.toString())
+        .isEqualTo("function((?|undefined), string=): function(...?): boolean");
+
+    assertThat(applyThisParam).isSameInstanceAs(UNKNOWN_TYPE);
+    assertThat(applyThisParam.isExplicitlyVoidable()).isFalse();
+    assertThat(applyFn.toString()).isEqualTo("function(?=, (Object|null)=): boolean");
+  }
+
+  @Test
+  public void testCallBindApplySignatures_unknownThisType_zeroParams() {
+    FunctionType fn =
+        FunctionType.builder(registry)
+            .withTypeOfThis(UNKNOWN_TYPE)
+            .withParameters(registry.createParameters())
+            .withReturnType(BOOLEAN_TYPE)
+            .build();
+
+    FunctionType callFn = fn.getPropertyType("call").toMaybeFunctionType();
+    FunctionType bindFn = fn.getPropertyType("bind").toMaybeFunctionType();
+    FunctionType applyFn = fn.getPropertyType("apply").toMaybeFunctionType();
+
+    JSType callThisParam = callFn.getParameters().get(0).getJSType();
+    JSType bindThisParam = bindFn.getParameters().get(0).getJSType();
+    JSType applyThisParam = applyFn.getParameters().get(0).getJSType();
+
+    // TODO(b/597784412): call and bind should match apply (bare ?, not explicitly voidable).
+    assertThat(callThisParam.toString()).isEqualTo("(?|undefined)");
+    assertThat(callThisParam.isExplicitlyVoidable()).isTrue();
+    assertThat(bindThisParam.toString()).isEqualTo("(?|undefined)");
+    assertThat(bindThisParam.isExplicitlyVoidable()).isTrue();
+    assertThat(callFn.toString()).isEqualTo("function(?=): boolean");
+    assertThat(bindFn.toString()).isEqualTo("function((?|undefined)): function(...?): boolean");
+
+    assertThat(applyThisParam).isSameInstanceAs(UNKNOWN_TYPE);
+    assertThat(applyThisParam.isExplicitlyVoidable()).isFalse();
+    assertThat(applyFn.toString()).isEqualTo("function(?=, (Object|null)=): boolean");
+  }
+
+  @Test
+  public void testCallBindApplySignatures_checkedUnknownThisType() {
+    FunctionType fn =
+        FunctionType.builder(registry)
+            .withTypeOfThis(CHECKED_UNKNOWN_TYPE)
+            .withParameters(registry.createParameters(STRING_TYPE))
+            .withReturnType(BOOLEAN_TYPE)
+            .build();
+
+    FunctionType callFn = fn.getPropertyType("call").toMaybeFunctionType();
+    FunctionType bindFn = fn.getPropertyType("bind").toMaybeFunctionType();
+    FunctionType applyFn = fn.getPropertyType("apply").toMaybeFunctionType();
+
+    JSType callThisParam = callFn.getParameters().get(0).getJSType();
+    JSType bindThisParam = bindFn.getParameters().get(0).getJSType();
+    JSType applyThisParam = applyFn.getParameters().get(0).getJSType();
+
+    // TODO(b/597784412): call and bind should match apply (bare ??, not explicitly voidable).
+    assertThat(callThisParam.toString()).isEqualTo("(??|undefined)");
+    assertThat(callThisParam.isExplicitlyVoidable()).isTrue();
+    assertThat(bindThisParam.toString()).isEqualTo("(??|undefined)");
+    assertThat(bindThisParam.isExplicitlyVoidable()).isTrue();
+    assertThat(callFn.toString()).isEqualTo("function((??|undefined), string): boolean");
+    assertThat(bindFn.toString())
+        .isEqualTo("function((??|undefined), string=): function(...?): boolean");
+
+    assertThat(applyThisParam).isSameInstanceAs(CHECKED_UNKNOWN_TYPE);
+    assertThat(applyThisParam.isExplicitlyVoidable()).isFalse();
+    assertThat(applyFn.toString()).isEqualTo("function(??=, (Object|null)=): boolean");
+  }
+
+  @Test
+  public void testCallBindApplySignatures_allThisType() {
+    FunctionType fn =
+        FunctionType.builder(registry)
+            .withTypeOfThis(ALL_TYPE)
+            .withParameters(registry.createParameters(STRING_TYPE))
+            .withReturnType(BOOLEAN_TYPE)
+            .build();
+
+    FunctionType callFn = fn.getPropertyType("call").toMaybeFunctionType();
+    FunctionType bindFn = fn.getPropertyType("bind").toMaybeFunctionType();
+    FunctionType applyFn = fn.getPropertyType("apply").toMaybeFunctionType();
+
+    JSType callThisParam = callFn.getParameters().get(0).getJSType();
+    JSType bindThisParam = bindFn.getParameters().get(0).getJSType();
+    JSType applyThisParam = applyFn.getParameters().get(0).getJSType();
+
+    // TODO(b/597784412): call and bind should match apply (bare *, not explicitly voidable).
+    assertThat(callThisParam.toString()).isEqualTo("(*|undefined)");
+    assertThat(callThisParam.isExplicitlyVoidable()).isTrue();
+    assertThat(bindThisParam.toString()).isEqualTo("(*|undefined)");
+    assertThat(bindThisParam.isExplicitlyVoidable()).isTrue();
+    assertThat(callFn.toString()).isEqualTo("function((*|undefined), string): boolean");
+    assertThat(bindFn.toString())
+        .isEqualTo("function((*|undefined), string=): function(...?): boolean");
+
+    assertThat(applyThisParam).isSameInstanceAs(ALL_TYPE);
+    assertThat(applyThisParam.isExplicitlyVoidable()).isFalse();
+    assertThat(applyFn.toString()).isEqualTo("function(*=, (Object|null)=): boolean");
+  }
+
+  @Test
+  public void testCallBindApplySignatures_noResolvedThisType() {
+    NoResolvedType noResolved = new NoResolvedType(registry, "Foo", null);
+    FunctionType fn =
+        FunctionType.builder(registry)
+            .withTypeOfThis(noResolved)
+            .withParameters(registry.createParameters(STRING_TYPE))
+            .withReturnType(BOOLEAN_TYPE)
+            .build();
+
+    FunctionType callFn = fn.getPropertyType("call").toMaybeFunctionType();
+    FunctionType bindFn = fn.getPropertyType("bind").toMaybeFunctionType();
+    FunctionType applyFn = fn.getPropertyType("apply").toMaybeFunctionType();
+
+    JSType callThisParam = callFn.getParameters().get(0).getJSType();
+    JSType bindThisParam = bindFn.getParameters().get(0).getJSType();
+    JSType applyThisParam = applyFn.getParameters().get(0).getJSType();
+
+    // NoResolvedType.isEmptyType() is true, so FunctionType.getTypeOfThis() normalizes it to ?.
+    // TODO(b/597784412): call and bind should match apply (bare ?, not explicitly voidable).
+    assertThat(callThisParam.toString()).isEqualTo("(?|undefined)");
+    assertThat(callThisParam.isExplicitlyVoidable()).isTrue();
+    assertThat(bindThisParam.toString()).isEqualTo("(?|undefined)");
+    assertThat(bindThisParam.isExplicitlyVoidable()).isTrue();
+    assertThat(callFn.toString()).isEqualTo("function((?|undefined), string): boolean");
+    assertThat(bindFn.toString())
+        .isEqualTo("function((?|undefined), string=): function(...?): boolean");
+
+    assertThat(applyThisParam).isSameInstanceAs(UNKNOWN_TYPE);
+    assertThat(applyThisParam.isExplicitlyVoidable()).isFalse();
+    assertThat(applyFn.toString()).isEqualTo("function(?=, (Object|null)=): boolean");
+  }
+
+  @Test
   public void testTemplatedFunctionDerivedFunctions() {
     TemplateType template = registry.createTemplateType("T");
     FunctionType fn =

@@ -1062,6 +1062,78 @@ public class JSTypeRegistryTest {
   }
 
   @Test
+  public void testCreateOptionalNullableType_wildcardsAndNonWildcardBoundaries() {
+    TestErrorReporter reporter = new TestErrorReporter();
+    JSTypeRegistry closedRegistry = new JSTypeRegistry(reporter);
+
+    JSType unknownType = closedRegistry.getNativeType(JSTypeNative.UNKNOWN_TYPE);
+    JSType checkedUnknownType = closedRegistry.getNativeType(JSTypeNative.CHECKED_UNKNOWN_TYPE);
+    JSType allType = closedRegistry.getNativeType(ALL_TYPE);
+    JSType stringType = closedRegistry.getNativeType(STRING_TYPE);
+    JSType voidType = closedRegistry.getNativeType(JSTypeNative.VOID_TYPE);
+    JSType nullType = closedRegistry.getNativeType(NULL_TYPE);
+    ProxyObjectType proxyAll = new ProxyObjectType(closedRegistry, allType);
+    NoResolvedType noResolvedType = new NoResolvedType(closedRegistry, "Foo", null);
+
+    // TODO(b/597784412): createOptionalNullableType should match createOptionalType and return
+    // UnknownType and isAllType() inputs unchanged (isExplicitlyVoidable == false).
+    JSType optNullUnknown = closedRegistry.createOptionalNullableType(unknownType);
+    assertThat(optNullUnknown.toString()).isEqualTo("(?|undefined)");
+    assertThat(optNullUnknown.isExplicitlyVoidable()).isTrue();
+
+    JSType optNullCheckedUnknown = closedRegistry.createOptionalNullableType(checkedUnknownType);
+    assertThat(optNullCheckedUnknown.toString()).isEqualTo("(??|undefined)");
+    assertThat(optNullCheckedUnknown.isExplicitlyVoidable()).isTrue();
+
+    JSType optNullAll = closedRegistry.createOptionalNullableType(allType);
+    assertThat(optNullAll.toString()).isEqualTo("(*|undefined)");
+    assertThat(optNullAll.isExplicitlyVoidable()).isTrue();
+
+    JSType optNullProxyAll = closedRegistry.createOptionalNullableType(proxyAll);
+    assertThat(optNullProxyAll.toString()).isEqualTo("(*|undefined)");
+    assertThat(optNullProxyAll.isExplicitlyVoidable()).isTrue();
+
+    // Non-wildcard types keep null and undefined alternates (and preserve alternate order),
+    // including types whose isUnknownType() is true without being instanceof UnknownType.
+    JSType optNullNoResolved = closedRegistry.createOptionalNullableType(noResolvedType);
+    assertThat(optNullNoResolved.toString()).isEqualTo("(NoResolvedType<Foo>|null|undefined)");
+    assertThat(optNullNoResolved.isExplicitlyVoidable()).isTrue();
+    assertThat(optNullNoResolved.toMaybeUnionType().getAlternates())
+        .containsExactly(noResolvedType, voidType, nullType)
+        .inOrder();
+
+    TemplateType templateT = closedRegistry.createTemplateType("T");
+    assertThat(templateT.isUnknownType()).isTrue();
+    JSType optNullTemplate = closedRegistry.createOptionalNullableType(templateT);
+    assertThat(optNullTemplate.toString()).isEqualTo("(T|null|undefined)");
+    assertThat(optNullTemplate.isExplicitlyVoidable()).isTrue();
+    assertThat(optNullTemplate.toMaybeUnionType().getAlternates())
+        .containsExactly(templateT, voidType, nullType)
+        .inOrder();
+
+    JSType optNullNamed;
+    try (JSTypeResolver.Closer closer = closedRegistry.getResolver().openForDefinition()) {
+      JSType unresolvedNamed =
+          closedRegistry.createNamedType(
+              MapBasedScope.emptyScope(), "ForwardStringAlias", "test.js", 1, 0);
+      assertThat(unresolvedNamed.isUnknownType()).isTrue();
+      optNullNamed = closedRegistry.createOptionalNullableType(unresolvedNamed);
+      assertThat(optNullNamed.isExplicitlyVoidable()).isTrue();
+      closedRegistry.declareType(null, "ForwardStringAlias", stringType);
+    }
+    assertThat(optNullNamed.toString()).isEqualTo("(null|string|undefined)");
+    assertThat(optNullNamed.isExplicitlyVoidable()).isTrue();
+
+    JSType voidableUnknown = closedRegistry.createUnionType(unknownType, voidType);
+    assertThat(voidableUnknown.isUnknownType()).isTrue();
+    JSType optNullVoidableUnknown = closedRegistry.createOptionalNullableType(voidableUnknown);
+    assertThat(optNullVoidableUnknown.toString()).isEqualTo("(?|undefined)");
+    assertThat(optNullVoidableUnknown.isExplicitlyVoidable()).isTrue();
+
+    reporter.verifyHasEncounteredAllWarningsAndErrors();
+  }
+
+  @Test
   public void testCreateTypeFromCommentNode_multiParameterGenericsPreserveArgumentOrder() {
     TestErrorReporter reporter = new TestErrorReporter();
     JSTypeRegistry closedRegistry = new JSTypeRegistry(reporter);
