@@ -907,28 +907,6 @@ class MakeDeclaredNamesUnique extends NodeTraversal.AbstractScopedCallback {
     }
   }
 
-  /**
-   * For injecting boilerplate libraries. Leaves global names alone and renames local names like
-   * InlineRenamer.
-   */
-  static class BoilerplateRenamer extends ContextualRenamer {
-    private final Supplier<String> uniqueIdSupplier;
-    private final String idPrefix;
-    private final CodingConvention convention;
-
-    BoilerplateRenamer(
-        CodingConvention convention, Supplier<String> uniqueIdSupplier, String idPrefix) {
-      this.convention = convention;
-      this.uniqueIdSupplier = uniqueIdSupplier;
-      this.idPrefix = idPrefix;
-    }
-
-    @Override
-    public Renamer createForChildScope(Node scopeRoot, boolean hoisted) {
-      return new InlineRenamer(convention, uniqueIdSupplier, idPrefix, false, hoisted, this);
-    }
-  }
-
   /** Only rename things that match specific names. Wraps another renamer. */
   static class TargettedRenamer implements Renamer {
     private final Renamer delegate;

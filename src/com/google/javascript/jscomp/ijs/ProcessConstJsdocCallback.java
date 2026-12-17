@@ -36,8 +36,6 @@ abstract class ProcessConstJsdocCallback extends NodeTraversal.AbstractPostOrder
 
   private static final QualifiedName GOOG_DEFINE = QualifiedName.of("goog.define");
   private static final QualifiedName GOOG_PROVIDE = QualifiedName.of("goog.provide");
-  private static final QualifiedName GOOG_REQUIRE = QualifiedName.of("goog.require");
-  private static final QualifiedName CJS_REQUIRE = QualifiedName.of("require");
 
   private final FileInfo currentFile;
 
@@ -73,8 +71,6 @@ abstract class ProcessConstJsdocCallback extends NodeTraversal.AbstractPostOrder
             Node callee = expr.getFirstChild();
             if (GOOG_PROVIDE.matches(callee)) {
               currentFile.markProvided(expr.getLastChild().getString());
-            } else if (GOOG_REQUIRE.matches(callee) || CJS_REQUIRE.matches(callee)) {
-              currentFile.recordImport(expr.getLastChild().getString());
             } else if (GOOG_DEFINE.matches(callee)) {
               currentFile.recordDefine(expr);
             }

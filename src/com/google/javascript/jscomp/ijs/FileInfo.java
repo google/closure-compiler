@@ -26,7 +26,6 @@ import java.util.Set;
 /** Class to keep track of what has been seen so far in a given file. */
 final class FileInfo {
   private final Set<String> providedNamespaces = new LinkedHashSet<>();
-  private final Set<String> requiredLocalNames = new LinkedHashSet<>();
   private final ListMultimap<String, PotentialDeclaration> declarations =
       MultimapBuilder.linkedHashKeys().arrayListValues().build();
   private final boolean isFromTypeScript;
@@ -71,30 +70,13 @@ final class FileInfo {
     declarations.put(decl.getFullyQualifiedName(), decl);
   }
 
-  void recordImport(String localName) {
-    requiredLocalNames.add(localName);
-  }
-
-  boolean isNameDeclared(String fullyQualifiedName) {
-    return declarations.containsKey(fullyQualifiedName);
-  }
-
-  private static boolean containsPrefix(
-      String fullyQualifiedName, Iterable<String> prefixNamespaces) {
-    for (String prefix : prefixNamespaces) {
+  boolean isPrefixProvided(String fullyQualifiedName) {
+    for (String prefix : providedNamespaces) {
       if (fullyQualifiedName.equals(prefix) || fullyQualifiedName.startsWith(prefix + ".")) {
         return true;
       }
     }
     return false;
-  }
-
-  boolean isPrefixProvided(String fullyQualifiedName) {
-    return containsPrefix(fullyQualifiedName, providedNamespaces);
-  }
-
-  boolean isPrefixRequired(String fullyQualifiedName) {
-    return containsPrefix(fullyQualifiedName, requiredLocalNames);
   }
 
   boolean isStrictPrefixDeclared(String fullyQualifiedName) {

@@ -208,16 +208,6 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
 
   private RuntimeJsLibManager runtimeJsLibManager;
 
-  /**
-   * Subclasses are responsible for loading sources that were not provided as explicit inputs to the
-   * compiler. For example, looking up sources referenced within sourcemaps.
-   */
-  public static class ExternalSourceLoader {
-    public SourceFile loadSource(String filename) {
-      throw new RuntimeException("Cannot load without a valid loader.");
-    }
-  }
-
   // Original sources referenced by the source maps.
   private final ConcurrentHashMap<String, SourceFile> sourceMapOriginalSources =
       new ConcurrentHashMap<>();
