@@ -263,6 +263,9 @@ public class Scanner {
     return isWhitespace(peekChar());
   }
 
+  // Keep the space character (U+0020) as a Unicode escape for consistency with the adjacent
+  // whitespace escapes.
+  @SuppressWarnings("UnicodeEscape")
   private static boolean isWhitespace(char ch) {
     return switch (ch) {
       case '\u0009', // Tab
@@ -1255,12 +1258,7 @@ public class Scanner {
    * the fullwidth forms of a-f, which are not {@code HexDigit}s.
    */
   private static boolean isHexDigit(char ch) {
-    return switch (ch) {
-      case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9' -> true;
-      case 'a', 'b', 'c', 'd', 'e', 'f' -> true;
-      case 'A', 'B', 'C', 'D', 'E', 'F' -> true;
-      default -> false;
-    };
+    return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
   }
 
   /**
