@@ -1188,6 +1188,331 @@ public final class DevirtualizeMethodsTest extends CompilerTestCase {
   }
 
   @Test
+  public void testRewrite_staticPrivateMethodCalledViaClassName() {
+    test(
+        srcs(
+            """
+            class A {
+              static #m() { return 1; }
+              static f() { return A.#m(); }
+            }
+            A.f();
+            """),
+        expected(
+            """
+            var JSCompiler_StaticMethods_$m = function(JSCompiler_StaticMethods_$m$self) {
+              return 1;
+            };
+            var JSCompiler_StaticMethods_f = function(JSCompiler_StaticMethods_f$self) {
+              return JSCompiler_StaticMethods_$m(A);
+            };
+            class A {}
+            JSCompiler_StaticMethods_f(A);
+            """));
+  }
+
+  @Test
+  public void testRewrite_publicStaticMethodCalledViaThis() {
+    test(
+        srcs(
+            """
+            class A {
+              static m() { return 1; }
+              static f() { return this.m(); }
+            }
+            A.f();
+            """),
+        expected(
+            """
+            var JSCompiler_StaticMethods_m = function(JSCompiler_StaticMethods_m$self) {
+              return 1;
+            };
+            var JSCompiler_StaticMethods_f = function(JSCompiler_StaticMethods_f$self) {
+              return JSCompiler_StaticMethods_m(JSCompiler_StaticMethods_f$self);
+            };
+            class A {}
+            JSCompiler_StaticMethods_f(A);
+            """));
+  }
+
+  @Test
+  public void testRewrite_staticPrivateMethodCalledViaNonClassReceiver_knownBug() {
+    // TODO(b/236744850): Non-class receivers (`self`, `ctor`) can hold a subclass `B extends A`
+    // and throw TypeError natively; these should stay un-devirtualized.
+    test(
+        srcs(
+            """
+            class A {
+              static #m() { return 1; }
+              static f() {
+                const self = this;
+                return self.#m();
+              }
+            }
+            class B extends A {}
+            B.f();
+            """),
+        expected(
+            """
+            var JSCompiler_StaticMethods_$m = function(JSCompiler_StaticMethods_$m$self) {
+              return 1;
+            };
+            var JSCompiler_StaticMethods_f = function(JSCompiler_StaticMethods_f$self) {
+              const self = JSCompiler_StaticMethods_f$self;
+              return JSCompiler_StaticMethods_$m(self);
+            };
+            class A {}
+            class B extends A {}
+            JSCompiler_StaticMethods_f(B);
+            """));
+    test(
+        srcs(
+            """
+            class A {
+              static #m() { return 1; }
+              static f(ctor) { return ctor.#m(); }
+            }
+            class B extends A {}
+            A.f(B);
+            """),
+        expected(
+            """
+            var JSCompiler_StaticMethods_$m = function(JSCompiler_StaticMethods_$m$self) {
+              return 1;
+            };
+            var JSCompiler_StaticMethods_f = function(JSCompiler_StaticMethods_f$self, ctor) {
+              return JSCompiler_StaticMethods_$m(ctor);
+            };
+            class A {}
+            class B extends A {}
+            JSCompiler_StaticMethods_f(A, B);
+            """));
+  }
+
+  @Test
+  public void testRewrite_staticPrivateMethodCalledViaConstClassExpression() {
+    test(
+        srcs(
+            """
+            const A = class {
+              static #m() { return 1; }
+              static f() { return A.#m(); }
+            };
+            A.f();
+            """),
+        expected(
+            """
+            var JSCompiler_StaticMethods_$m = function(JSCompiler_StaticMethods_$m$self) {
+              return 1;
+            };
+            var JSCompiler_StaticMethods_f = function(JSCompiler_StaticMethods_f$self) {
+              return JSCompiler_StaticMethods_$m(A);
+            };
+            const A = class {};
+            JSCompiler_StaticMethods_f(A);
+            """));
+  }
+
+  @Test
+  public void testRewrite_staticPrivateMethodCalledViaThis_whenStaticInheritanceNotUsed() {
+    setAssumeStaticInheritanceIsNotUsed(true);
+    test(
+        srcs(
+            """
+            class A {
+              static #m() { return 1; }
+              static f() { return this.#m(); }
+            }
+            A.f();
+            """),
+        expected(
+            """
+            var JSCompiler_StaticMethods_$m = function(JSCompiler_StaticMethods_$m$self) {
+              return 1;
+            };
+            var JSCompiler_StaticMethods_f = function(JSCompiler_StaticMethods_f$self) {
+              return JSCompiler_StaticMethods_$m(JSCompiler_StaticMethods_f$self);
+            };
+            class A {}
+            JSCompiler_StaticMethods_f(A);
+            """));
+    // Arrow function inside static method inherits lexical `this`.
+    test(
+        srcs(
+            """
+            class A {
+              static #m() { return 1; }
+              static f() { return (() => this.#m())(); }
+            }
+            A.f();
+            """),
+        expected(
+            """
+            var JSCompiler_StaticMethods_$m = function(JSCompiler_StaticMethods_$m$self) {
+              return 1;
+            };
+            var JSCompiler_StaticMethods_f = function(JSCompiler_StaticMethods_f$self) {
+              return (() => {
+                return JSCompiler_StaticMethods_$m(JSCompiler_StaticMethods_f$self);
+              })();
+            };
+            class A {}
+            JSCompiler_StaticMethods_f(A);
+            """));
+  }
+
+  @Test
+  public void
+      testRewrite_staticPrivateMethodCalledViaNonStaticThis_whenStaticInheritanceNotUsed_knownBug() {
+    setAssumeStaticInheritanceIsNotUsed(true);
+    // Static field initializer: currently devirtualized directly in isolation; in a full compile
+    // `Es6NormalizeClasses` rewrites `this` to `A` first, so this pass will skip raw `this.#m()`.
+    test(
+        srcs(
+            """
+            class A {
+              static #m() { return 1; }
+              static x = this.#m();
+            }
+            """),
+        expected(
+            """
+            var JSCompiler_StaticMethods_$m = function(JSCompiler_StaticMethods_$m$self) {
+              return 1;
+            };
+            class A {
+              static x = JSCompiler_StaticMethods_$m(this);
+            }
+            """));
+    // TODO(b/236744850): Instance method: `this` is an instance, not the constructor, so
+    // `this.#m()` throws natively and should not be devirtualized.
+    test(
+        srcs(
+            """
+            class A {
+              static #m() { return 1; }
+              f() { return this.#m(); }
+            }
+            new A().f();
+            """),
+        expected(
+            """
+            var JSCompiler_StaticMethods_$m = function(JSCompiler_StaticMethods_$m$self) {
+              return 1;
+            };
+            var JSCompiler_StaticMethods_f = function(JSCompiler_StaticMethods_f$self) {
+              return JSCompiler_StaticMethods_$m(JSCompiler_StaticMethods_f$self);
+            };
+            class A {}
+            JSCompiler_StaticMethods_f(new A());
+            """));
+    // TODO(b/236744850): Instance field initializer: `this` is an instance, not the constructor.
+    test(
+        srcs(
+            """
+            class A {
+              static #m() { return 1; }
+              x = this.#m();
+            }
+            new A();
+            """),
+        expected(
+            """
+            var JSCompiler_StaticMethods_$m = function(JSCompiler_StaticMethods_$m$self) {
+              return 1;
+            };
+            class A {
+              x = JSCompiler_StaticMethods_$m(this);
+            }
+            new A();
+            """));
+    // TODO(b/236744850): Non-arrow nested function: `this` is rebound dynamically.
+    test(
+        srcs(
+            """
+            class A {
+              static #m() { return 1; }
+              static f() { return (function() { return this.#m(); })(); }
+            }
+            A.f();
+            """),
+        expected(
+            """
+            var JSCompiler_StaticMethods_$m = function(JSCompiler_StaticMethods_$m$self) {
+              return 1;
+            };
+            var JSCompiler_StaticMethods_f = function(JSCompiler_StaticMethods_f$self) {
+              return (function() {
+                return JSCompiler_StaticMethods_$m(this);
+              })();
+            };
+            class A {}
+            JSCompiler_StaticMethods_f(A);
+            """));
+    // TODO(b/236744850): Nested class: `this` inside inner class's static context is `B`, not `A`.
+    test(
+        srcs(
+            """
+            class A {
+              static #m() { return 1; }
+              static f() {
+                class B {
+                  static g() { return this.#m(); }
+                }
+                return B.g();
+              }
+            }
+            A.f();
+            """),
+        expected(
+            """
+            var JSCompiler_StaticMethods_$m = function(JSCompiler_StaticMethods_$m$self) {
+              return 1;
+            };
+            var JSCompiler_StaticMethods_f = function(JSCompiler_StaticMethods_f$self) {
+              class B {
+                static g() {
+                  return JSCompiler_StaticMethods_$m(this);
+                }
+              }
+              return B.g();
+            };
+            class A {}
+            JSCompiler_StaticMethods_f(A);
+            """));
+    // TODO(b/236744850): Instance field of a nested class: `this` is a `B` instance, even though
+    // the nearest enclosing non-arrow function is a static method of `A`.
+    test(
+        srcs(
+            """
+            class A {
+              static #m() { return 1; }
+              static f() {
+                class B {
+                  x = this.#m();
+                }
+                return new B();
+              }
+            }
+            A.f();
+            """),
+        expected(
+            """
+            var JSCompiler_StaticMethods_$m = function(JSCompiler_StaticMethods_$m$self) {
+              return 1;
+            };
+            var JSCompiler_StaticMethods_f = function(JSCompiler_StaticMethods_f$self) {
+              class B {
+                x = JSCompiler_StaticMethods_$m(this);
+              }
+              return new B();
+            };
+            class A {}
+            JSCompiler_StaticMethods_f(A);
+            """));
+  }
+
+  @Test
   public void testRewrite_privateMethodsInSeparateClassesAndSameBaseNameAsPublic() {
     test(
         srcs(
