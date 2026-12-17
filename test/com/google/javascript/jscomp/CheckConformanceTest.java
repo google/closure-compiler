@@ -17,7 +17,6 @@
 package com.google.javascript.jscomp;
 
 import static com.google.common.truth.Truth.assertThat;
-import static org.junit.Assert.assertThrows;
 
 import com.google.common.base.Optional;
 import com.google.common.collect.ImmutableList;
@@ -2582,20 +2581,8 @@ public final class CheckConformanceTest extends CompilerTestCase {
         C.m = function(a) {};
         """;
 
-    // TODO(b/597784805): Should report violation instead of throwing NPE when typechecking is
-    // disabled.
-    RuntimeException directCallException =
-        assertThrows(
-            RuntimeException.class,
-            () -> testWarning(code + "C.m(1);", CheckConformance.CONFORMANCE_VIOLATION));
-    assertThat(directCallException).hasCauseThat().isInstanceOf(NullPointerException.class);
-    // TODO(b/597784805): Should report violation instead of throwing NPE when typechecking is
-    // disabled.
-    RuntimeException dotCallException =
-        assertThrows(
-            RuntimeException.class,
-            () -> testWarning(code + "C.m.call(C, 1);", CheckConformance.CONFORMANCE_VIOLATION));
-    assertThat(dotCallException).hasCauseThat().isInstanceOf(NullPointerException.class);
+    testWarning(code + "C.m(1);", CheckConformance.CONFORMANCE_VIOLATION);
+    testWarning(code + "C.m.call(C, 1);", CheckConformance.CONFORMANCE_VIOLATION);
   }
 
   @Test
@@ -2621,29 +2608,10 @@ public final class CheckConformanceTest extends CompilerTestCase {
         """;
 
     testNoWarning(code + "b.m.call(s);");
-    // TODO(b/597784805): Should report violation instead of throwing NPE when .call() omits this.
-    RuntimeException missingThisException =
-        assertThrows(
-            RuntimeException.class,
-            () -> testWarning(code + "b.m.call();", CheckConformance.CONFORMANCE_VIOLATION));
-    assertThat(missingThisException).hasCauseThat().isInstanceOf(NullPointerException.class);
-    // TODO(b/597784805): Should report violation instead of throwing NPE when ?.call() omits this.
-    RuntimeException optChainMissingThisException =
-        assertThrows(
-            RuntimeException.class,
-            () -> testWarning(code + "b.m?.call();", CheckConformance.CONFORMANCE_VIOLATION));
-    assertThat(optChainMissingThisException)
-        .hasCauseThat()
-        .isInstanceOf(NullPointerException.class);
-    // TODO(b/597784805): Should report violation instead of throwing NPE when .call() spreads this.
-    RuntimeException spreadThisException =
-        assertThrows(
-            RuntimeException.class,
-            () ->
-                testWarning(
-                    code + "var args = [s]; b.m.call(...args);",
-                    CheckConformance.CONFORMANCE_VIOLATION));
-    assertThat(spreadThisException).hasCauseThat().isInstanceOf(NullPointerException.class);
+    testWarning(code + "b.m.call();", CheckConformance.CONFORMANCE_VIOLATION);
+    testWarning(code + "b.m?.call();", CheckConformance.CONFORMANCE_VIOLATION);
+    testWarning(
+        code + "var args = [s]; b.m.call(...args);", CheckConformance.CONFORMANCE_VIOLATION);
   }
 
   @Test
@@ -2665,25 +2633,9 @@ public final class CheckConformanceTest extends CompilerTestCase {
         """;
 
     testNoWarning(code + "f.call(new Sub());");
-    // TODO(b/597784805): Should report violation instead of throwing NPE when f() has no receiver.
-    RuntimeException noReceiverException =
-        assertThrows(
-            RuntimeException.class,
-            () -> testWarning(code + "f();", CheckConformance.CONFORMANCE_VIOLATION));
-    assertThat(noReceiverException).hasCauseThat().isInstanceOf(NullPointerException.class);
-    // TODO(b/597784805): Should report violation instead of throwing NPE when f?.() has no
-    // receiver.
-    RuntimeException optChainNoReceiverException =
-        assertThrows(
-            RuntimeException.class,
-            () -> testWarning(code + "f?.();", CheckConformance.CONFORMANCE_VIOLATION));
-    assertThat(optChainNoReceiverException).hasCauseThat().isInstanceOf(NullPointerException.class);
-    // TODO(b/597784805): Should report violation instead of throwing NPE when f.call() omits this.
-    RuntimeException dotCallMissingThisException =
-        assertThrows(
-            RuntimeException.class,
-            () -> testWarning(code + "f.call();", CheckConformance.CONFORMANCE_VIOLATION));
-    assertThat(dotCallMissingThisException).hasCauseThat().isInstanceOf(NullPointerException.class);
+    testWarning(code + "f();", CheckConformance.CONFORMANCE_VIOLATION);
+    testWarning(code + "f?.();", CheckConformance.CONFORMANCE_VIOLATION);
+    testWarning(code + "f.call();", CheckConformance.CONFORMANCE_VIOLATION);
   }
 
   @Test

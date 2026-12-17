@@ -1071,8 +1071,14 @@ public final class ConformanceRules {
 
       Node thisNode =
           isCallInvocation ? callOrNew.getSecondChild() : callOrNew.getFirstFirstChild();
-      JSType thisNodeType = thisNode.getJSType().restrictByNotNullOrUndefined();
-      return thisNodeType.isSubtypeOf(thisType);
+      if (thisNode == null) {
+        return false;
+      }
+      JSType thisNodeType = thisNode.getJSType();
+      if (thisNodeType == null) {
+        return false;
+      }
+      return thisNodeType.restrictByNotNullOrUndefined().isSubtypeOf(thisType);
     }
 
     private static boolean validateParameterList(
