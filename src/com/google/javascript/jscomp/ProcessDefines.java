@@ -61,6 +61,7 @@ class ProcessDefines implements CompilerPass {
       ImmutableSet.of(
           "COMPILED",
           "goog.DEBUG",
+          "goog.DISALLOW_TEST_ONLY_CODE",
           "$jscomp.ASSUME_ES5",
           "$jscomp.ASSUME_ES6",
           "$jscomp.ASSUME_ES2020",

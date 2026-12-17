@@ -323,6 +323,12 @@ public final class ProcessDefinesTest extends CompilerTestCase {
   }
 
   @Test
+  public void testDisallowTestOnlyCodeIsKnownDefine() {
+    overrides.put("goog.DISALLOW_TEST_ONLY_CODE", new Node(Token.FALSE));
+    testSame("");
+  }
+
+  @Test
   public void testSimpleReassign1() {
     test(
         srcs(
