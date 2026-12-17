@@ -61,6 +61,8 @@ import com.google.javascript.rhino.jstype.JSTypeRegistry;
 import com.google.javascript.rhino.jstype.ObjectType;
 import com.google.javascript.rhino.jstype.Property;
 import com.google.javascript.rhino.jstype.TemplateType;
+import com.google.re2j.Pattern;
+import com.google.re2j.PatternSyntaxException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -72,8 +74,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
-import java.util.regex.Pattern;
-import java.util.regex.PatternSyntaxException;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -161,10 +161,12 @@ public final class ConformanceRules {
 
     Pattern pattern = null;
     try {
-      String jointRegExp = "(" + Joiner.on("|").join(reqPatterns) + ")";
+      // Wrap each branch in a non-capturing group so inline flags like (?s) or (?i) cannot bleed
+      // into subsequent branches.
+      String jointRegExp = "(?:" + Joiner.on(")|(?:").join(reqPatterns) + ")";
       pattern = Pattern.compile(jointRegExp);
     } catch (PatternSyntaxException e) {
-      throw new RuntimeException("bad joined regexp", e);
+      throw new InvalidRequirementSpec("invalid regex pattern", e);
     }
     return pattern;
   }
@@ -370,7 +372,8 @@ public final class ConformanceRules {
      * CompilerOptions#getConformanceRemoveRegexFromPath()}) removed.
      */
     private String normalizePath(String path) {
-      Optional<Pattern> pathRegex = compiler.getOptions().getConformanceRemoveRegexFromPath();
+      Optional<java.util.regex.Pattern> pathRegex =
+          compiler.getOptions().getConformanceRemoveRegexFromPath();
       if (pathRegex.isPresent()) {
         return pathRegex.get().matcher(path).replaceFirst("");
       }
@@ -1982,7 +1985,8 @@ public final class ConformanceRules {
       if (matchesNormalizedPath(path)) {
         return true;
       }
-      Optional<Pattern> pathRegex = compiler.getOptions().getConformanceRemoveRegexFromPath();
+      Optional<java.util.regex.Pattern> pathRegex =
+          compiler.getOptions().getConformanceRemoveRegexFromPath();
       if (pathRegex.isPresent()) {
         String stripped = pathRegex.get().matcher(path).replaceFirst("");
         if (!stripped.equals(path) && matchesNormalizedPath(stripped)) {

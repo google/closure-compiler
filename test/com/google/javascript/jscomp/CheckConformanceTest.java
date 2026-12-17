@@ -302,6 +302,123 @@ public final class CheckConformanceTest extends CompilerTestCase {
   }
 
   @Test
+  public void testAllowlistRegexpRejectsLookaround() {
+    allowSourcelessWarnings();
+    configuration =
+        """
+        requirement: {
+          type: BANNED_NAME
+          value: 'eval'
+          error_message: 'placeholder'
+          allowlist_regexp: '(?!excluded)testcode'
+        }
+        """;
+
+    testError(
+        "anything;",
+        CheckConformance.INVALID_REQUIREMENT_SPEC,
+        """
+        Invalid requirement. Reason: invalid regex pattern
+        Requirement spec:
+        error_message: "placeholder"
+        type: BANNED_NAME
+        value: "eval"
+        allowlist_regexp: "(?!excluded)testcode"
+        """);
+  }
+
+  @Test
+  public void testAllowlistRegexpRejectsBackreference() {
+    allowSourcelessWarnings();
+    configuration =
+        """
+        requirement: {
+          type: BANNED_NAME
+          value: 'eval'
+          error_message: 'placeholder'
+          allowlist_regexp: '(test)\\\\1'
+        }
+        """;
+
+    testError(
+        "anything;",
+        CheckConformance.INVALID_REQUIREMENT_SPEC,
+        """
+        Invalid requirement. Reason: invalid regex pattern
+        Requirement spec:
+        error_message: "placeholder"
+        type: BANNED_NAME
+        value: "eval"
+        allowlist_regexp: "(test)\\\\1"
+        """);
+  }
+
+  @Test
+  public void testAllowlistRegexpRejectsDuplicateNamedGroupAcrossBranches() {
+    allowSourcelessWarnings();
+    configuration =
+        """
+        requirement: {
+          type: BANNED_NAME
+          value: 'eval'
+          error_message: 'placeholder'
+          allowlist_regexp: '(?P<name>foo)'
+          allowlist_regexp: '(?P<name>bar)'
+        }
+        """;
+
+    testError(
+        "anything;",
+        CheckConformance.INVALID_REQUIREMENT_SPEC,
+        """
+        Invalid requirement. Reason: invalid regex pattern
+        Requirement spec:
+        error_message: "placeholder"
+        type: BANNED_NAME
+        value: "eval"
+        allowlist_regexp: "(?P<name>foo)"
+        allowlist_regexp: "(?P<name>bar)"
+        """);
+  }
+
+  @Test
+  public void testAllowlistRegexpIsolatesInlineFlagsAcrossBranches() {
+    configuration =
+        """
+        requirement: {
+          type: BANNED_NAME
+          value: 'eval'
+          error_message: 'eval is not allowed'
+          allowlist_regexp: '(?i)foo\\\\.js'
+          allowlist_regexp: 'bar\\\\.js'
+        }
+        """;
+
+    testNoWarning(srcs(SourceFile.fromCode("FOO.js", "eval();")));
+    testNoWarning(srcs(SourceFile.fromCode("bar.js", "eval();")));
+    testWarning(
+        srcs(SourceFile.fromCode("BAR.js", "eval();")),
+        warning(CheckConformance.CONFORMANCE_VIOLATION));
+  }
+
+  @Test
+  public void testBannedStringRegexIsolatesInlineFlagsAcrossBranches() {
+    configuration =
+        """
+        requirement: {
+          type: BANNED_STRING_REGEX
+          value: '(?s)a.b'
+          value: 'c.d'
+          error_message: 'banned string'
+        }
+        """;
+
+    testWarning("const s = 'a\\nb';", CheckConformance.CONFORMANCE_VIOLATION);
+    testWarning("const s = 'cxd';", CheckConformance.CONFORMANCE_VIOLATION);
+    testNoWarning("const s = 'c\\nd';");
+  }
+
+  @Test
   public void testViolationWhitelisted1() {
     configuration =
         """
