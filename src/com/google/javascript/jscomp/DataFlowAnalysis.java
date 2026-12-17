@@ -423,7 +423,7 @@ abstract class DataFlowAnalysis<N, L extends LatticeElement> {
           @Override
           public void visit(NodeTraversal t, Node n, Node parent) {
 
-            if (!n.isName() || parent.isFunction()) {
+            if (!n.isName() || (parent.isFunction() && n.isFirstChildOf(parent))) {
               return;
             }
 

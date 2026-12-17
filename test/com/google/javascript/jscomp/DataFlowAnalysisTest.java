@@ -792,8 +792,8 @@ public final class DataFlowAnalysisTest {
 
   @Test
   public void testEscapedUnnormalizedBlocklessArrowBody() {
-    // TODO(b/597785825): should contain "x"
-    assertThat(computeEscapedLocalNames("function f() { let x = 1; return () => x; }")).isEmpty();
+    assertThat(computeEscapedLocalNames("function f() { let x = 1; return () => x; }"))
+        .containsExactly("x");
     assertThat(computeEscapedLocalNames("function f() { let x = 1; return () => { return x; }; }"))
         .containsExactly("x");
     assertThat(computeEscapedLocalNames("function f() { let x = 1; return () => x + 1; }"))
