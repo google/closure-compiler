@@ -18,10 +18,7 @@ package com.google.javascript.refactoring;
 
 import com.google.javascript.rhino.Node;
 
-/**
- * Interface for a class that knows how to match a {@link Node} for a specific
- * pattern. For example of Matchers, see {@link Matchers}.
- */
+/** Interface for a class that knows how to match a {@link Node} for a specific pattern. */
 public interface Matcher {
   /**
    * Returns true if the specified {@link Node} and {@link NodeMetadata} match

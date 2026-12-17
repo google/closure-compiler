@@ -1290,6 +1290,71 @@ public class SuggestedFixTest {
   }
 
   @Test
+  public void testRemoveGoogRequire_forwardDeclare() {
+    String before = "goog.provide('js.Foo');\n";
+    String forwardDeclare = "goog.forwardDeclare('abc.def');";
+    String input =
+        before
+            + forwardDeclare
+            + """
+            /** @private */
+            function foo_() {};
+            """;
+    Compiler compiler = getCompiler(input);
+    Node root = compileToScriptRoot(compiler);
+    Match match = new Match(root.getFirstChild(), new NodeMetadata(compiler));
+    SuggestedFix fix = new SuggestedFix.Builder().removeGoogRequire(match, "abc.def").build();
+    CodeReplacement replacement =
+        CodeReplacement.create(before.length(), forwardDeclare.length(), "");
+    assertReplacement(fix, replacement);
+  }
+
+  @Test
+  public void testRemoveGoogRequire_emptyArgsDoesNotMatch() {
+    String input =
+        """
+        goog.provide('js.Foo');
+        goog.require();
+        const x = goog.require();
+        """;
+    Compiler compiler = getCompiler(input);
+    Node root = compileToScriptRoot(compiler);
+    Match match = new Match(root.getFirstChild(), new NodeMetadata(compiler));
+    SuggestedFix fix = new SuggestedFix.Builder().removeGoogRequire(match, "abc.def").build();
+    assertThat(fix.getReplacements()).isEmpty();
+  }
+
+  @Test
+  public void testAddGoogRequire_forwardDeclareModuleReplaced() {
+    String input =
+        """
+        goog.module('js.Foo');
+        goog.forwardDeclare('goog.safe');
+
+        /** @private */
+        function foo_() {
+        }
+        """;
+    String expected =
+        """
+        goog.module('js.Foo');
+        const safe = goog.require('goog.safe');
+
+        /** @private */
+        function foo_() {
+        }
+        """;
+    Compiler compiler = getCompiler(input);
+    Node root = compileToScriptRoot(compiler);
+    Match match = new Match(root.getFirstChild(), new NodeMetadata(compiler));
+    ScriptMetadata scriptMetadata = ScriptMetadata.create(root, compiler);
+
+    SuggestedFix fix =
+        new SuggestedFix.Builder().addGoogRequire(match, "goog.safe", scriptMetadata).build();
+    assertChanges(fix, "", input, expected);
+  }
+
+  @Test
   public void testGenerateCode_doesNotJsEscapeStrings() {
     String code = "someFunc('foo<>=%&\"bar');\n";
     Compiler compiler = getCompiler(code);

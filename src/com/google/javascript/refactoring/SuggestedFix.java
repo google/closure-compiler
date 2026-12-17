@@ -701,16 +701,14 @@ public final class SuggestedFix {
       Node nodeToInsertBefore = null;
       Node child = script.getFirstChild();
       while (child != null) {
-        if (Matchers.googModule().matches(child, metadata)) {
+        if (RefactoringUtils.isGoogModule(child)) {
           lastModuleOrProvideNode = child;
         }
         if (NodeUtil.isExprCall(child)) {
-          // TODO(mknichel): Replace this logic with a function argument
-          // Matcher when it exists.
           Node grandchild = child.getFirstChild();
-          if (Matchers.googModuleOrProvide().matches(grandchild, metadata)) {
+          if (RefactoringUtils.isGoogModuleOrProvide(grandchild)) {
             lastModuleOrProvideNode = grandchild;
-          } else if (Matchers.googRequirelike().matches(grandchild, metadata)) {
+          } else if (RefactoringUtils.isGoogRequirelike(grandchild)) {
             lastGoogRequireNode = grandchild;
             if (grandchild.getLastChild().isStringLit()
                 && namespace.compareTo(grandchild.getLastChild().getString()) < 0) {
@@ -720,7 +718,7 @@ public final class SuggestedFix {
           }
         } else if (NodeUtil.isNameDeclaration(child)
             && child.getFirstFirstChild() != null
-            && Matchers.googRequirelike().matches(child.getFirstFirstChild(), metadata)) {
+            && RefactoringUtils.isGoogRequirelike(child.getFirstFirstChild())) {
           lastGoogRequireNode = child.getFirstFirstChild();
           String requireName = child.getFirstChild().getString();
           String originalName = child.getFirstChild().getOriginalName();
@@ -799,7 +797,7 @@ public final class SuggestedFix {
 
       for (Node child = script.getFirstChild(); child != null; child = child.getNext()) {
         if (NodeUtil.isExprCall(child)
-            && Matchers.googRequirelike(namespace).matches(child.getFirstChild(), metadata)) {
+            && RefactoringUtils.isGoogRequirelike(child.getFirstChild(), namespace)) {
           return child;
         }
       }
@@ -809,8 +807,8 @@ public final class SuggestedFix {
             // TODO(b/139953612): respect destructured goog.requires
             && !child.getFirstChild().isDestructuringLhs()
             && child.getFirstChild().getLastChild() != null
-            && Matchers.googRequirelike(namespace)
-                .matches(child.getFirstChild().getLastChild(), metadata)) {
+            && RefactoringUtils.isGoogRequirelike(
+                child.getFirstChild().getLastChild(), namespace)) {
           return child;
         }
       }

@@ -29,14 +29,13 @@ import java.util.List;
 public abstract class Scanner implements Serializable {
 
   /**
-   * Returns true if the given node and node traversal should match for this
-   * particular scanner. Typically this function uses the {@link Matcher} class
-   * or predefined matchers from {@link Matchers} to match against the Node and
+   * Returns true if the given node and node traversal should match for this particular scanner.
+   * Typically this function uses the {@link Matcher} class to match against the Node and
    * NodeMetadata.
    *
-   * If this function returns true, a {@link Match} for this node will be passed
-   * to {@link #processMatch(Match)} and all matches will be passed to
-   * {@link #processAllMatches(Collection)} at the end of the traversal.
+   * <p>If this function returns true, a {@link Match} for this node will be passed to {@link
+   * #processMatch(Match)} and all matches will be passed to {@link #processAllMatches(Collection)}
+   * at the end of the traversal.
    */
   public abstract boolean matches(Node node, NodeMetadata t);
 
