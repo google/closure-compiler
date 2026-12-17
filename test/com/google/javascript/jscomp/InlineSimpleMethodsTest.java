@@ -933,4 +933,104 @@ public final class InlineSimpleMethodsTest extends CompilerTestCase {
     var ex = assertThrows(AssertionError.class, () -> testSame(js));
     assertThat(ex).hasMessageThat().contains("+    return 2;");
   }
+
+  @Test
+  public void testInlineOfPublicMethodCallByReceiverType() {
+    enableTypeCheck();
+    replaceTypesWithColors();
+    disableCompareJsDoc();
+    // Public method inlining works by method name rather than receiver type:
+    // - Expected to inline: `this`, inline `/** !C */`, and `@param {!C}` (non-null `!C`).
+    // - Won't fix: untyped `x`, `?`, `*`, `?C`, and `!C|!AnotherType` are also aggressively
+    //   inlined; runtime errors on invalid receivers are expected to be caught in uncompiled tests
+    //   and development.
+    test(
+        """
+        class AnotherType {}
+        class C {
+          getVal() { return 1; }
+          callThis() { return this.getVal(); }
+          callInlineTyped(/** !C */ x) { return x.getVal(); }
+          /** @param {!C} x */
+          callParamTyped(x) { return x.getVal(); }
+
+          callUntyped(x) { return x.getVal(); }
+          /** @param {?} x */
+          callUnknown(x) { return x.getVal(); }
+          /** @param {*} x */
+          callAll(x) { return x.getVal(); }
+          /** @param {?C} x */
+          callNullable(x) { return x.getVal(); }
+          /** @param {!C|!AnotherType} x */
+          callUnion(x) { return x.getVal(); }
+        }
+        """,
+        """
+        class AnotherType {}
+        class C {
+          getVal() { return 1; }
+          // Expected: inlined (known non-null `!C` receiver).
+          callThis() { return 1; }
+          callInlineTyped(x) { return 1; }
+          callParamTyped(x) { return 1; }
+
+          // Won't fix: aggressively inlined without verifying receiver type.
+          callUntyped(x) { return 1; }
+          callUnknown(x) { return 1; }
+          callAll(x) { return 1; }
+          callNullable(x) { return 1; }
+          callUnion(x) { return 1; }
+        }
+        """);
+  }
+
+  @Test
+  public void testInlineOfPrivateMethodCallByReceiverType() {
+    enableTypeCheck();
+    replaceTypesWithColors();
+    disableCompareJsDoc();
+    // Private method inlining works by method name rather than receiver type (same as public):
+    // - Expected to inline: `this`, inline `/** !C */`, and `@param {!C}` (known branded `!C`).
+    // - Won't fix: untyped `x`, `?`, `*`, `?C`, and `!C|!AnotherType` are also aggressively
+    //   inlined when `assumePrivateReadsArePure` is true; runtime errors on invalid receivers are
+    //   expected to be caught in uncompiled tests and development.
+    test(
+        """
+        class AnotherType {}
+        class C {
+          #getVal() { return 2; }
+          callThis() { return this.#getVal(); }
+          callInlineTyped(/** !C */ x) { return x.#getVal(); }
+          /** @param {!C} x */
+          callParamTyped(x) { return x.#getVal(); }
+
+          callUntyped(x) { return x.#getVal(); }
+          /** @param {?} x */
+          callUnknown(x) { return x.#getVal(); }
+          /** @param {*} x */
+          callAll(x) { return x.#getVal(); }
+          /** @param {?C} x */
+          callNullable(x) { return x.#getVal(); }
+          /** @param {!C|!AnotherType} x */
+          callUnion(x) { return x.#getVal(); }
+        }
+        """,
+        """
+        class AnotherType {}
+        class C {
+          #getVal() { return 2; }
+          // Expected: inlined (known non-null `!C` receiver).
+          callThis() { return 2; }
+          callInlineTyped(x) { return 2; }
+          callParamTyped(x) { return 2; }
+
+          // Won't fix: aggressively inlined without verifying receiver brand.
+          callUntyped(x) { return 2; }
+          callUnknown(x) { return 2; }
+          callAll(x) { return 2; }
+          callNullable(x) { return 2; }
+          callUnion(x) { return 2; }
+        }
+        """);
+  }
 }
