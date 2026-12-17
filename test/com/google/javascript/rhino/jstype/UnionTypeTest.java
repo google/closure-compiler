@@ -927,4 +927,92 @@ public class UnionTypeTest extends BaseJSTypeTestCase {
     assertThat(reversedObjNullableShallowNeq.typeA).isSameInstanceAs(nullOrArr);
     assertThat(reversedObjNullableShallowNeq.typeB).isSameInstanceAs(dateOrNull);
   }
+
+  @Test
+  public void testCreateUnionMergesFunctionReturnTypes() {
+    FunctionType fnBool = registry.createFunctionType(BOOLEAN_TYPE, BOOLEAN_TYPE);
+    FunctionType fnStr = registry.createFunctionType(STRING_TYPE, BOOLEAN_TYPE);
+    FunctionType fnNum = registry.createFunctionType(NUMBER_TYPE, BOOLEAN_TYPE);
+
+    // Non-native (boolean|string) return in function union.
+    JSType unionBs = createUnionType(fnBool, fnStr, NULL_TYPE);
+    assertType(unionBs).toStringIsEqualTo("(function(boolean): (boolean|string)|null)");
+
+    JSType unionBn = createUnionType(fnBool, fnNum, NULL_TYPE);
+    assertType(unionBs).isNotEqualTo(unionBn);
+    assertType(unionBs).isNotSubtypeOf(unionBn);
+
+    // 3-way function union passed in (boolean, string, number) input order merges and sorts its
+    // return type to (boolean|number|string).
+    JSType unionThree = createUnionType(fnBool, fnStr, fnNum, NULL_TYPE);
+    assertType(unionThree).toStringIsEqualTo("(function(boolean): (boolean|number|string)|null)");
+  }
+
+  @Test
+  public void testGreatestSubtypeUnwrapsResolvedNamedUnion() {
+    ObjectType baseA;
+    ObjectType subA;
+    ObjectType subB;
+    NamedType namedUnion;
+
+    try (JSTypeResolver.Closer closer = registry.getResolver().openForDefinition()) {
+      FunctionType baseACtor =
+          FunctionType.builder(registry).withName("GsbBaseA").forConstructor().build();
+      baseA = baseACtor.getInstanceType();
+      FunctionType subACtor =
+          FunctionType.builder(registry).withName("GsbSubA").forConstructor().build();
+      subACtor.setPrototypeBasedOn(baseA);
+      subA = subACtor.getInstanceType();
+      subB =
+          FunctionType.builder(registry)
+              .withName("GsbSubB")
+              .forConstructor()
+              .build()
+              .getInstanceType();
+
+      JSType subUnion = createUnionType(subA, subB);
+      registry.declareType(null, "TypedefSubUnion", subUnion);
+      namedUnion =
+          NamedType.builder(registry, "TypedefSubUnion")
+              .setResolutionKind(NamedType.ResolutionKind.TYPE_NAME)
+              .setScope(EMPTY_SCOPE)
+              .build();
+    }
+
+    // (GsbBaseA|string) ∧ NamedType(TypedefSubUnion=(GsbSubA|GsbSubB)) -> GsbSubA
+    UnionType baseOrStr = (UnionType) createUnionType(baseA, STRING_TYPE);
+    assertType(baseOrStr.getGreatestSubtype(namedUnion)).isEqualTo(subA);
+  }
+
+  @Test
+  public void testGreatestSubtypeNumericEnumUnionWithObjectIsNoType() {
+    ObjectType someCls;
+    EnumElementType enumA;
+    EnumElementType enumB;
+
+    try (JSTypeResolver.Closer closer = registry.getResolver().openForDefinition()) {
+      someCls =
+          FunctionType.builder(registry)
+              .withName("GsbSomeCls")
+              .forConstructor()
+              .build()
+              .getInstanceType();
+      enumA =
+          EnumType.builder(registry)
+              .setName("NumEnumA")
+              .setElementType(NUMBER_TYPE)
+              .build()
+              .getElementsType();
+      enumB =
+          EnumType.builder(registry)
+              .setName("NumEnumB")
+              .setElementType(NUMBER_TYPE)
+              .build()
+              .getElementsType();
+    }
+
+    // (NumEnumA|NumEnumB) ∧ GsbSomeCls -> NoType (not NoObjectType)
+    UnionType enumUnion = (UnionType) createUnionType(enumA, enumB);
+    assertType(enumUnion.getGreatestSubtype(someCls)).isEqualTo(NO_TYPE);
+  }
 }

@@ -1309,4 +1309,66 @@ public class FunctionTypeTest extends BaseJSTypeTestCase {
         "not an object type: string (at " + onlyBadCtor + ")");
     errorReporter.verifyHasEncounteredAllWarningsAndErrors();
   }
+
+  @Test
+  public void testCallBindApplyNonNativeUnknownThisType() {
+    ObjectType anonInst;
+    FunctionType anonThisFn;
+    ObjectType protoUnkInst;
+    FunctionType protoUnkThisFn;
+
+    try (JSTypeResolver.Closer closer = registry.getResolver().openForDefinition()) {
+      FunctionType anonCtor = FunctionType.builder(registry).forConstructor().build();
+      anonInst = anonCtor.getInstanceType();
+      anonThisFn =
+          FunctionType.builder(registry)
+              .withTypeOfThis(anonInst)
+              .withParameters(registry.createParameters(NUMBER_TYPE))
+              .withReturnType(STRING_TYPE)
+              .build();
+
+      FunctionType protoUnkCtor =
+          FunctionType.builder(registry).withName("ProtoUnkSub").forConstructor().build();
+      ((PrototypeObjectType) protoUnkCtor.getPrototype())
+          .setImplicitPrototype(registry.getNativeObjectType(JSTypeNative.UNKNOWN_TYPE));
+      protoUnkInst = protoUnkCtor.getInstanceType();
+      protoUnkThisFn =
+          FunctionType.builder(registry)
+              .withTypeOfThis(protoUnkInst)
+              .withParameters(registry.createParameters(NUMBER_TYPE))
+              .withReturnType(STRING_TYPE)
+              .build();
+    }
+
+    // Non-native unknown ObjectTypes (anonymous ctor instance, prototype-unknown subclass):
+    // `call`, `bind`, and `apply` all wrap `this` in `(Sub|null|undefined)`.
+    assertCallBindApplyThisParam(anonThisFn, anonInst);
+    assertCallBindApplyThisParam(protoUnkThisFn, protoUnkInst);
+  }
+
+  private void assertCallBindApplyThisParam(FunctionType fn, ObjectType expectedThis) {
+    assertThat(expectedThis.isUnknownType()).isTrue();
+    for (String prop : ImmutableList.of("call", "bind", "apply")) {
+      FunctionType propFn = fn.getPropertyType(prop).toMaybeFunctionType();
+      assertType(propFn.getParameters().get(0).getJSType())
+          .isUnionOf(expectedThis, NULL_TYPE, VOID_TYPE);
+    }
+  }
+
+  @Test
+  public void testGreatestSubtypeUnionReturnTypes() {
+    JSType retBs = createUnionType(BOOLEAN_TYPE, STRING_TYPE);
+    JSType retSn = createUnionType(STRING_TYPE, NUMBER_TYPE);
+    FunctionType fnRetBs =
+        FunctionType.builder(registry)
+            .withParameters(registry.createParameters(BOOLEAN_TYPE))
+            .withReturnType(retBs)
+            .build();
+    FunctionType fnRetSn =
+        FunctionType.builder(registry)
+            .withParameters(registry.createParameters(BOOLEAN_TYPE))
+            .withReturnType(retSn)
+            .build();
+    assertGreatestSubtype("function(boolean): string", fnRetBs, fnRetSn);
+  }
 }
