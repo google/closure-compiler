@@ -17,7 +17,6 @@
 package com.google.javascript.jscomp;
 
 import static com.google.common.truth.Truth.assertThat;
-import static org.junit.Assert.assertThrows;
 
 import com.google.common.collect.ImmutableList;
 import com.google.javascript.jscomp.testing.CodeSubTree;
@@ -2617,54 +2616,38 @@ public final class OptimizeParametersTest extends CompilerTestCase {
 
   @Test
   public void testDetachedCallInDroppedDefaultParam_matchingLiveCall() {
-    // TODO(b/597783962): Skip the detached call inside bar's dropped default and inline y = 1 into
-    // foo instead of crashing when moving the still-attached argument node.
-    IllegalStateException thrown =
-        assertThrows(
-            IllegalStateException.class,
-            () ->
-                test(
-                    """
-                    function bar(x = foo(1)) { return use(x); }
-                    function foo(y) { return use(y); }
-                    bar(2);
-                    foo(1);
-                    """,
-                    """
-                    function bar() { var x = 2; return use(x); }
-                    function foo() { var y = 1; return use(y); }
-                    bar();
-                    foo();
-                    """));
-    assertThat(thrown).hasMessageThat().contains("Value must be detached");
+    test(
+        """
+        function bar(x = foo(1)) { return use(x); }
+        function foo(y) { return use(y); }
+        bar(2);
+        foo(1);
+        """,
+        """
+        function bar() { var x = 2; return use(x); }
+        function foo() { var y = 1; return use(y); }
+        bar();
+        foo();
+        """);
   }
 
   @Test
   public void testDetachedCallInDroppedDefaultParam_noLiveCalls() {
-    // TODO(b/597783962): Should skip the detached call inside bar's dropped default and leave foo
-    // unchanged when no live calls remain instead of crashing.
-    IllegalStateException thrown =
-        assertThrows(
-            IllegalStateException.class,
-            () ->
-                test(
-                    """
-                    function bar(x = foo(1)) { return use(x); }
-                    function foo(y) { return use(y); }
-                    bar(2);
-                    """,
-                    """
-                    function bar() { var x = 2; return use(x); }
-                    function foo(y) { return use(y); }
-                    bar();
-                    """));
-    assertThat(thrown).hasMessageThat().contains("Value must be detached");
+    test(
+        """
+        function bar(x = foo(1)) { return use(x); }
+        function foo(y) { return use(y); }
+        bar(2);
+        """,
+        """
+        function bar() { var x = 2; return use(x); }
+        function foo(y) { return use(y); }
+        bar();
+        """);
   }
 
   @Test
   public void testDetachedCallInDroppedDefaultParam_mismatchedLiveCall() {
-    // TODO(b/597783962): Should skip the detached foo(99) call inside bar's dropped default and
-    // inline y = 1 into foo.
     test(
         """
         function bar(x = foo(99)) { return use(x); }
@@ -2674,16 +2657,14 @@ public final class OptimizeParametersTest extends CompilerTestCase {
         """,
         """
         function bar() { var x = 2; return use(x); }
-        function foo(y) { return use(y); }
+        function foo() { var y = 1; return use(y); }
         bar();
-        foo(1);
+        foo();
         """);
   }
 
   @Test
   public void testDetachedSpreadDotCallInDroppedDefaultParam_extraArgRemoval() {
-    // TODO(b/597783962): Skip the detached foo.call(...arr) in bar's dropped default and eliminate
-    // the unused extra arguments in foo(1, 2) and foo(3, 4).
     test(
         """
         function bar(x = foo.call(...arr)) { return use(x); }
@@ -2696,15 +2677,13 @@ public final class OptimizeParametersTest extends CompilerTestCase {
         function bar() { var x = 1; return use(x); }
         function foo(a) { return use(a); }
         bar();
-        foo(1, 2);
-        foo(3, 4);
+        foo(1);
+        foo(3);
         """);
   }
 
   @Test
   public void testDetachedSpreadDotCallInDroppedDefaultParam_constantArgInlining() {
-    // TODO(b/597783962): Skip the detached foo.call(...arr) in bar's dropped default and inline
-    // constant argument a = 2 into foo.
     test(
         """
         function bar(x = foo.call(...arr)) { return use(x); }
@@ -2715,17 +2694,15 @@ public final class OptimizeParametersTest extends CompilerTestCase {
         """,
         """
         function bar() { var x = 1; return use(x); }
-        function foo(a) { return use(a); }
+        function foo() { var a = 2; return use(a); }
         bar();
-        foo(2);
-        foo(2);
+        foo();
+        foo();
         """);
   }
 
   @Test
   public void testChainedDuplicateCalls_detachedIntermediateCalls() {
-    // TODO(b/597783962): Should skip the duplicate detached b(c(d(1))) subtree after a inlines its
-    // argument, allowing both c and b to inline x.
     test(
         """
         function a(x) { return use(x); }
@@ -2736,10 +2713,10 @@ public final class OptimizeParametersTest extends CompilerTestCase {
         a(b(c(d(1))));
         """,
         """
-        function a() { var x = b(c(d())); return use(x); }
+        function a() { var x = b(); return use(x); }
         function d() { var x = 1; return use(x); }
-        function c(x) { return use(x); }
-        function b(x) { return use(x); }
+        function c() { var x = d(); return use(x); }
+        function b() { var x = c(); return use(x); }
         a();
         a();
         """);
@@ -2747,49 +2724,39 @@ public final class OptimizeParametersTest extends CompilerTestCase {
 
   @Test
   public void testDetachedPropertyAccessArg_normalGetProp() {
-    // TODO(b/597783962): Should handle the detached duplicate foo.prop argument without throwing
-    // NullPointerException in ReferenceMap.isCallTarget.
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            test(
-                """
-                class A { constructor(x) { use(x); } }
-                function foo(y) { use(y); }
-                new A(foo.prop);
-                new A(foo.prop);
-                foo(1);
-                """,
-                """
-                class A { constructor() { var x = foo.prop; use(x); } }
-                function foo() { var y = 1; use(y); }
-                new A();
-                new A();
-                foo();
-                """));
+    test(
+        """
+        class A { constructor(x) { use(x); } }
+        function foo(y) { use(y); }
+        new A(foo.prop);
+        new A(foo.prop);
+        foo(1);
+        """,
+        """
+        class A { constructor() { var x = foo.prop; use(x); } }
+        function foo() { var y = 1; use(y); }
+        new A();
+        new A();
+        foo();
+        """);
   }
 
   @Test
   public void testDetachedPropertyAccessArg_optChainGetProp() {
-    // TODO(b/597783962): Should handle the detached duplicate foo?.prop argument without throwing
-    // NullPointerException in ReferenceMap.isOptChainCallTarget.
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            test(
-                """
-                class A { constructor(x) { use(x); } }
-                function foo(y) { use(y); }
-                new A(foo?.prop);
-                new A(foo?.prop);
-                foo(1);
-                """,
-                """
-                class A { constructor() { var x = foo?.prop; use(x); } }
-                function foo() { var y = 1; use(y); }
-                new A();
-                new A();
-                foo();
-                """));
+    test(
+        """
+        class A { constructor(x) { use(x); } }
+        function foo(y) { use(y); }
+        new A(foo?.prop);
+        new A(foo?.prop);
+        foo(1);
+        """,
+        """
+        class A { constructor() { var x = foo?.prop; use(x); } }
+        function foo() { var y = 1; use(y); }
+        new A();
+        new A();
+        foo();
+        """);
   }
 }

@@ -320,15 +320,21 @@ class OptimizeCalls implements CompilerPass {
      */
     static boolean isCallTarget(Node n) {
       Node parent = n.getParent();
+      if (parent == null) {
+        return false;
+      }
       if (parent.isCall() && n.isFirstChildOf(parent)) {
         return true;
       }
 
-      Node grandParent = parent.getParent();
-      return parent.isGetProp()
-          && grandParent.isCall()
-          && parent.isFirstChildOf(grandParent)
-          && parent.getString().equals("call");
+      if (parent.isGetProp()) {
+        Node grandParent = parent.getParent();
+        return grandParent != null
+            && grandParent.isCall()
+            && parent.isFirstChildOf(grandParent)
+            && parent.getString().equals("call");
+      }
+      return false;
     }
 
     /**
@@ -337,21 +343,27 @@ class OptimizeCalls implements CompilerPass {
      */
     static boolean isOptChainCallTarget(Node n) {
       Node parent = n.getParent();
+      if (parent == null) {
+        return false;
+      }
       if (parent.isOptChainCall() && n.isFirstChildOf(parent)) {
         return true;
       }
 
-      Node grandParent = parent.getParent();
-      return parent.isOptChainGetProp()
-          && grandParent.isOptChainCall()
-          && parent.isFirstChildOf(grandParent)
-          && parent.getString().equals("call");
+      if (parent.isOptChainGetProp()) {
+        Node grandParent = parent.getParent();
+        return grandParent != null
+            && grandParent.isOptChainCall()
+            && parent.isFirstChildOf(grandParent)
+            && parent.getString().equals("call");
+      }
+      return false;
     }
 
     /** Whether the provided node acts as the target function in a new expression. */
     static boolean isNewTarget(Node n) {
       Node parent = n.getParent();
-      return parent.isNew() && parent.getFirstChild() == n;
+      return parent != null && parent.isNew() && parent.getFirstChild() == n;
     }
 
     /**

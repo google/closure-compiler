@@ -249,7 +249,7 @@ class OptimizeParameters implements CompilerPass, OptimizeCalls.CallGraphCompile
       // Build a list of parameters to remove
       int lowestSpread = Integer.MAX_VALUE;
       for (Node n : refs) {
-        if (ReferenceMap.isNormalOrOptChainCallOrNewTarget(n)) {
+        if (ReferenceMap.isNormalOrOptChainCallOrNewTarget(n) && !alreadyRemoved(n)) {
           if (hasSpreadInFirstCallParam(n)) {
             // Bail: with spread in the first argument of .call, we know nothing about any of the
             // parameters, so bail out now.
@@ -855,7 +855,7 @@ class OptimizeParameters implements CompilerPass, OptimizeCalls.CallGraphCompile
 
     // Found something to do, move the values from the call sites to the function definitions.
     for (Node n : refs) {
-      if (!alreadyRemoved(n) && ReferenceMap.isNormalOrOptChainCallOrNewTarget(n)) {
+      if (ReferenceMap.isNormalOrOptChainCallOrNewTarget(n) && !alreadyRemoved(n)) {
         optimizeCallSite(parameters, n);
       }
     }
@@ -876,7 +876,7 @@ class OptimizeParameters implements CompilerPass, OptimizeCalls.CallGraphCompile
     // Build a list of parameters to remove
     boolean continueLooking = false;
     for (Node n : refs) {
-      if (ReferenceMap.isNormalOrOptChainCallOrNewTarget(n)) {
+      if (ReferenceMap.isNormalOrOptChainCallOrNewTarget(n) && !alreadyRemoved(n)) {
         // Normally, we ignore the first parameter to a .call expression (the 'this' value)
         // but if it is a spread, we know nothing about any of the parameters, so bail out now.
         if (hasSpreadInFirstCallParam(n)) {

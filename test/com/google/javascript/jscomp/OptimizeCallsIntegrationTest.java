@@ -992,8 +992,6 @@ public final class OptimizeCallsIntegrationTest extends CompilerTestCase {
 
   @Test
   public void testDetachedCallInDroppedDefaultParam_unusedParamRemoval() {
-    // TODO(b/597783962): Should skip detached calls inside bar's dropped default and remove unused
-    // parameter a from foo instead of replacing live arguments with 0.
     test(
         """
         function bar(x = foo(alert(1), 2)) { use(x); }
@@ -1004,10 +1002,10 @@ public final class OptimizeCallsIntegrationTest extends CompilerTestCase {
         """,
         """
         function bar() { var x = 1; use(x); }
-        function foo(a, b) { use(b); }
+        function foo(b) { use(b); }
         bar();
-        foo(0, 3);
-        foo(0, 5);
+        foo(3);
+        foo(5);
         """);
 
     test(
@@ -1020,10 +1018,10 @@ public final class OptimizeCallsIntegrationTest extends CompilerTestCase {
         """,
         """
         function bar() { var x = 1; use(x); }
-        function foo(a, b) { use(b); }
+        function foo(b) { use(b); }
         bar();
-        foo(0, 3);
-        foo(0, 5);
+        foo(3);
+        foo(5);
         """);
   }
 }
