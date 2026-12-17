@@ -81,7 +81,6 @@ import org.jspecify.annotations.Nullable;
  *
  */
 public abstract class ObjectType extends JSType {
-  private boolean visited;
   private @Nullable JSDocInfo docInfo = null;
   private boolean unknown = true;
 
@@ -160,24 +159,24 @@ public abstract class ObjectType extends JSType {
    * @return True iff an implicit prototype cycle was detected.
    */
   final boolean detectImplicitPrototypeCycle() {
-    // detecting cycle
-    this.visited = true;
-    ObjectType p = getImplicitPrototype();
-    while (p != null) {
-      if (p.visited) {
+    // Floyd's tortoise-and-hare cycle detection:
+    // https://en.wikipedia.org/wiki/Cycle_detection#Floyd's_tortoise_and_hare
+    ObjectType slow = this;
+    ObjectType fast = getImplicitPrototype();
+    while (fast != null) {
+      if (identical(slow, fast)) {
         return true;
-      } else {
-        p.visited = true;
       }
-      p = p.getImplicitPrototype();
+      fast = fast.getImplicitPrototype();
+      if (fast == null) {
+        return false;
+      }
+      if (identical(slow, fast)) {
+        return true;
+      }
+      slow = slow.getImplicitPrototype();
+      fast = fast.getImplicitPrototype();
     }
-
-    // clean up
-    p = this;
-    do {
-      p.visited = false;
-      p = p.getImplicitPrototype();
-    } while (p != null);
     return false;
   }
 
@@ -190,7 +189,7 @@ public abstract class ObjectType extends JSType {
   final boolean detectInheritanceCycle() {
     if (detectImplicitPrototypeCycle()
         || Iterables.contains(this.getCtorImplementedInterfaces(), this)) {
-        return true;
+      return true;
     }
     FunctionType fnType = this.getConstructor();
     return fnType != null && fnType.checkExtendsLoop() != null;

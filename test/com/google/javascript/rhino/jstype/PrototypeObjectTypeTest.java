@@ -66,4 +66,56 @@ public class PrototypeObjectTypeTest extends BaseJSTypeTestCase {
                 "  foo: number",
                 "}"));
   }
+
+  @Test
+  public void testDetectImplicitPrototypeCycle_doesNotLeakStateAfterCycle() {
+    PrototypeObjectType proto = PrototypeObjectType.builder(registry).setName("Proto").build();
+    PrototypeObjectType subProto =
+        PrototypeObjectType.builder(registry)
+            .setName("SubProto")
+            .setImplicitPrototype(proto)
+            .build();
+    proto.setImplicitPrototype(proto);
+
+    assertThat(proto.detectImplicitPrototypeCycle()).isTrue();
+    assertThat(subProto.detectImplicitPrototypeCycle()).isTrue();
+
+    // Breaking the cycle must not leave stale visited state on proto or subProto.
+    proto.setImplicitPrototype(null);
+    PrototypeObjectType child =
+        PrototypeObjectType.builder(registry)
+            .setName("Child")
+            .setImplicitPrototype(subProto)
+            .build();
+
+    assertThat(child.detectImplicitPrototypeCycle()).isFalse();
+    assertThat(subProto.detectImplicitPrototypeCycle()).isFalse();
+    assertThat(proto.detectImplicitPrototypeCycle()).isFalse();
+  }
+
+  @Test
+  public void testDetectImplicitPrototypeCycle_multiNodeAndLassoCycles() {
+    PrototypeObjectType a = PrototypeObjectType.builder(registry).setName("A").build();
+    PrototypeObjectType b =
+        PrototypeObjectType.builder(registry).setName("B").setImplicitPrototype(a).build();
+    PrototypeObjectType c =
+        PrototypeObjectType.builder(registry).setName("C").setImplicitPrototype(b).build();
+    PrototypeObjectType entry =
+        PrototypeObjectType.builder(registry).setName("Entry").setImplicitPrototype(c).build();
+
+    assertThat(entry.detectImplicitPrototypeCycle()).isFalse();
+
+    // Form 3-node cycle a -> c -> b -> a with non-cycle entry -> c.
+    a.setImplicitPrototype(c);
+    assertThat(a.detectImplicitPrototypeCycle()).isTrue();
+    assertThat(entry.detectImplicitPrototypeCycle()).isTrue();
+
+    // Break the cycle and verify all nodes report acyclic again (checking entry first so an
+    // earlier call on `a` cannot mask leaked visited state on `b`/`c`).
+    a.setImplicitPrototype(null);
+    assertThat(entry.detectImplicitPrototypeCycle()).isFalse();
+    assertThat(c.detectImplicitPrototypeCycle()).isFalse();
+    assertThat(b.detectImplicitPrototypeCycle()).isFalse();
+    assertThat(a.detectImplicitPrototypeCycle()).isFalse();
+  }
 }

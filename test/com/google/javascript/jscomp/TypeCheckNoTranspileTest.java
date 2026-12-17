@@ -6612,6 +6612,51 @@ override: function(number): undefined
   }
 
   @Test
+  public void testClassExtendsSelfCycleDoesNotPoisonDownstreamTypeReferences() {
+    newTest()
+        .addSource(
+            """
+            /** @extends {Structure} */
+            class Structure {
+              /** @return {number} */
+              getCount() {
+                return 1;
+              }
+            }
+            """)
+        .addSource(
+            """
+            /**
+             * @param {!Structure} s
+             * @param {!StructureView} sv
+             */
+            function use(s, sv) {
+              /** @type {string} */ const x = s.getCount();
+              /** @type {string} */ const y = sv.getCount();
+            }
+            """)
+        .addSource(
+            """
+            class StructureView extends Structure {}
+            """)
+        .addDiagnostic("Cycle detected in inheritance chain of type Structure")
+        .addDiagnostic("Could not resolve type in @extends tag of Structure")
+        .addDiagnostic(
+            """
+            initializing variable
+            found   : number
+            required: string
+            """)
+        .addDiagnostic(
+            """
+            initializing variable
+            found   : number
+            required: string
+            """)
+        .run();
+  }
+
+  @Test
   public void testMixinFunction() {
     newTest()
         .addSource(

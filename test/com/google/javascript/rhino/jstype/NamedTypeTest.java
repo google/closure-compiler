@@ -767,6 +767,42 @@ public class NamedTypeTest extends BaseJSTypeTestCase {
     assertThat(selfEnumNt.isUnknownType()).isTrue();
   }
 
+  @Test
+  public void testBrokenImplicitPrototypeCycleDoesNotPoisonSubsequentNamedTypes() {
+    FunctionType structureCtor;
+    FunctionType structureViewCtor;
+    NamedType extendsSelf;
+    NamedType refStructure;
+    NamedType refStructureView;
+    try (JSTypeResolver.Closer closer = this.registry.getResolver().openForDefinition()) {
+      structureCtor = FunctionType.builder(registry).forConstructor().withName("Structure").build();
+      structureViewCtor =
+          FunctionType.builder(registry).forConstructor().withName("StructureView").build();
+      StaticTypedScope scope =
+          new MapBasedScope(
+              ImmutableMap.of(
+                  "Structure", structureCtor,
+                  "StructureView", structureViewCtor));
+
+      extendsSelf = namedTypeBuilder("Structure").setScope(scope).build();
+      ((PrototypeObjectType) structureCtor.getPrototype()).setImplicitPrototype(extendsSelf);
+      ((PrototypeObjectType) structureViewCtor.getPrototype())
+          .setImplicitPrototype(structureCtor.getPrototype());
+
+      // Downstream NamedTypes referencing Structure and its subclass resolve after extendsSelf.
+      refStructure = namedTypeBuilder("Structure").setScope(scope).build();
+      refStructureView = namedTypeBuilder("StructureView").setScope(scope).build();
+    }
+
+    // Only extendsSelf should report a cycle and collapse to UNKNOWN_TYPE.
+    errorReporter.expectAllWarnings("Cycle detected in inheritance chain of type Structure");
+    errorReporter.verifyHasEncounteredAllWarningsAndErrors();
+    assertThat(extendsSelf.getReferencedType()).isSameInstanceAs(UNKNOWN_TYPE);
+    assertThat(refStructure.getReferencedType()).isSameInstanceAs(structureCtor.getInstanceType());
+    assertThat(refStructureView.getReferencedType())
+        .isSameInstanceAs(structureViewCtor.getInstanceType());
+  }
+
   private static StaticTypedScope createModuleScope(
       Node root, @Nullable StaticTypedScope parent, ImmutableSet<String> ownNames) {
     return new AbstractStaticScope() {
