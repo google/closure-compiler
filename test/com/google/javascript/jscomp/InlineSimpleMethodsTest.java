@@ -15,9 +15,6 @@
  */
 package com.google.javascript.jscomp;
 
-import static com.google.common.truth.Truth.assertThat;
-import static org.junit.Assert.assertThrows;
-
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -25,6 +22,15 @@ import org.junit.runners.JUnit4;
 
 @RunWith(JUnit4.class)
 public final class InlineSimpleMethodsTest extends CompilerTestCase {
+
+  private boolean assumePrivateReadsArePure = true;
+
+  @Override
+  protected CompilerOptions getOptions() {
+    CompilerOptions options = super.getOptions();
+    options.setAssumePrivateReadsArePure(assumePrivateReadsArePure);
+    return options;
+  }
 
   @Override
   protected CompilerPass getProcessor(Compiler compiler) {
@@ -35,6 +41,7 @@ public final class InlineSimpleMethodsTest extends CompilerTestCase {
   @Before
   public void setUp() throws Exception {
     super.setUp();
+    assumePrivateReadsArePure = true;
     enableGatherExternProperties();
     enableNormalize();
     // TODO(bradfordcsmith): Stop normalizing the expected output or document why it is necessary.
@@ -916,22 +923,120 @@ public final class InlineSimpleMethodsTest extends CompilerTestCase {
   }
 
   @Test
-  public void testNoInlineOfPrivateMethodCall_knownBug() {
-    // Expected behavior: `InlineSimpleMethods` leaves this code unchanged. `o.#m()` throws a
-    // TypeError if `o` has no `#m`, so it can't be replaced by `2`, the value that `#m` returns.
-    String js =
+  public void testInlineOfPrivateMethodCall_wontFix() {
+    // Won't fix (b/236744850): With `assumePrivateReadsArePure` enabled (default), trivial private
+    // method calls are inlined without preserving receiver brand-check TypeErrors (matching public
+    // methods; true runtime errors are expected to be caught in uncompiled tests and development).
+    test(
         """
         class C {
           #m() { return 2; }
           callM(o) { return o.#m(); }
         }
-        """;
-    // TODO(b/236744850): `o.#m()` is replaced by the value that `#m` returns.
-    // Current behavior: `return o.#m();` becomes `return 2;`. So `testSame(js)` fails.
-    // Why it's a bug: natively `new C().callM({})` throws a TypeError, because `{}` has no `#m`;
-    //   the compiled code returns 2 instead.
-    var ex = assertThrows(AssertionError.class, () -> testSame(js));
-    assertThat(ex).hasMessageThat().contains("+    return 2;");
+        """,
+        """
+        class C {
+          #m() { return 2; }
+          callM(o) { return 2; }
+        }
+        """);
+    test(
+        """
+        class C {
+          x = 1;
+          #m() { return this.x; }
+          callM(o) { return o.#m(); }
+        }
+        """,
+        """
+        class C {
+          x = 1;
+          #m() { return this.x; }
+          callM(o) { return o.x; }
+        }
+        """);
+    test(
+        """
+        class C {
+          #m() {}
+          callM(o) { o.#m(); }
+        }
+        """,
+        """
+        class C {
+          #m() {}
+          callM(o) { ; }
+        }
+        """);
+    test(
+        """
+        class C {
+          static #m() { return 2; }
+          static callM(o) { return o.#m(); }
+        }
+        """,
+        """
+        class C {
+          static #m() { return 2; }
+          static callM(o) { return 2; }
+        }
+        """);
+  }
+
+  @Test
+  public void testNoInlineOfPrivateMethodCall_whenPrivateReadsMayThrow() {
+    // With `assumePrivateReadsArePure` off, `o.#m()` and `this.#m()` are kept, because they throw a
+    // TypeError if the receiver has no `#m`.
+    assumePrivateReadsArePure = false;
+    testSame(
+        """
+        class C {
+          #m() { return 2; }
+          callM(o) { return o.#m(); }
+          callThis() { return this.#m(); }
+        }
+        """);
+    testSame(
+        """
+        class C {
+          x = 1;
+          #m() { return this.x; }
+          callM(o) { return o.#m(); }
+        }
+        """);
+    testSame(
+        """
+        class C {
+          #m() {}
+          callM(o) { o.#m(); }
+        }
+        """);
+    // A public method call on a private-read receiver (`this.#obj.m()`) is not inlined when
+    // private reads may throw, because dropping `this.#obj` would lose the receiver brand check.
+    testSame(
+        """
+        class Helper {
+          m() { return 2; }
+        }
+        class C {
+          #obj = new Helper();
+          callM() { return this.#obj.m(); }
+        }
+        """);
+    // Public method calls with pure receivers are unaffected.
+    test(
+        """
+        class C {
+          m() { return 2; }
+          callM(o) { return o.m(); }
+        }
+        """,
+        """
+        class C {
+          m() { return 2; }
+          callM(o) { return 2; }
+        }
+        """);
   }
 
   @Test

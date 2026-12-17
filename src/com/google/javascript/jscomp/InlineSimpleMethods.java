@@ -93,6 +93,12 @@ class InlineSimpleMethods implements CompilerPass {
 
     @Override
     void visit(NodeTraversal t, Node callNode, Node parent, String callName) {
+      // Trivial method calls (public and #private when assumePrivateReadsArePure is true) are
+      // inlined without preserving receiver TypeErrors; see AstAnalyzer.
+      if (!compiler.getOptions().getAssumePrivateReadsArePure()
+          && callNode.getFirstChild().isPrivateIdentifier()) {
+        return;
+      }
       if (nonInlineableProperties.contains(callName)) {
         return;
       }
