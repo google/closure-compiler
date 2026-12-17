@@ -1160,12 +1160,11 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory checkSideEffects =
       PassFactory.builder()
           .setName("checkSideEffects")
-          .setInternalFactory(
-              (compiler) ->
-                  new CheckSideEffects(
-                      compiler,
-                      options.getCheckSuspiciousCode(),
-                      options.shouldProtectHiddenSideEffects()))
+          .setInternalFactory((compiler) ->
+              new CheckSideEffects(
+                  compiler,
+                  options.getCheckSuspiciousCode(),
+                  options.shouldProtectHiddenSideEffects()))
           .build();
 
   /** Removes the "protector" functions that were added by CheckSideEffects. */
@@ -1179,24 +1178,23 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory suspiciousCode =
       PassFactory.builder()
           .setName("suspiciousCode")
-          .setInternalFactory(
-              (compiler) -> {
-                List<NodeTraversal.Callback> sharedCallbacks = new ArrayList<>();
-                if (options.getCheckSuspiciousCode()) {
-                  sharedCallbacks.add(new CheckSuspiciousCode());
-                  sharedCallbacks.add(new CheckDuplicateCase(compiler));
-                }
+          .setInternalFactory((compiler) -> {
+            List<NodeTraversal.Callback> sharedCallbacks = new ArrayList<>();
+            if (options.getCheckSuspiciousCode()) {
+              sharedCallbacks.add(new CheckSuspiciousCode());
+              sharedCallbacks.add(new CheckDuplicateCase(compiler));
+            }
 
-                if (options.enables(DiagnosticGroups.GLOBAL_THIS)) {
-                  sharedCallbacks.add(new CheckGlobalThis(compiler));
-                }
+            if (options.enables(DiagnosticGroups.GLOBAL_THIS)) {
+              sharedCallbacks.add(new CheckGlobalThis(compiler));
+            }
 
-                if (options.enables(DiagnosticGroups.DEBUGGER_STATEMENT_PRESENT)) {
-                  sharedCallbacks.add(new CheckDebuggerStatement(compiler));
-                }
+            if (options.enables(DiagnosticGroups.DEBUGGER_STATEMENT_PRESENT)) {
+              sharedCallbacks.add(new CheckDebuggerStatement(compiler));
+            }
 
-                return combineChecks(compiler, sharedCallbacks);
-              })
+            return combineChecks(compiler, sharedCallbacks);
+          })
           .build();
 
   /**
@@ -1357,34 +1355,32 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory checkJsDocAndEs6Modules =
       PassFactory.builder()
           .setName("checkJsDocAndEs6Modules")
-          .setInternalFactory(
-              (compiler) ->
-                  combineChecks(
-                      compiler,
-                      ImmutableList.of(new CheckJSDoc(compiler), new Es6CheckModule(compiler))))
+          .setInternalFactory((compiler) ->
+              combineChecks(
+                  compiler,
+                  ImmutableList.of(new CheckJSDoc(compiler), new Es6CheckModule(compiler))))
           .build();
 
   /** Generates exports for @export annotations. */
   private final PassFactory generateExports =
       PassFactory.builder()
           .setName(PassNames.GENERATE_EXPORTS)
-          .setInternalFactory(
-              (compiler) -> {
-                CodingConvention convention = compiler.getCodingConvention();
-                final GenerateExports pass =
-                    new GenerateExports(
-                        compiler,
-                        options.shouldExportLocalPropertyDefinitions(),
-                        convention.getExportSymbolFunction(),
-                        convention.getExportPropertyFunction());
-                return new CompilerPass() {
-                  @Override
-                  public void process(Node externs, Node root) {
-                    pass.process(externs, root);
-                    compiler.addExportedNames(pass.getExportedVariableNames());
-                  }
-                };
-              })
+          .setInternalFactory((compiler) -> {
+            CodingConvention convention = compiler.getCodingConvention();
+            final GenerateExports pass =
+                new GenerateExports(
+                    compiler,
+                    options.shouldExportLocalPropertyDefinitions(),
+                    convention.getExportSymbolFunction(),
+                    convention.getExportPropertyFunction());
+            return new CompilerPass() {
+              @Override
+              public void process(Node externs, Node root) {
+                pass.process(externs, root);
+                compiler.addExportedNames(pass.getExportedVariableNames());
+              }
+            };
+          })
           .build();
 
   private final PassFactory generateIjs =
@@ -1407,64 +1403,60 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory exportTestFunctions =
       PassFactory.builder()
           .setName(PassNames.EXPORT_TEST_FUNCTIONS)
-          .setInternalFactory(
-              (compiler) -> {
-                CodingConvention convention = compiler.getCodingConvention();
-                if (convention.getExportSymbolFunction() != null) {
-                  return new ExportTestFunctions(
-                      compiler,
-                      convention.getExportSymbolFunction(),
-                      convention.getExportPropertyFunction());
-                } else {
-                  return new ErrorPass(compiler, GENERATE_EXPORTS_ERROR);
-                }
-              })
+          .setInternalFactory((compiler) -> {
+            CodingConvention convention = compiler.getCodingConvention();
+            if (convention.getExportSymbolFunction() != null) {
+              return new ExportTestFunctions(
+                  compiler,
+                  convention.getExportSymbolFunction(),
+                  convention.getExportPropertyFunction());
+            } else {
+              return new ErrorPass(compiler, GENERATE_EXPORTS_ERROR);
+            }
+          })
           .build();
 
   /** Raw exports processing pass. */
   private final PassFactory gatherRawExports =
       PassFactory.builder()
           .setName(PassNames.GATHER_RAW_EXPORTS)
-          .setInternalFactory(
-              (compiler) -> {
-                final GatherRawExports pass = new GatherRawExports(compiler);
+          .setInternalFactory((compiler) -> {
+            final GatherRawExports pass = new GatherRawExports(compiler);
 
-                return new CompilerPass() {
-                  @Override
-                  public void process(Node externs, Node root) {
-                    pass.process(externs, root);
-                    compiler.addExportedNames(pass.getExportedVariableNames());
-                  }
-                };
-              })
+            return new CompilerPass() {
+              @Override
+              public void process(Node externs, Node root) {
+                pass.process(externs, root);
+                compiler.addExportedNames(pass.getExportedVariableNames());
+              }
+            };
+          })
           .build();
 
   /** Closure pre-processing pass. */
   private final PassFactory closurePrimitives =
       PassFactory.builder()
           .setName("closurePrimitives")
-          .setInternalFactory(
-              (compiler) -> {
-                preprocessorSymbolTableFactory.maybeInitialize(compiler);
-                return new ProcessClosurePrimitives(compiler);
-              })
+          .setInternalFactory((compiler) -> {
+            preprocessorSymbolTableFactory.maybeInitialize(compiler);
+            return new ProcessClosurePrimitives(compiler);
+          })
           .build();
 
   /** Closure provide/require rewriting pass. */
   private final PassFactory closureProvidesRequires =
       PassFactory.builder()
           .setName("closureProvidesRequires")
-          .setInternalFactory(
-              (compiler) -> {
-                preprocessorSymbolTableFactory.maybeInitialize(compiler);
-                final ProcessClosureProvidesAndRequires pass =
-                    new ProcessClosureProvidesAndRequires(
-                        compiler, options.shouldPreservesGoogProvidesAndRequires());
-                return (Node externs, Node root) -> {
-                  pass.process(externs, root);
-                  compiler.addExportedNames(pass.getExportedVariableNames());
-                };
-              })
+          .setInternalFactory((compiler) -> {
+            preprocessorSymbolTableFactory.maybeInitialize(compiler);
+            final ProcessClosureProvidesAndRequires pass =
+                new ProcessClosureProvidesAndRequires(
+                    compiler, options.shouldPreservesGoogProvidesAndRequires());
+            return (Node externs, Node root) -> {
+              pass.process(externs, root);
+              compiler.addExportedNames(pass.getExportedVariableNames());
+            };
+          })
           .build();
 
   /** Process AngularJS-specific annotations. */
@@ -1481,14 +1473,13 @@ public final class DefaultPassConfig extends PassConfig {
   private PassFactory getFullReplaceMessagesPass() {
     return PassFactory.builder()
         .setName(PassNames.REPLACE_MESSAGES)
-        .setInternalFactory(
-            (compiler) ->
-                new ReplaceMessages(
-                        compiler,
-                        options.getMessageBundle(),
-                        /* allow messages with goog.getMsg */
-                        options.getStrictMessageReplacement())
-                    .getFullReplacementPass())
+        .setInternalFactory((compiler) ->
+            new ReplaceMessages(
+                    compiler,
+                    options.getMessageBundle(),
+                    /* allow messages with goog.getMsg */
+                    options.getStrictMessageReplacement())
+                .getFullReplacementPass())
         .build();
   }
 
@@ -1499,14 +1490,13 @@ public final class DefaultPassConfig extends PassConfig {
   private PassFactory getProtectMessagesPass() {
     return PassFactory.builder()
         .setName("protectMessages")
-        .setInternalFactory(
-            (compiler) ->
-                new ReplaceMessages(
-                        compiler,
-                        options.getMessageBundle(),
-                        /* allow messages with goog.getMsg */
-                        options.getStrictMessageReplacement())
-                    .getMsgProtectionPass())
+        .setInternalFactory((compiler) ->
+            new ReplaceMessages(
+                    compiler,
+                    options.getMessageBundle(),
+                    /* allow messages with goog.getMsg */
+                    options.getStrictMessageReplacement())
+                .getMsgProtectionPass())
         .build();
   }
 
@@ -1514,26 +1504,24 @@ public final class DefaultPassConfig extends PassConfig {
   private PassFactory getReplaceProtectedMessagesPass() {
     return PassFactory.builder()
         .setName("replaceProtectedMessages")
-        .setInternalFactory(
-            (compiler) ->
-                new ReplaceMessages(
-                        compiler,
-                        options.getMessageBundle(),
-                        /* allow messages with goog.getMsg */
-                        options.getStrictMessageReplacement())
-                    .getReplacementCompletionPass())
+        .setInternalFactory((compiler) ->
+            new ReplaceMessages(
+                    compiler,
+                    options.getMessageBundle(),
+                    /* allow messages with goog.getMsg */
+                    options.getStrictMessageReplacement())
+                .getReplacementCompletionPass())
         .build();
   }
 
   private final PassFactory replaceMessagesForChrome =
       PassFactory.builder()
           .setName(PassNames.REPLACE_MESSAGES)
-          .setInternalFactory(
-              (compiler) ->
-                  new ReplaceMessagesForChrome(
-                      compiler, new GoogleJsMessageIdGenerator(options.getTcProjectId())
-                      /* allow messages with goog.getMsg */
-                      ))
+          .setInternalFactory((compiler) ->
+              new ReplaceMessagesForChrome(
+                  compiler, new GoogleJsMessageIdGenerator(options.getTcProjectId())
+                  /* allow messages with goog.getMsg */
+                  ))
           .build();
 
   /** Applies aliases and inlines goog.scope. */
@@ -1550,25 +1538,23 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory closureGoogScopeAliases =
       PassFactory.builder()
           .setName("closureGoogScopeAliases")
-          .setInternalFactory(
-              (compiler) -> {
-                preprocessorSymbolTableFactory.maybeInitialize(compiler);
-                return ScopedAliases.builder(compiler)
-                    .setPreprocessorSymbolTable(preprocessorSymbolTableFactory.getInstanceOrNull())
-                    .setModuleMetadataMap(compiler.getModuleMetadataMap())
-                    .setInvalidModuleGetHandling(InvalidModuleGetHandling.GIVE_UNIQUE_NAME)
-                    .build();
-              })
+          .setInternalFactory((compiler) -> {
+            preprocessorSymbolTableFactory.maybeInitialize(compiler);
+            return ScopedAliases.builder(compiler)
+                .setPreprocessorSymbolTable(preprocessorSymbolTableFactory.getInstanceOrNull())
+                .setModuleMetadataMap(compiler.getModuleMetadataMap())
+                .setInvalidModuleGetHandling(InvalidModuleGetHandling.GIVE_UNIQUE_NAME)
+                .build();
+          })
           .build();
 
   private final PassFactory injectRuntimeLibraries =
       PassFactory.builder()
           .setName("InjectRuntimeLibraries")
-          .setInternalFactory(
-              (compiler) ->
-                  new InjectRuntimeLibraries(
-                      compiler,
-                      ImmutableSet.copyOf(compiler.getOptions().getForceLibraryInjectionList())))
+          .setInternalFactory((compiler) ->
+              new InjectRuntimeLibraries(
+                  compiler,
+                  ImmutableSet.copyOf(compiler.getOptions().getForceLibraryInjectionList())))
           .build();
 
   private final PassFactory removeWeakSources =
@@ -1601,14 +1587,13 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory closureRewriteModule =
       PassFactory.builder()
           .setName("closureRewriteModule")
-          .setInternalFactory(
-              (compiler) -> {
-                preprocessorSymbolTableFactory.maybeInitialize(compiler);
-                return new ClosureRewriteModule(
-                    compiler,
-                    preprocessorSymbolTableFactory.getInstanceOrNull(),
-                    compiler.getTopScope());
-              })
+          .setInternalFactory((compiler) -> {
+            preprocessorSymbolTableFactory.maybeInitialize(compiler);
+            return new ClosureRewriteModule(
+                compiler,
+                preprocessorSymbolTableFactory.getInstanceOrNull(),
+                compiler.getTopScope());
+          })
           .build();
 
   /** Checks goog.require, goog.forwardDeclare, goog.requireType, and goog.module.get calls */
@@ -1623,12 +1608,9 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory rewriteGoogJsImports =
       PassFactory.builder()
           .setName("rewriteGoogJsImports")
-          .setInternalFactory(
-              (compiler) ->
-                  new RewriteGoogJsImports(
-                      compiler,
-                      RewriteGoogJsImports.Mode.LINT_AND_REWRITE,
-                      compiler.getModuleMap()))
+          .setInternalFactory((compiler) ->
+              new RewriteGoogJsImports(
+                  compiler, RewriteGoogJsImports.Mode.LINT_AND_REWRITE, compiler.getModuleMap()))
           .build();
 
   /**
@@ -1638,27 +1620,26 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory closureReplaceGetCssName =
       PassFactory.builder()
           .setName("closureReplaceGetCssName")
-          .setInternalFactory(
-              (compiler) ->
-                  new CompilerPass() {
-                    @Override
-                    public void process(Node externs, Node jsRoot) {
-                      Optional<ImmutableSet.Builder<String>> cssNames =
-                          options.shouldGatherCssNames()
-                              ? Optional.of(ImmutableSet.builder())
-                              : Optional.empty();
+          .setInternalFactory((compiler) ->
+              new CompilerPass() {
+                @Override
+                public void process(Node externs, Node jsRoot) {
+                  Optional<ImmutableSet.Builder<String>> cssNames =
+                      options.shouldGatherCssNames()
+                          ? Optional.of(ImmutableSet.builder())
+                          : Optional.empty();
 
-                      ReplaceCssNames pass =
-                          new ReplaceCssNames(
-                              compiler,
-                              options.getCssRenamingMap(),
-                              cssName -> cssNames.ifPresent(builder -> builder.add(cssName)),
-                              options.getCssRenamingSkiplist());
-                      pass.process(externs, jsRoot);
+                  ReplaceCssNames pass =
+                      new ReplaceCssNames(
+                          compiler,
+                          options.getCssRenamingMap(),
+                          cssName -> cssNames.ifPresent(builder -> builder.add(cssName)),
+                          options.getCssRenamingSkiplist());
+                  pass.process(externs, jsRoot);
 
-                      compiler.setCssNames(cssNames.isPresent() ? cssNames.get().build() : null);
-                    }
-                  })
+                  compiler.setCssNames(cssNames.isPresent() ? cssNames.get().build() : null);
+                }
+              })
           .build();
 
   /**
@@ -1667,47 +1648,43 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory createSyntheticBlocks =
       PassFactory.builder()
           .setName("createSyntheticBlocks")
-          .setInternalFactory(
-              (compiler) ->
-                  new CreateSyntheticBlocks(
-                      compiler,
-                      options.getSyntheticBlockStartMarker(),
-                      options.getSyntheticBlockEndMarker()))
+          .setInternalFactory((compiler) ->
+              new CreateSyntheticBlocks(
+                  compiler,
+                  options.getSyntheticBlockStartMarker(),
+                  options.getSyntheticBlockEndMarker()))
           .build();
 
   private final PassFactory earlyPeepholeOptimizations =
       PassFactory.builder()
           .setName("earlyPeepholeOptimizations")
-          .setInternalFactory(
-              (compiler) -> {
-                boolean useTypesForOptimization =
-                    compiler.getOptions().shouldUseTypesForLocalOptimization();
-                List<AbstractPeepholeOptimization> peepholeOptimizations = new ArrayList<>();
-                peepholeOptimizations.add(new PeepholeRemoveDeadCode());
-                if (compiler.getOptions().getJ2clPass().shouldAddJ2clPasses()) {
-                  peepholeOptimizations.add(
-                      new J2clEqualitySameRewriterPass(useTypesForOptimization));
-                }
-                return new PeepholeOptimizationsPass(
-                    compiler, "earlyPeepholeOptimizations", peepholeOptimizations);
-              })
+          .setInternalFactory((compiler) -> {
+            boolean useTypesForOptimization =
+                compiler.getOptions().shouldUseTypesForLocalOptimization();
+            List<AbstractPeepholeOptimization> peepholeOptimizations = new ArrayList<>();
+            peepholeOptimizations.add(new PeepholeRemoveDeadCode());
+            if (compiler.getOptions().getJ2clPass().shouldAddJ2clPasses()) {
+              peepholeOptimizations.add(new J2clEqualitySameRewriterPass(useTypesForOptimization));
+            }
+            return new PeepholeOptimizationsPass(
+                compiler, "earlyPeepholeOptimizations", peepholeOptimizations);
+          })
           .build();
 
   private final PassFactory earlyInlineVariables =
       PassFactory.builder()
           .setName("earlyInlineVariables")
-          .setInternalFactory(
-              (compiler) -> {
-                InlineVariables.Mode mode;
-                if (options.shouldInlineVariables()) {
-                  mode = InlineVariables.Mode.ALL;
-                } else if (options.shouldInlineLocalVariables()) {
-                  mode = InlineVariables.Mode.LOCALS_ONLY;
-                } else {
-                  throw new IllegalStateException("No variable inlining option set.");
-                }
-                return new InlineVariables(compiler, mode);
-              })
+          .setInternalFactory((compiler) -> {
+            InlineVariables.Mode mode;
+            if (options.shouldInlineVariables()) {
+              mode = InlineVariables.Mode.ALL;
+            } else if (options.shouldInlineLocalVariables()) {
+              mode = InlineVariables.Mode.LOCALS_ONLY;
+            } else {
+              throw new IllegalStateException("No variable inlining option set.");
+            }
+            return new InlineVariables(compiler, mode);
+          })
           .build();
 
   /** Various peephole optimizations. */
@@ -1743,54 +1720,45 @@ public final class DefaultPassConfig extends PassConfig {
       PassFactory.builder()
           .setName(PassNames.PEEPHOLE_OPTIMIZATIONS)
           .setRunInFixedPointLoop(true)
-          .setInternalFactory(
-              (compiler) ->
-                  createPeepholeOptimizationsPass(compiler, PassNames.PEEPHOLE_OPTIMIZATIONS, true))
+          .setInternalFactory((compiler) ->
+              createPeepholeOptimizationsPass(compiler, PassNames.PEEPHOLE_OPTIMIZATIONS, true))
           .build();
 
   /** Various peephole optimizations. */
   private final PassFactory peepholeOptimizationsOnceNormalized =
       PassFactory.builder()
           .setName(PassNames.PEEPHOLE_OPTIMIZATIONS)
-          .setInternalFactory(
-              (compiler) ->
-                  createPeepholeOptimizationsPass(
-                      compiler,
-                      PassNames.PEEPHOLE_OPTIMIZATIONS,
-                      /* expectAstIsNormalized= */ true))
+          .setInternalFactory((compiler) ->
+              createPeepholeOptimizationsPass(
+                  compiler, PassNames.PEEPHOLE_OPTIMIZATIONS, /* expectAstIsNormalized= */ true))
           .build();
 
   /** Various peephole optimizations. */
   private final PassFactory peepholeOptimizationsOnceNonNormalized =
       PassFactory.builder()
           .setName(PassNames.PEEPHOLE_OPTIMIZATIONS)
-          .setInternalFactory(
-              (compiler) ->
-                  createPeepholeOptimizationsPass(
-                      compiler,
-                      PassNames.PEEPHOLE_OPTIMIZATIONS,
-                      /* expectAstIsNormalized= */ false))
+          .setInternalFactory((compiler) ->
+              createPeepholeOptimizationsPass(
+                  compiler, PassNames.PEEPHOLE_OPTIMIZATIONS, /* expectAstIsNormalized= */ false))
           .build();
 
   /** Same as peepholeOptimizations but aggressively merges code together */
   private final PassFactory latePeepholeOptimizations =
       PassFactory.builder()
           .setName("latePeepholeOptimizations")
-          .setInternalFactory(
-              (compiler) -> {
-                final boolean late = true;
-                final boolean useTypesForOptimization =
-                    options.shouldUseTypesForLocalOptimization();
-                return new PeepholeOptimizationsPass(
-                    compiler,
-                    "latePeepholeOptimizations",
-                    new StatementFusion(),
-                    new PeepholeRemoveDeadCode(),
-                    new PeepholeMinimizeConditions(late),
-                    new PeepholeSubstituteAlternateSyntax(late),
-                    new PeepholeReplaceKnownMethods(late, useTypesForOptimization),
-                    new PeepholeFoldConstants(late, useTypesForOptimization));
-              })
+          .setInternalFactory((compiler) -> {
+            final boolean late = true;
+            final boolean useTypesForOptimization = options.shouldUseTypesForLocalOptimization();
+            return new PeepholeOptimizationsPass(
+                compiler,
+                "latePeepholeOptimizations",
+                new StatementFusion(),
+                new PeepholeRemoveDeadCode(),
+                new PeepholeMinimizeConditions(late),
+                new PeepholeSubstituteAlternateSyntax(late),
+                new PeepholeReplaceKnownMethods(late, useTypesForOptimization),
+                new PeepholeFoldConstants(late, useTypesForOptimization));
+          })
           .build();
 
   /** Checks that all variables are defined. */
@@ -1808,45 +1776,42 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory checkRegExp =
       PassFactory.builder()
           .setName(PassNames.CHECK_REG_EXP)
-          .setInternalFactory(
-              (compiler) -> {
-                final CheckRegExp pass =
-                    new CheckRegExp(
-                        compiler,
-                        options.getAssumePropertiesAreStaticallyAnalyzable(),
-                        /* reportErrors= */ true);
+          .setInternalFactory((compiler) -> {
+            final CheckRegExp pass =
+                new CheckRegExp(
+                    compiler,
+                    options.getAssumePropertiesAreStaticallyAnalyzable(),
+                    /* reportErrors= */ true);
 
-                return new CompilerPass() {
-                  @Override
-                  public void process(Node externs, Node root) {
-                    pass.process(externs, root);
-                    compiler.setHasRegExpGlobalReferences(pass.isGlobalRegExpPropertiesUsed());
-                  }
-                };
-              })
+            return new CompilerPass() {
+              @Override
+              public void process(Node externs, Node root) {
+                pass.process(externs, root);
+                compiler.setHasRegExpGlobalReferences(pass.isGlobalRegExpPropertiesUsed());
+              }
+            };
+          })
           .build();
 
   // This pass is redundant if we've already run checkRegExp during this compilation
   private final PassFactory checkRegExpForOptimizations =
       PassFactory.builder()
           .setName("checkRegExpForOptimizations")
-          .setInternalFactory(
-              (compiler) -> {
-                final CheckRegExp regExpCheck =
-                    new CheckRegExp(
-                        compiler,
-                        options.getAssumePropertiesAreStaticallyAnalyzable(),
-                        /* reportErrors= */ false);
+          .setInternalFactory((compiler) -> {
+            final CheckRegExp regExpCheck =
+                new CheckRegExp(
+                    compiler,
+                    options.getAssumePropertiesAreStaticallyAnalyzable(),
+                    /* reportErrors= */ false);
 
-                return new CompilerPass() {
-                  @Override
-                  public void process(Node externs, Node root) {
-                    regExpCheck.process(externs, root);
-                    compiler.setHasRegExpGlobalReferences(
-                        regExpCheck.isGlobalRegExpPropertiesUsed());
-                  }
-                };
-              })
+            return new CompilerPass() {
+              @Override
+              public void process(Node externs, Node root) {
+                regExpCheck.process(externs, root);
+                compiler.setHasRegExpGlobalReferences(regExpCheck.isGlobalRegExpPropertiesUsed());
+              }
+            };
+          })
           .build();
 
   /** Checks that references to variables look reasonable. */
@@ -1870,16 +1835,15 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory clearTopTypedScopePass =
       PassFactory.builder()
           .setName("clearTopTypedScopePass")
-          .setInternalFactory(
-              (compiler) ->
-                  (externs, root) -> {
-                    // clear these scopes which we don't need anymore so they can be garbage
-                    // collected
-                    compiler.setTopScope(null);
-                    for (CompilerInput compilerInput : compiler.getInputsInOrder()) {
-                      compilerInput.setTypedScope(null);
-                    }
-                  })
+          .setInternalFactory((compiler) ->
+              (externs, root) -> {
+                // clear these scopes which we don't need anymore so they can be garbage
+                // collected
+                compiler.setTopScope(null);
+                for (CompilerInput compilerInput : compiler.getInputsInOrder()) {
+                  compilerInput.setTypedScope(null);
+                }
+              })
           .build();
 
   /** Runs type inference. */
@@ -1911,25 +1875,23 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory checkTypes =
       PassFactory.builder()
           .setName(PassNames.CHECK_TYPES)
-          .setInternalFactory(
-              (compiler) ->
-                  (externs, root) -> {
-                    TypeCheck check =
-                        new TypeCheck(
-                                compiler,
-                                compiler.getReverseAbstractInterpreter(),
-                                compiler.getTypeRegistry(),
-                                compiler.getTopScope(),
-                                (TypedScopeCreator) compiler.getTypedScopeCreator())
-                            .reportUnknownTypes(
-                                options.enables(
-                                    DiagnosticGroup.forType(TypeCheck.UNKNOWN_EXPR_TYPE)))
-                            .reportMissingProperties(
-                                !options.disables(
-                                    DiagnosticGroup.forType(TypeCheck.INEXISTENT_PROPERTY)));
-                    check.process(externs, root);
-                    compiler.getErrorManager().setTypedPercent(check.getTypedPercent());
-                  })
+          .setInternalFactory((compiler) ->
+              (externs, root) -> {
+                TypeCheck check =
+                    new TypeCheck(
+                            compiler,
+                            compiler.getReverseAbstractInterpreter(),
+                            compiler.getTypeRegistry(),
+                            compiler.getTopScope(),
+                            (TypedScopeCreator) compiler.getTypedScopeCreator())
+                        .reportUnknownTypes(
+                            options.enables(DiagnosticGroup.forType(TypeCheck.UNKNOWN_EXPR_TYPE)))
+                        .reportMissingProperties(
+                            !options.disables(
+                                DiagnosticGroup.forType(TypeCheck.INEXISTENT_PROPERTY)));
+                check.process(externs, root);
+                compiler.getErrorManager().setTypedPercent(check.getTypedPercent());
+              })
           .build();
 
   /**
@@ -1939,17 +1901,16 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory checkControlFlow =
       PassFactory.builder()
           .setName("checkControlFlow")
-          .setInternalFactory(
-              (compiler) -> {
-                List<NodeTraversal.Callback> callbacks = new ArrayList<>();
-                if (!options.disables(DiagnosticGroups.CHECK_USELESS_CODE)) {
-                  callbacks.add(new CheckUnreachableCode(compiler));
-                }
-                if (!options.disables(DiagnosticGroups.MISSING_RETURN)) {
-                  callbacks.add(new CheckMissingReturn(compiler));
-                }
-                return combineChecks(compiler, callbacks);
-              })
+          .setInternalFactory((compiler) -> {
+            List<NodeTraversal.Callback> callbacks = new ArrayList<>();
+            if (!options.disables(DiagnosticGroups.CHECK_USELESS_CODE)) {
+              callbacks.add(new CheckUnreachableCode(compiler));
+            }
+            if (!options.disables(DiagnosticGroups.MISSING_RETURN)) {
+              callbacks.add(new CheckMissingReturn(compiler));
+            }
+            return combineChecks(compiler, callbacks);
+          })
           .build();
 
   /** Checks access controls. Depends on type-inference. */
@@ -1968,57 +1929,54 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory lintChecks =
       PassFactory.builder()
           .setName(PassNames.LINT_CHECKS)
-          .setInternalFactory(
-              (compiler) -> {
-                ImmutableList.Builder<NodeTraversal.Callback> callbacks =
-                    ImmutableList.<NodeTraversal.Callback>builder()
-                        .add(new CheckConstPrivateProperties(compiler))
-                        .add(new CheckConstantCaseNames(compiler))
-                        .add(new CheckEmptyStatements(compiler))
-                        .add(new CheckEnums(compiler))
-                        .add(new CheckEs6ModuleFileStructure(compiler))
-                        .add(new CheckEs6Modules(compiler))
-                        .add(new CheckNoMutatedEs6Exports(compiler))
-                        .add(new CheckGoogModuleTypeScriptName(compiler))
-                        .add(new CheckInterfaces(compiler))
-                        .add(new CheckJSDocStyle(compiler))
-                        .add(new CheckMissingSemicolon(compiler))
-                        .add(new CheckNullabilityModifiers(compiler))
-                        .add(new CheckPrimitiveAsObject(compiler))
-                        .add(new CheckPrototypeProperties(compiler))
-                        .add(new CheckUnusedPrivateProperties(compiler))
-                        .add(new CheckUnusedLabels(compiler))
-                        .add(new CheckUselessBlocks(compiler))
-                        .add(new CheckVar(compiler));
-                return combineChecks(compiler, callbacks.build());
-              })
+          .setInternalFactory((compiler) -> {
+            ImmutableList.Builder<NodeTraversal.Callback> callbacks =
+                ImmutableList.<NodeTraversal.Callback>builder()
+                    .add(new CheckConstPrivateProperties(compiler))
+                    .add(new CheckConstantCaseNames(compiler))
+                    .add(new CheckEmptyStatements(compiler))
+                    .add(new CheckEnums(compiler))
+                    .add(new CheckEs6ModuleFileStructure(compiler))
+                    .add(new CheckEs6Modules(compiler))
+                    .add(new CheckNoMutatedEs6Exports(compiler))
+                    .add(new CheckGoogModuleTypeScriptName(compiler))
+                    .add(new CheckInterfaces(compiler))
+                    .add(new CheckJSDocStyle(compiler))
+                    .add(new CheckMissingSemicolon(compiler))
+                    .add(new CheckNullabilityModifiers(compiler))
+                    .add(new CheckPrimitiveAsObject(compiler))
+                    .add(new CheckPrototypeProperties(compiler))
+                    .add(new CheckUnusedPrivateProperties(compiler))
+                    .add(new CheckUnusedLabels(compiler))
+                    .add(new CheckUselessBlocks(compiler))
+                    .add(new CheckVar(compiler));
+            return combineChecks(compiler, callbacks.build());
+          })
           .build();
 
   private final PassFactory analyzerChecks =
       PassFactory.builder()
           .setName(PassNames.ANALYZER_CHECKS)
-          .setInternalFactory(
-              (compiler) -> {
-                ImmutableList<NodeTraversal.Callback> callbacks =
-                    ImmutableList.of(
-                        new CheckArrayWithGoogObject(compiler),
-                        new ImplicitNullabilityCheck(compiler),
-                        new CheckNestedNames(compiler));
+          .setInternalFactory((compiler) -> {
+            ImmutableList<NodeTraversal.Callback> callbacks =
+                ImmutableList.of(
+                    new CheckArrayWithGoogObject(compiler),
+                    new ImplicitNullabilityCheck(compiler),
+                    new CheckNestedNames(compiler));
 
-                return combineChecks(compiler, callbacks);
-              })
+            return combineChecks(compiler, callbacks);
+          })
           .build();
 
   private final PassFactory checkRequiresAndProvidesSorted =
       PassFactory.builder()
           .setName("checkRequiresAndProvidesSorted")
-          .setInternalFactory(
-              (compiler) ->
-                  combineChecks(
-                      compiler,
-                      ImmutableList.of(
-                          new CheckProvidesSorted(CheckProvidesSorted.Mode.COLLECT_AND_REPORT),
-                          new CheckRequiresSorted(CheckRequiresSorted.Mode.COLLECT_AND_REPORT))))
+          .setInternalFactory((compiler) ->
+              combineChecks(
+                  compiler,
+                  ImmutableList.of(
+                      new CheckProvidesSorted(CheckProvidesSorted.Mode.COLLECT_AND_REPORT),
+                      new CheckRequiresSorted(CheckRequiresSorted.Mode.COLLECT_AND_REPORT))))
           .build();
 
   /** Executes the given callbacks with a {@link CombinedCompilerPass}. */
@@ -2032,27 +1990,25 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory checkStrictMode =
       PassFactory.builder()
           .setName("checkStrictMode")
-          .setInternalFactory(
-              (compiler) -> {
-                CheckLevel defaultLevel =
-                    options.expectStrictModeInput() ? CheckLevel.ERROR : CheckLevel.OFF;
-                return new StrictModeCheck(compiler, defaultLevel);
-              })
+          .setInternalFactory((compiler) -> {
+            CheckLevel defaultLevel =
+                options.expectStrictModeInput() ? CheckLevel.ERROR : CheckLevel.OFF;
+            return new StrictModeCheck(compiler, defaultLevel);
+          })
           .build();
 
   /** Process goog.tweak.getTweak() calls. */
   private final PassFactory processTweaks =
       PassFactory.builder()
           .setName("processTweaks")
-          .setInternalFactory(
-              (compiler) ->
-                  new CompilerPass() {
-                    @Override
-                    public void process(Node externs, Node jsRoot) {
-                      new ProcessTweaks(compiler, options.getTweakProcessing().shouldStrip())
-                          .process(externs, jsRoot);
-                    }
-                  })
+          .setInternalFactory((compiler) ->
+              new CompilerPass() {
+                @Override
+                public void process(Node externs, Node jsRoot) {
+                  new ProcessTweaks(compiler, options.getTweakProcessing().shouldStrip())
+                      .process(externs, jsRoot);
+                }
+              })
           .build();
 
   /** Check @define-annotated constants. */
@@ -2065,17 +2021,16 @@ public final class DefaultPassConfig extends PassConfig {
   private PassFactory createProcessDefines(ProcessDefines.Mode mode) {
     return PassFactory.builder()
         .setName("processDefines_" + mode.name())
-        .setInternalFactory(
-            (compiler) ->
-                new ProcessDefines.Builder(compiler)
-                    .putReplacements(getAdditionalReplacements(options))
-                    .putReplacements(options.getDefineReplacements())
-                    .setMode(mode)
-                    .setRecognizeClosureDefines(compiler.getOptions().getClosurePass())
-                    .setEnableZonesDefineName(options.getEnableZonesDefineName())
-                    .setZoneInputPattern(options.getZoneInputPattern())
-                    .setUnknownDefinesToIgnore(options.getUnknownDefinesToIgnore())
-                    .build())
+        .setInternalFactory((compiler) ->
+            new ProcessDefines.Builder(compiler)
+                .putReplacements(getAdditionalReplacements(options))
+                .putReplacements(options.getDefineReplacements())
+                .setMode(mode)
+                .setRecognizeClosureDefines(compiler.getOptions().getClosurePass())
+                .setEnableZonesDefineName(options.getEnableZonesDefineName())
+                .setZoneInputPattern(options.getZoneInputPattern())
+                .setUnknownDefinesToIgnore(options.getUnknownDefinesToIgnore())
+                .build())
         .build();
   }
 
@@ -2086,23 +2041,22 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory stripCode =
       PassFactory.builder()
           .setName("stripCode")
-          .setInternalFactory(
-              (compiler) ->
-                  new CompilerPass() {
-                    @Override
-                    public void process(Node externs, Node jsRoot) {
-                      CompilerOptions options = compiler.getOptions();
-                      StripCode pass =
-                          new StripCode(
-                              compiler,
-                              options.getStripTypes(),
-                              options.getStripNameSuffixes(),
-                              options.getStripNamePrefixes(),
-                              options.getTweakProcessing().shouldStrip());
+          .setInternalFactory((compiler) ->
+              new CompilerPass() {
+                @Override
+                public void process(Node externs, Node jsRoot) {
+                  CompilerOptions options = compiler.getOptions();
+                  StripCode pass =
+                      new StripCode(
+                          compiler,
+                          options.getStripTypes(),
+                          options.getStripNameSuffixes(),
+                          options.getStripNamePrefixes(),
+                          options.getTweakProcessing().shouldStrip());
 
-                      pass.process(externs, jsRoot);
-                    }
-                  })
+                  pass.process(externs, jsRoot);
+                }
+              })
           // TODO(johnlenz): StripCode may be fooled by some newer features, like destructuring,
           // an).build();
           .build();
@@ -2128,78 +2082,73 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory replaceIdGenerators =
       PassFactory.builder()
           .setName(PassNames.REPLACE_ID_GENERATORS)
-          .setInternalFactory(
-              (compiler) ->
-                  new CompilerPass() {
-                    @Override
-                    public void process(Node externs, Node root) {
-                      ReplaceIdGenerators pass =
-                          new ReplaceIdGenerators(
-                              compiler,
-                              options.needsTranspilationOf(Feature.TEMPLATE_LITERALS),
-                              options.getIdGenerators(),
-                              options.shouldGeneratePseudoNames(),
-                              options.getIdGeneratorsMapSerialized(),
-                              options.getXidHashFunction());
-                      pass.process(externs, root);
-                      compiler.setIdGeneratorMap(pass.getSerializedIdMappings());
-                    }
-                  })
+          .setInternalFactory((compiler) ->
+              new CompilerPass() {
+                @Override
+                public void process(Node externs, Node root) {
+                  ReplaceIdGenerators pass =
+                      new ReplaceIdGenerators(
+                          compiler,
+                          options.needsTranspilationOf(Feature.TEMPLATE_LITERALS),
+                          options.getIdGenerators(),
+                          options.shouldGeneratePseudoNames(),
+                          options.getIdGeneratorsMapSerialized(),
+                          options.getXidHashFunction());
+                  pass.process(externs, root);
+                  compiler.setIdGeneratorMap(pass.getSerializedIdMappings());
+                }
+              })
           .build();
 
   /** Replace strings. */
   private final PassFactory replaceStrings =
       PassFactory.builder()
           .setName("replaceStrings")
-          .setInternalFactory(
-              (compiler) ->
-                  new CompilerPass() {
-                    @Override
-                    public void process(Node externs, Node root) {
-                      ReplaceStrings pass =
-                          new ReplaceStrings(
-                              compiler,
-                              options.getReplaceStringsPlaceholderToken(),
-                              options.getReplaceStringsFunctionDescriptions());
-                      pass.process(externs, root);
-                      compiler.setStringMap(pass.getStringMap());
-                    }
-                  })
+          .setInternalFactory((compiler) ->
+              new CompilerPass() {
+                @Override
+                public void process(Node externs, Node root) {
+                  ReplaceStrings pass =
+                      new ReplaceStrings(
+                          compiler,
+                          options.getReplaceStringsPlaceholderToken(),
+                          options.getReplaceStringsFunctionDescriptions());
+                  pass.process(externs, root);
+                  compiler.setStringMap(pass.getStringMap());
+                }
+              })
           .build();
 
   /** Remove variables set to goog.abstractMethod. */
   private final PassFactory closureCodeRemoval =
       PassFactory.builder()
           .setName("closureCodeRemoval")
-          .setInternalFactory(
-              (compiler) ->
-                  new ClosureCodeRemoval(
-                      compiler,
-                      options.shouldRemoveAbstractMethods(),
-                      options.shouldRemoveClosureAsserts()))
+          .setInternalFactory((compiler) ->
+              new ClosureCodeRemoval(
+                  compiler,
+                  options.shouldRemoveAbstractMethods(),
+                  options.shouldRemoveClosureAsserts()))
           .build();
 
   /** Special case optimizations for closure functions. */
   private final PassFactory closureOptimizePrimitives =
       PassFactory.builder()
           .setName("closureOptimizePrimitives")
-          .setInternalFactory(
-              (compiler) ->
-                  new ClosureOptimizePrimitives(
-                      compiler, compiler.getOptions().getOutputFeatureSet().contains(ES2015)))
+          .setInternalFactory((compiler) ->
+              new ClosureOptimizePrimitives(
+                  compiler, compiler.getOptions().getOutputFeatureSet().contains(ES2015)))
           .build();
 
   /** Puts global symbols into a single object. */
   private final PassFactory rescopeGlobalSymbols =
       PassFactory.builder()
           .setName("rescopeGlobalSymbols")
-          .setInternalFactory(
-              (compiler) ->
-                  new RescopeGlobalSymbols(
-                      compiler,
-                      options.getRenamePrefixNamespace(),
-                      options.assumeCrossChunkNamesForRenamePrefixNamespace(),
-                      options.getOptimizeLocalAccessForGlobalSymbolNamespace()))
+          .setInternalFactory((compiler) ->
+              new RescopeGlobalSymbols(
+                  compiler,
+                  options.getRenamePrefixNamespace(),
+                  options.assumeCrossChunkNamesForRenamePrefixNamespace(),
+                  options.getOptimizeLocalAccessForGlobalSymbolNamespace()))
           .build();
 
   /** Converts cross chunk references into ES Module import and export statements. */
@@ -2216,20 +2165,18 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory inlineAndCollapseProperties =
       PassFactory.builder()
           .setName("inlineAndCollapseProperties")
-          .setInternalFactory(
-              (compiler) ->
-                  InlineAndCollapseProperties.builder(compiler)
-                      .setPropertyCollapseLevel(options.getPropertyCollapseLevel())
-                      .setChunkOutputType(options.getChunkOutputType())
-                      .setHaveModulesBeenRewritten(options.getProcessCommonJSModules())
-                      .setModuleResolutionMode(options.getModuleResolutionMode())
-                      .build())
-          .setPreconditionCheck(
-              (options) ->
-                  new PreconditionResult(
-                      options.getPropertyCollapseLevel() == PropertyCollapseLevel.NONE
-                          || options.getAssumePropertiesAreStaticallyAnalyzable(),
-                      "requires assumePropertiesAreStaticallyAnalyzable to be enabled"))
+          .setInternalFactory((compiler) ->
+              InlineAndCollapseProperties.builder(compiler)
+                  .setPropertyCollapseLevel(options.getPropertyCollapseLevel())
+                  .setChunkOutputType(options.getChunkOutputType())
+                  .setHaveModulesBeenRewritten(options.getProcessCommonJSModules())
+                  .setModuleResolutionMode(options.getModuleResolutionMode())
+                  .build())
+          .setPreconditionCheck((options) ->
+              new PreconditionResult(
+                  options.getPropertyCollapseLevel() == PropertyCollapseLevel.NONE
+                      || options.getAssumePropertiesAreStaticallyAnalyzable(),
+                  "requires assumePropertiesAreStaticallyAnalyzable to be enabled"))
           .build();
 
   /** Rewrite properties as variables. */
@@ -2255,13 +2202,12 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory devirtualizeMethods =
       PassFactory.builder()
           .setName(PassNames.DEVIRTUALIZE_METHODS)
-          .setInternalFactory(
-              (compiler) ->
-                  OptimizeCalls.builder()
-                      .setCompiler(compiler)
-                      .setConsiderExterns(false)
-                      .addPass(new DevirtualizeMethods(compiler))
-                      .build())
+          .setInternalFactory((compiler) ->
+              OptimizeCalls.builder()
+                  .setCompiler(compiler)
+                  .setConsiderExterns(false)
+                  .addPass(new DevirtualizeMethods(compiler))
+                  .build())
           .setPreconditionCheck(DefaultPassConfig::requirePropertiesAreStaticallyAnalyzable)
           .build();
 
@@ -2273,16 +2219,15 @@ public final class DefaultPassConfig extends PassConfig {
       PassFactory.builder()
           .setName(PassNames.OPTIMIZE_CALLS)
           .setRunInFixedPointLoop(true)
-          .setInternalFactory(
-              (compiler) ->
-                  OptimizeCalls.builder()
-                      .setCompiler(compiler)
-                      .setConsiderExterns(false)
-                      // Remove unused return values.
-                      .addPass(new OptimizeReturns(compiler))
-                      // Remove all parameters that are constants or unused.
-                      .addPass(new OptimizeParameters(compiler))
-                      .build())
+          .setInternalFactory((compiler) ->
+              OptimizeCalls.builder()
+                  .setCompiler(compiler)
+                  .setConsiderExterns(false)
+                  // Remove unused return values.
+                  .addPass(new OptimizeReturns(compiler))
+                  // Remove all parameters that are constants or unused.
+                  .addPass(new OptimizeParameters(compiler))
+                  .build())
           .setPreconditionCheck(DefaultPassConfig::requirePropertiesAreStaticallyAnalyzable)
           .build();
 
@@ -2291,14 +2236,13 @@ public final class DefaultPassConfig extends PassConfig {
       PassFactory.builder()
           .setName("optimizeConstructors")
           .setRunInFixedPointLoop(false)
-          .setInternalFactory(
-              (compiler) ->
-                  OptimizeCalls.builder()
-                      .setCompiler(compiler)
-                      .setConsiderExterns(false)
-                      // Remove redundant constructor definitions.
-                      .addPass(new OptimizeConstructors(compiler))
-                      .build())
+          .setInternalFactory((compiler) ->
+              OptimizeCalls.builder()
+                  .setCompiler(compiler)
+                  .setConsiderExterns(false)
+                  // Remove redundant constructor definitions.
+                  .addPass(new OptimizeConstructors(compiler))
+                  .build())
           .build();
 
   /** Look for function calls that are pure, and annotate them that way. */
@@ -2314,18 +2258,17 @@ public final class DefaultPassConfig extends PassConfig {
       PassFactory.builder()
           .setName(PassNames.INLINE_VARIABLES)
           .setRunInFixedPointLoop(true)
-          .setInternalFactory(
-              (compiler) -> {
-                InlineVariables.Mode mode;
-                if (options.shouldInlineVariables()) {
-                  mode = InlineVariables.Mode.ALL;
-                } else if (options.shouldInlineLocalVariables()) {
-                  mode = InlineVariables.Mode.LOCALS_ONLY;
-                } else {
-                  throw new IllegalStateException("No variable inlining option set.");
-                }
-                return new InlineVariables(compiler, mode);
-              })
+          .setInternalFactory((compiler) -> {
+            InlineVariables.Mode mode;
+            if (options.shouldInlineVariables()) {
+              mode = InlineVariables.Mode.ALL;
+            } else if (options.shouldInlineLocalVariables()) {
+              mode = InlineVariables.Mode.LOCALS_ONLY;
+            } else {
+              throw new IllegalStateException("No variable inlining option set.");
+            }
+            return new InlineVariables(compiler, mode);
+          })
           .build();
 
   /** Inlines variables that are marked as constants. */
@@ -2368,14 +2311,13 @@ public final class DefaultPassConfig extends PassConfig {
       PassFactory.builder()
           .setName(PassNames.INLINE_FUNCTIONS)
           .setRunInFixedPointLoop(true)
-          .setInternalFactory(
-              (compiler) ->
-                  new InlineFunctions(
-                      compiler,
-                      compiler.getUniqueNameIdSupplier(),
-                      options.getInlineFunctionsLevel(),
-                      options.assumeStrictThis() || options.expectStrictModeInput(),
-                      options.getMaxFunctionSizeAfterInlining()))
+          .setInternalFactory((compiler) ->
+              new InlineFunctions(
+                  compiler,
+                  compiler.getUniqueNameIdSupplier(),
+                  options.getInlineFunctionsLevel(),
+                  options.assumeStrictThis() || options.expectStrictModeInput(),
+                  options.getMaxFunctionSizeAfterInlining()))
           .build();
 
   /** Inlines constant properties. */
@@ -2398,26 +2340,24 @@ public final class DefaultPassConfig extends PassConfig {
       PassFactory.builder()
           .setName(PassNames.REMOVE_UNUSED_CODE)
           .setRunInFixedPointLoop(true)
-          .setInternalFactory(
-              (compiler) ->
-                  new RemoveUnusedCode.Builder(compiler)
-                      .removeLocalVars(options.shouldRemoveUnusedLocalVariables())
-                      .removeGlobals(options.shouldRemoveUnusedVariables())
-                      .preserveFunctionExpressionNames(false)
-                      .removeUnusedPrototypeProperties(
-                          options.shouldRemoveUnusedPrototypeProperties())
-                      .removeUnusedThisProperties(options.isRemoveUnusedClassProperties())
-                      .removeUnusedObjectDefinePropertiesDefinitions(
-                          options.isRemoveUnusedClassProperties())
-                      // If we are forcing injection of some library code, don't remove polyfills.
-                      // Otherwise, we might end up removing polyfills the user specifically asked
-                      // to include.
-                      .removeUnusedPolyfills(
-                          options.getForceLibraryInjectionList().isEmpty()
-                              && options.getInjectPolyfillsNewerThan() == null)
-                      .assumeGettersArePure(options.getAssumeGettersArePure())
-                      .disambiguateProperties(options.shouldDisambiguateProperties())
-                      .build())
+          .setInternalFactory((compiler) ->
+              new RemoveUnusedCode.Builder(compiler)
+                  .removeLocalVars(options.shouldRemoveUnusedLocalVariables())
+                  .removeGlobals(options.shouldRemoveUnusedVariables())
+                  .preserveFunctionExpressionNames(false)
+                  .removeUnusedPrototypeProperties(options.shouldRemoveUnusedPrototypeProperties())
+                  .removeUnusedThisProperties(options.isRemoveUnusedClassProperties())
+                  .removeUnusedObjectDefinePropertiesDefinitions(
+                      options.isRemoveUnusedClassProperties())
+                  // If we are forcing injection of some library code, don't remove polyfills.
+                  // Otherwise, we might end up removing polyfills the user specifically asked
+                  // to include.
+                  .removeUnusedPolyfills(
+                      options.getForceLibraryInjectionList().isEmpty()
+                          && options.getInjectPolyfillsNewerThan() == null)
+                  .assumeGettersArePure(options.getAssumeGettersArePure())
+                  .disambiguateProperties(options.shouldDisambiguateProperties())
+                  .build())
           .build();
 
   private final PassFactory removeUnusedCodeOnce =
@@ -2428,12 +2368,11 @@ public final class DefaultPassConfig extends PassConfig {
       PassFactory.builder()
           .setName(PassNames.CROSS_CHUNK_CODE_MOTION)
           .setRunInFixedPointLoop(true)
-          .setInternalFactory(
-              (compiler) ->
-                  new CrossChunkCodeMotion(
-                      compiler,
-                      compiler.getChunkGraph(),
-                      options.getParentChunkCanSeeSymbolsDeclaredInChildren()))
+          .setInternalFactory((compiler) ->
+              new CrossChunkCodeMotion(
+                  compiler,
+                  compiler.getChunkGraph(),
+                  options.getParentChunkCanSeeSymbolsDeclaredInChildren()))
           .build();
 
   /** Move methods to a deeper common chunk */
@@ -2441,13 +2380,12 @@ public final class DefaultPassConfig extends PassConfig {
       PassFactory.builder()
           .setName(PassNames.CROSS_CHUNK_METHOD_MOTION)
           .setRunInFixedPointLoop(true)
-          .setInternalFactory(
-              (compiler) ->
-                  new CrossChunkMethodMotion(
-                      compiler,
-                      compiler.getCrossChunkIdGenerator(),
-                      /* canModifyExterns= */ false, // remove this
-                      options.getCrossChunkCodeMotionNoStubMethods()))
+          .setInternalFactory((compiler) ->
+              new CrossChunkMethodMotion(
+                  compiler,
+                  compiler.getCrossChunkIdGenerator(),
+                  /* canModifyExterns= */ false, // remove this
+                  options.getCrossChunkCodeMotionNoStubMethods()))
           .build();
 
   /** A data-flow based variable inliner. */
@@ -2463,28 +2401,26 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory coalesceVariableNames =
       PassFactory.builder()
           .setName(PassNames.COALESCE_VARIABLE_NAMES)
-          .setInternalFactory(
-              (compiler) ->
-                  new CoalesceVariableNames(compiler, options.shouldGeneratePseudoNames()))
+          .setInternalFactory((compiler) ->
+              new CoalesceVariableNames(compiler, options.shouldGeneratePseudoNames()))
           .build();
 
   /** Collapses assignment expressions (e.g., {@code x = 3; y = x;} becomes {@code y = x = 3;}. */
   private final PassFactory postNormalizePeephole =
       PassFactory.builder()
           .setName(PassNames.POST_NORMALIZE_PEEPHOLE)
-          .setInternalFactory(
-              (compiler) -> {
-                var optimizations = ImmutableList.<AbstractPeepholeOptimization>builder();
-                if (options.shouldCollapseVariableDeclarations()) {
-                  optimizations.add(new ExploitAssigns());
-                }
-                if (options.shouldOptimizeLetAndConst()) {
-                  optimizations.add(
-                      new OptimizeLetAndConstPeephole(options.shouldTreatGlobalScopeAsIsolated()));
-                }
-                return new PeepholeOptimizationsPass(
-                    compiler, PassNames.POST_NORMALIZE_PEEPHOLE, optimizations.build());
-              })
+          .setInternalFactory((compiler) -> {
+            var optimizations = ImmutableList.<AbstractPeepholeOptimization>builder();
+            if (options.shouldCollapseVariableDeclarations()) {
+              optimizations.add(new ExploitAssigns());
+            }
+            if (options.shouldOptimizeLetAndConst()) {
+              optimizations.add(
+                  new OptimizeLetAndConstPeephole(options.shouldTreatGlobalScopeAsIsolated()));
+            }
+            return new PeepholeOptimizationsPass(
+                compiler, PassNames.POST_NORMALIZE_PEEPHOLE, optimizations.build());
+          })
           .build();
 
   /** Collapses variable declarations (e.g., {@code var x; var y;} becomes {@code var x,y;}. */
@@ -2498,18 +2434,17 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory extractPrototypeMemberDeclarations =
       PassFactory.builder()
           .setName(PassNames.EXTRACT_PROTOTYPE_MEMBER_DECLARATIONS)
-          .setInternalFactory(
-              (compiler) -> {
-                Pattern pattern =
-                    switch (options.getExtractPrototypeMemberDeclarationsMode()) {
-                      case USE_GLOBAL_TEMP -> Pattern.USE_GLOBAL_TEMP;
-                      case USE_CHUNK_TEMP -> Pattern.USE_CHUNK_TEMP;
-                      case USE_IIFE -> Pattern.USE_IIFE;
-                      default -> throw new IllegalStateException("unexpected");
-                    };
+          .setInternalFactory((compiler) -> {
+            Pattern pattern =
+                switch (options.getExtractPrototypeMemberDeclarationsMode()) {
+                  case USE_GLOBAL_TEMP -> Pattern.USE_GLOBAL_TEMP;
+                  case USE_CHUNK_TEMP -> Pattern.USE_CHUNK_TEMP;
+                  case USE_IIFE -> Pattern.USE_IIFE;
+                  default -> throw new IllegalStateException("unexpected");
+                };
 
-                return new ExtractPrototypeMemberDeclarations(compiler, pattern);
-              })
+            return new ExtractPrototypeMemberDeclarations(compiler, pattern);
+          })
           .setPreconditionCheck(DefaultPassConfig::requirePropertiesAreStaticallyAnalyzable)
           .build();
 
@@ -2541,13 +2476,12 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory aliasStrings =
       PassFactory.builder()
           .setName("aliasStrings")
-          .setInternalFactory(
-              (compiler) ->
-                  new AliasStrings(
-                      compiler,
-                      compiler.getChunkGraph(),
-                      options.shouldOutputJsStringUsage(),
-                      options.getAliasStringsMode()))
+          .setInternalFactory((compiler) ->
+              new AliasStrings(
+                  compiler,
+                  compiler.getChunkGraph(),
+                  options.shouldOutputJsStringUsage(),
+                  options.getAliasStringsMode()))
           .build();
 
   /**
@@ -2571,14 +2505,13 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory markUnnormalized =
       PassFactory.builder()
           .setName("markUnnormalized")
-          .setInternalFactory(
-              (compiler) ->
-                  new CompilerPass() {
-                    @Override
-                    public void process(Node externs, Node root) {
-                      compiler.setLifeCycleStage(LifeCycleStage.RAW);
-                    }
-                  })
+          .setInternalFactory((compiler) ->
+              new CompilerPass() {
+                @Override
+                public void process(Node externs, Node root) {
+                  compiler.setLifeCycleStage(LifeCycleStage.RAW);
+                }
+              })
           .build();
 
   private final PassFactory normalize =
@@ -2612,26 +2545,25 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory renameProperties =
       PassFactory.builder()
           .setName("renameProperties")
-          .setInternalFactory(
-              (compiler) -> {
-                checkState(options.getPropertyRenaming() == PropertyRenamingPolicy.ALL_UNQUOTED);
-                final VariableMap prevPropertyMap = options.getInputPropertyMap();
-                return new CompilerPass() {
-                  @Override
-                  public void process(Node externs, Node root) {
-                    RenameProperties rprop =
-                        new RenameProperties(
-                            compiler,
-                            options.shouldGeneratePseudoNames(),
-                            prevPropertyMap,
-                            options.getPropertyReservedNamingFirstChars(),
-                            options.getPropertyReservedNamingNonFirstChars(),
-                            options.getNameGenerator());
-                    rprop.process(externs, root);
-                    compiler.setPropertyMap(rprop.getPropertyMap());
-                  }
-                };
-              })
+          .setInternalFactory((compiler) -> {
+            checkState(options.getPropertyRenaming() == PropertyRenamingPolicy.ALL_UNQUOTED);
+            final VariableMap prevPropertyMap = options.getInputPropertyMap();
+            return new CompilerPass() {
+              @Override
+              public void process(Node externs, Node root) {
+                RenameProperties rprop =
+                    new RenameProperties(
+                        compiler,
+                        options.shouldGeneratePseudoNames(),
+                        prevPropertyMap,
+                        options.getPropertyReservedNamingFirstChars(),
+                        options.getPropertyReservedNamingNonFirstChars(),
+                        options.getNameGenerator());
+                rprop.process(externs, root);
+                compiler.setPropertyMap(rprop.getPropertyMap());
+              }
+            };
+          })
           .setPreconditionCheck(DefaultPassConfig::requirePropertiesAreStaticallyAnalyzable)
           .build();
 
@@ -2646,17 +2578,16 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory renameVars =
       PassFactory.builder()
           .setName("renameVars")
-          .setInternalFactory(
-              (compiler) -> {
-                final VariableMap prevVariableMap = options.getInputVariableMap();
-                return new CompilerPass() {
-                  @Override
-                  public void process(Node externs, Node root) {
-                    compiler.setVariableMap(
-                        runVariableRenaming(compiler, prevVariableMap, externs, root));
-                  }
-                };
-              })
+          .setInternalFactory((compiler) -> {
+            final VariableMap prevVariableMap = options.getInputVariableMap();
+            return new CompilerPass() {
+              @Override
+              public void process(Node externs, Node root) {
+                compiler.setVariableMap(
+                    runVariableRenaming(compiler, prevVariableMap, externs, root));
+              }
+            };
+          })
           .build();
 
   private VariableMap runVariableRenaming(
@@ -2787,12 +2718,11 @@ public final class DefaultPassConfig extends PassConfig {
       PassFactory.builder()
           .setName("j2clClinitPass")
           .setRunInFixedPointLoop(true)
-          .setInternalFactory(
-              (compiler) -> {
-                List<Node> changedScopeNodes =
-                    compiler.getChangeTracker().getChangedScopeNodesForPass("j2clClinitPass");
-                return new J2clClinitPrunerPass(compiler, changedScopeNodes);
-              })
+          .setInternalFactory((compiler) -> {
+            List<Node> changedScopeNodes =
+                compiler.getChangeTracker().getChangedScopeNodesForPass("j2clClinitPass");
+            return new J2clClinitPrunerPass(compiler, changedScopeNodes);
+          })
           .build();
 
   /** Rewrites J2CL constructs to be more optimizable. */
@@ -2834,12 +2764,9 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory checkConformance =
       PassFactory.builder()
           .setName(PassNames.CHECK_CONFORMANCE)
-          .setInternalFactory(
-              (compiler) ->
-                  new CheckConformance(
-                      compiler,
-                      options.getConformanceConfigs(),
-                      options.getConformanceReportingMode()))
+          .setInternalFactory((compiler) ->
+              new CheckConformance(
+                  compiler, options.getConformanceConfigs(), options.getConformanceReportingMode()))
           .build();
 
   private PassFactory createRemoveCastNodesAndTrailingCommasPass(boolean removeCasts) {
@@ -2858,37 +2785,33 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory typesToColors =
       PassFactory.builder()
           .setName("typesToColors")
-          .setInternalFactory(
-              (compiler) ->
-                  (externs, js) -> {
-                    new ConvertTypesToColors(
-                            compiler,
-                            SerializationOptions.builder()
-                                .setIncludeDebugInfo(
-                                    compiler.getOptions().shouldSerializeExtraDebugInfo())
-                                .build())
-                        .process(externs, js);
+          .setInternalFactory((compiler) ->
+              (externs, js) -> {
+                new ConvertTypesToColors(
+                        compiler,
+                        SerializationOptions.builder()
+                            .setIncludeDebugInfo(
+                                compiler.getOptions().shouldSerializeExtraDebugInfo())
+                            .build())
+                    .process(externs, js);
 
-                    compiler.setLifeCycleStage(LifeCycleStage.COLORS_AND_SIMPLIFIED_JSDOC);
-                  })
+                compiler.setLifeCycleStage(LifeCycleStage.COLORS_AND_SIMPLIFIED_JSDOC);
+              })
           .build();
 
   /** Emit a TypedAST into of the current compilation. */
   private final PassFactory serializeTypedAst =
       PassFactory.builder()
           .setName("serializeTypedAst")
-          .setInternalFactory(
-              (compiler) ->
-                  SerializeTypedAstPass.createFromPath(
-                      compiler,
-                      options.getTypedAstOutputFile(),
-                      SerializationOptions.builder()
-                          .setIncludeDebugInfo(
-                              compiler.getOptions().shouldSerializeExtraDebugInfo())
-                          // set the runtime libraries to serialize in the TypedAST proto
-                          .setRuntimeLibraries(
-                              compiler.getRuntimeJsLibManager().getInjectedLibraries())
-                          .build()))
+          .setInternalFactory((compiler) ->
+              SerializeTypedAstPass.createFromPath(
+                  compiler,
+                  options.getTypedAstOutputFile(),
+                  SerializationOptions.builder()
+                      .setIncludeDebugInfo(compiler.getOptions().shouldSerializeExtraDebugInfo())
+                      // set the runtime libraries to serialize in the TypedAST proto
+                      .setRuntimeLibraries(compiler.getRuntimeJsLibManager().getInjectedLibraries())
+                      .build()))
           .build();
 
   private final PassFactory removeUnnecessarySyntheticExterns =
@@ -2926,15 +2849,12 @@ public final class DefaultPassConfig extends PassConfig {
   private final PassFactory gatherModuleMetadataPass =
       PassFactory.builder()
           .setName(PassNames.GATHER_MODULE_METADATA)
-          .setInternalFactory(
-              (compiler) -> {
-                // Force creation of the synthetic input so that we create metadata for it
-                compiler.getSynthesizedExternsInput();
-                return new GatherModuleMetadata(
-                    compiler,
-                    options.getProcessCommonJSModules(),
-                    options.getModuleResolutionMode());
-              })
+          .setInternalFactory((compiler) -> {
+            // Force creation of the synthetic input so that we create metadata for it
+            compiler.getSynthesizedExternsInput();
+            return new GatherModuleMetadata(
+                compiler, options.getProcessCommonJSModules(), options.getModuleResolutionMode());
+          })
           .build();
 
   private final PassFactory createModuleMapPass =
@@ -2982,55 +2902,50 @@ public final class DefaultPassConfig extends PassConfig {
   private static final PassFactory rewriteDynamicImports =
       PassFactory.builder()
           .setName("REWRITE_DYNAMIC_IMPORT")
-          .setInternalFactory(
-              (compiler) ->
-                  new RewriteDynamicImports(
-                      compiler,
-                      compiler.getOptions().getDynamicImportAlias(),
-                      compiler.getOptions().getChunkOutputType()))
+          .setInternalFactory((compiler) ->
+              new RewriteDynamicImports(
+                  compiler,
+                  compiler.getOptions().getDynamicImportAlias(),
+                  compiler.getOptions().getChunkOutputType()))
           .build();
 
   /** Replace locale values with stubs that can survive optimizations and be replaced afterwards. */
   private final PassFactory protectLocaleData =
       PassFactory.builder()
           .setName("protectLocaleData")
-          .setInternalFactory(
-              (compiler) ->
-                  (externs, root) -> new ProtectGoogLocale(compiler).process(externs, root))
+          .setInternalFactory((compiler) ->
+              (externs, root) -> new ProtectGoogLocale(compiler).process(externs, root))
           .build();
 
   /** Replace locale data stubs with the values for a locale. */
   private final PassFactory substituteLocaleData =
       PassFactory.builder()
           .setName("SubstituteLocaleData")
-          .setInternalFactory(
-              (compiler) ->
-                  new CompilerPass() {
-                    @Override
-                    public void process(Node externs, Node root) {
-                      new LocaleDataPasses.LocaleSubstitutions(
-                              compiler, compiler.getOptions().getLocale())
-                          .process(externs, root);
-                    }
-                  })
+          .setInternalFactory((compiler) ->
+              new CompilerPass() {
+                @Override
+                public void process(Node externs, Node root) {
+                  new LocaleDataPasses.LocaleSubstitutions(
+                          compiler, compiler.getOptions().getLocale())
+                      .process(externs, root);
+                }
+              })
           .build();
 
   private final PassFactory transpileOnlyClosureUnaware =
       PassFactory.builder()
           .setName("TranspileOnlyClosureUnaware")
-          .setInternalFactory(
-              (compiler) ->
-                  new TranspileAndOptimizeClosureUnaware(
-                      compiler, NestedCompilerRunner.Mode.TRANSPILE_ONLY))
+          .setInternalFactory((compiler) ->
+              new TranspileAndOptimizeClosureUnaware(
+                  compiler, NestedCompilerRunner.Mode.TRANSPILE_ONLY))
           .build();
 
   private final PassFactory transpileAndOptimizeClosureUnaware =
       PassFactory.builder()
           .setName("TranspileAndOptimizeClosureUnaware")
-          .setInternalFactory(
-              (compiler) ->
-                  new TranspileAndOptimizeClosureUnaware(
-                      compiler, NestedCompilerRunner.Mode.TRANSPILE_AND_OPTIMIZE))
+          .setInternalFactory((compiler) ->
+              new TranspileAndOptimizeClosureUnaware(
+                  compiler, NestedCompilerRunner.Mode.TRANSPILE_AND_OPTIMIZE))
           .build();
 
   private static PreconditionResult requirePropertiesAreStaticallyAnalyzable(
