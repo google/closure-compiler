@@ -1820,11 +1820,16 @@ public final class JSTypeRegistry {
   /**
    * Creates a nullable and undefine-able value of the given type.
    *
-   * @return The union of the type and null and undefined.
+   * @return the union of the type and null and undefined, or the type itself if it is an {@link
+   *     UnknownType} or the all type
    */
   public JSType createOptionalNullableType(JSType type) {
-    return createUnionType(
-        type, getNativeType(JSTypeNative.VOID_TYPE), getNativeType(JSTypeNative.NULL_TYPE));
+    if (type instanceof UnknownType || type.isAllType()) {
+      return type;
+    } else {
+      return createUnionType(
+          type, getNativeType(JSTypeNative.VOID_TYPE), getNativeType(JSTypeNative.NULL_TYPE));
+    }
   }
 
   /** Creates a union type whose variants are the arguments. */

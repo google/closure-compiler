@@ -1075,23 +1075,21 @@ public class JSTypeRegistryTest {
     ProxyObjectType proxyAll = new ProxyObjectType(closedRegistry, allType);
     NoResolvedType noResolvedType = new NoResolvedType(closedRegistry, "Foo", null);
 
-    // TODO(b/597784412): createOptionalNullableType should match createOptionalType and return
-    // UnknownType and isAllType() inputs unchanged (isExplicitlyVoidable == false).
     JSType optNullUnknown = closedRegistry.createOptionalNullableType(unknownType);
-    assertThat(optNullUnknown.toString()).isEqualTo("(?|undefined)");
-    assertThat(optNullUnknown.isExplicitlyVoidable()).isTrue();
+    assertThat(optNullUnknown).isSameInstanceAs(unknownType);
+    assertThat(optNullUnknown.isExplicitlyVoidable()).isFalse();
 
     JSType optNullCheckedUnknown = closedRegistry.createOptionalNullableType(checkedUnknownType);
-    assertThat(optNullCheckedUnknown.toString()).isEqualTo("(??|undefined)");
-    assertThat(optNullCheckedUnknown.isExplicitlyVoidable()).isTrue();
+    assertThat(optNullCheckedUnknown).isSameInstanceAs(checkedUnknownType);
+    assertThat(optNullCheckedUnknown.isExplicitlyVoidable()).isFalse();
 
     JSType optNullAll = closedRegistry.createOptionalNullableType(allType);
-    assertThat(optNullAll.toString()).isEqualTo("(*|undefined)");
-    assertThat(optNullAll.isExplicitlyVoidable()).isTrue();
+    assertThat(optNullAll).isSameInstanceAs(allType);
+    assertThat(optNullAll.isExplicitlyVoidable()).isFalse();
 
     JSType optNullProxyAll = closedRegistry.createOptionalNullableType(proxyAll);
-    assertThat(optNullProxyAll.toString()).isEqualTo("(*|undefined)");
-    assertThat(optNullProxyAll.isExplicitlyVoidable()).isTrue();
+    assertThat(optNullProxyAll).isSameInstanceAs(proxyAll);
+    assertThat(optNullProxyAll.isExplicitlyVoidable()).isFalse();
 
     // Non-wildcard types keep null and undefined alternates (and preserve alternate order),
     // including types whose isUnknownType() is true without being instanceof UnknownType.

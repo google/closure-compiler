@@ -522,14 +522,12 @@ public class FunctionTypeTest extends BaseJSTypeTestCase {
     JSType bindThisParam = bindFn.getParameters().get(0).getJSType();
     JSType applyThisParam = applyFn.getParameters().get(0).getJSType();
 
-    // TODO(b/597784412): call and bind should match apply (bare ?, not explicitly voidable).
-    assertThat(callThisParam.toString()).isEqualTo("(?|undefined)");
-    assertThat(callThisParam.isExplicitlyVoidable()).isTrue();
-    assertThat(bindThisParam.toString()).isEqualTo("(?|undefined)");
-    assertThat(bindThisParam.isExplicitlyVoidable()).isTrue();
-    assertThat(callFn.toString()).isEqualTo("function((?|undefined), string): boolean");
-    assertThat(bindFn.toString())
-        .isEqualTo("function((?|undefined), string=): function(...?): boolean");
+    assertThat(callThisParam).isSameInstanceAs(UNKNOWN_TYPE);
+    assertThat(callThisParam.isExplicitlyVoidable()).isFalse();
+    assertThat(bindThisParam).isSameInstanceAs(UNKNOWN_TYPE);
+    assertThat(bindThisParam.isExplicitlyVoidable()).isFalse();
+    assertThat(callFn.toString()).isEqualTo("function(?, string): boolean");
+    assertThat(bindFn.toString()).isEqualTo("function(?, string=): function(...?): boolean");
 
     assertThat(applyThisParam).isSameInstanceAs(UNKNOWN_TYPE);
     assertThat(applyThisParam.isExplicitlyVoidable()).isFalse();
@@ -553,13 +551,12 @@ public class FunctionTypeTest extends BaseJSTypeTestCase {
     JSType bindThisParam = bindFn.getParameters().get(0).getJSType();
     JSType applyThisParam = applyFn.getParameters().get(0).getJSType();
 
-    // TODO(b/597784412): call and bind should match apply (bare ?, not explicitly voidable).
-    assertThat(callThisParam.toString()).isEqualTo("(?|undefined)");
-    assertThat(callThisParam.isExplicitlyVoidable()).isTrue();
-    assertThat(bindThisParam.toString()).isEqualTo("(?|undefined)");
-    assertThat(bindThisParam.isExplicitlyVoidable()).isTrue();
+    assertThat(callThisParam).isSameInstanceAs(UNKNOWN_TYPE);
+    assertThat(callThisParam.isExplicitlyVoidable()).isFalse();
+    assertThat(bindThisParam).isSameInstanceAs(UNKNOWN_TYPE);
+    assertThat(bindThisParam.isExplicitlyVoidable()).isFalse();
     assertThat(callFn.toString()).isEqualTo("function(?=): boolean");
-    assertThat(bindFn.toString()).isEqualTo("function((?|undefined)): function(...?): boolean");
+    assertThat(bindFn.toString()).isEqualTo("function(?): function(...?): boolean");
 
     assertThat(applyThisParam).isSameInstanceAs(UNKNOWN_TYPE);
     assertThat(applyThisParam.isExplicitlyVoidable()).isFalse();
@@ -583,14 +580,12 @@ public class FunctionTypeTest extends BaseJSTypeTestCase {
     JSType bindThisParam = bindFn.getParameters().get(0).getJSType();
     JSType applyThisParam = applyFn.getParameters().get(0).getJSType();
 
-    // TODO(b/597784412): call and bind should match apply (bare ??, not explicitly voidable).
-    assertThat(callThisParam.toString()).isEqualTo("(??|undefined)");
-    assertThat(callThisParam.isExplicitlyVoidable()).isTrue();
-    assertThat(bindThisParam.toString()).isEqualTo("(??|undefined)");
-    assertThat(bindThisParam.isExplicitlyVoidable()).isTrue();
-    assertThat(callFn.toString()).isEqualTo("function((??|undefined), string): boolean");
-    assertThat(bindFn.toString())
-        .isEqualTo("function((??|undefined), string=): function(...?): boolean");
+    assertThat(callThisParam).isSameInstanceAs(CHECKED_UNKNOWN_TYPE);
+    assertThat(callThisParam.isExplicitlyVoidable()).isFalse();
+    assertThat(bindThisParam).isSameInstanceAs(CHECKED_UNKNOWN_TYPE);
+    assertThat(bindThisParam.isExplicitlyVoidable()).isFalse();
+    assertThat(callFn.toString()).isEqualTo("function(??, string): boolean");
+    assertThat(bindFn.toString()).isEqualTo("function(??, string=): function(...?): boolean");
 
     assertThat(applyThisParam).isSameInstanceAs(CHECKED_UNKNOWN_TYPE);
     assertThat(applyThisParam.isExplicitlyVoidable()).isFalse();
@@ -614,14 +609,12 @@ public class FunctionTypeTest extends BaseJSTypeTestCase {
     JSType bindThisParam = bindFn.getParameters().get(0).getJSType();
     JSType applyThisParam = applyFn.getParameters().get(0).getJSType();
 
-    // TODO(b/597784412): call and bind should match apply (bare *, not explicitly voidable).
-    assertThat(callThisParam.toString()).isEqualTo("(*|undefined)");
-    assertThat(callThisParam.isExplicitlyVoidable()).isTrue();
-    assertThat(bindThisParam.toString()).isEqualTo("(*|undefined)");
-    assertThat(bindThisParam.isExplicitlyVoidable()).isTrue();
-    assertThat(callFn.toString()).isEqualTo("function((*|undefined), string): boolean");
-    assertThat(bindFn.toString())
-        .isEqualTo("function((*|undefined), string=): function(...?): boolean");
+    assertThat(callThisParam).isSameInstanceAs(ALL_TYPE);
+    assertThat(callThisParam.isExplicitlyVoidable()).isFalse();
+    assertThat(bindThisParam).isSameInstanceAs(ALL_TYPE);
+    assertThat(bindThisParam.isExplicitlyVoidable()).isFalse();
+    assertThat(callFn.toString()).isEqualTo("function(*, string): boolean");
+    assertThat(bindFn.toString()).isEqualTo("function(*, string=): function(...?): boolean");
 
     assertThat(applyThisParam).isSameInstanceAs(ALL_TYPE);
     assertThat(applyThisParam.isExplicitlyVoidable()).isFalse();
@@ -647,14 +640,12 @@ public class FunctionTypeTest extends BaseJSTypeTestCase {
     JSType applyThisParam = applyFn.getParameters().get(0).getJSType();
 
     // NoResolvedType.isEmptyType() is true, so FunctionType.getTypeOfThis() normalizes it to ?.
-    // TODO(b/597784412): call and bind should match apply (bare ?, not explicitly voidable).
-    assertThat(callThisParam.toString()).isEqualTo("(?|undefined)");
-    assertThat(callThisParam.isExplicitlyVoidable()).isTrue();
-    assertThat(bindThisParam.toString()).isEqualTo("(?|undefined)");
-    assertThat(bindThisParam.isExplicitlyVoidable()).isTrue();
-    assertThat(callFn.toString()).isEqualTo("function((?|undefined), string): boolean");
-    assertThat(bindFn.toString())
-        .isEqualTo("function((?|undefined), string=): function(...?): boolean");
+    assertThat(callThisParam).isSameInstanceAs(UNKNOWN_TYPE);
+    assertThat(callThisParam.isExplicitlyVoidable()).isFalse();
+    assertThat(bindThisParam).isSameInstanceAs(UNKNOWN_TYPE);
+    assertThat(bindThisParam.isExplicitlyVoidable()).isFalse();
+    assertThat(callFn.toString()).isEqualTo("function(?, string): boolean");
+    assertThat(bindFn.toString()).isEqualTo("function(?, string=): function(...?): boolean");
 
     assertThat(applyThisParam).isSameInstanceAs(UNKNOWN_TYPE);
     assertThat(applyThisParam.isExplicitlyVoidable()).isFalse();
