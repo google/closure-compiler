@@ -1164,8 +1164,8 @@ public final class DevirtualizeMethodsTest extends CompilerTestCase {
   }
 
   @Test
-  public void testNoRewrite_privateMethod() {
-    testSame(
+  public void testRewrite_privateMethod() {
+    test(
         srcs(
             """
             class Foo {
@@ -1173,11 +1173,61 @@ public final class DevirtualizeMethodsTest extends CompilerTestCase {
               bar() { return this.#m(); }
             }
             new Foo().bar();
+            """),
+        expected(
+            """
+            var JSCompiler_StaticMethods_$m = function(JSCompiler_StaticMethods_$m$self) {
+              return 5;
+            };
+            var JSCompiler_StaticMethods_bar = function(JSCompiler_StaticMethods_bar$self) {
+              return JSCompiler_StaticMethods_$m(JSCompiler_StaticMethods_bar$self);
+            };
+            class Foo {}
+            JSCompiler_StaticMethods_bar(new Foo());
+            """));
+  }
+
+  @Test
+  public void testRewrite_privateMethodsInSeparateClassesAndSameBaseNameAsPublic() {
+    test(
+        srcs(
+            """
+            class Foo {
+              #m() { return 1; }
+              m() { return this.#m(); }
+            }
+            class Baz {
+              #m() { return 2; }
+              qux() { return this.#m(); }
+            }
+            new Foo().m();
+            new Baz().qux();
+            """),
+        expected(
+            """
+            var JSCompiler_StaticMethods_$m = function(JSCompiler_StaticMethods_$m$self) {
+              return 1;
+            };
+            var JSCompiler_StaticMethods_m = function(JSCompiler_StaticMethods_m$self) {
+              return JSCompiler_StaticMethods_$m(JSCompiler_StaticMethods_m$self);
+            };
+            class Foo {}
+            var JSCompiler_StaticMethods_$m$ = function(JSCompiler_StaticMethods_$m$$self) {
+              return 2;
+            };
+            var JSCompiler_StaticMethods_qux = function(JSCompiler_StaticMethods_qux$self) {
+              return JSCompiler_StaticMethods_$m$(JSCompiler_StaticMethods_qux$self);
+            };
+            class Baz {}
+            JSCompiler_StaticMethods_m(new Foo());
+            JSCompiler_StaticMethods_qux(new Baz());
             """));
   }
 
   @Test
   public void testNoRewrite_methodReferencingPrivateField() {
+    // `#x` is valid only inside `Foo`, so neither `#m` nor `bar` can be moved out into a global
+    // function.
     testSame(
         srcs(
             """
@@ -1201,6 +1251,240 @@ public final class DevirtualizeMethodsTest extends CompilerTestCase {
               bar(a = this.#x) { return a; }
             }
             new Foo().bar();
+            """));
+  }
+
+  @Test
+  public void testRewrite_privateMethodUsedWithIn_onlyBrandCheckedMethodKept() {
+    // `#m in o` requires `#m` to remain declared on `Foo` both syntactically and for brand checks,
+    // while another private method `#other` without `#other in o` can still be devirtualized.
+    test(
+        srcs(
+            """
+            class Foo {
+              #m() { return 5; }
+              #other() { return 6; }
+              has(o) { return #m in o; }
+              bar() { return this.#m() + this.#other(); }
+            }
+            const f = new Foo();
+            f.bar();
+            f.has(f);
+            """),
+        expected(
+            """
+            var JSCompiler_StaticMethods_$other = function(JSCompiler_StaticMethods_$other$self) {
+              return 6;
+            };
+            class Foo {
+              #m() { return 5; }
+              has(o) { return #m in o; }
+              bar() { return this.#m() + JSCompiler_StaticMethods_$other(this); }
+            }
+            const f = new Foo();
+            f.bar();
+            f.has(f);
+            """));
+  }
+
+  @Test
+  public void testRewrite_privateMethod_nestedShadowingInCheckDoesNotBlockOuter() {
+    // `#m in o` inside `Inner` refers to `Inner.#m`, so it does not block devirtualizing
+    // `Outer.#m`.
+    test(
+        srcs(
+            """
+            class Outer {
+              #m() { return 1; }
+              make() {
+                this.#m();
+                return class Inner {
+                  #m() { return 2; }
+                  has(o) { return #m in o; }
+                };
+              }
+            }
+            new Outer().make();
+            """),
+        expected(
+            """
+            var JSCompiler_StaticMethods_$m = function(JSCompiler_StaticMethods_$m$self) {
+              return 1;
+            };
+            class Outer {
+              make() {
+                JSCompiler_StaticMethods_$m(this);
+                return class Inner {
+                  #m() { return 2; }
+                  has(o) { return #m in o; }
+                };
+              }
+            }
+            new Outer().make();
+            """));
+  }
+
+  @Test
+  public void testRewrite_privateMethod_calledFromNestedClassWithoutRedeclaration() {
+    // `Inner` does not declare `#m`, so `outer.#m()` inside `Inner` resolves to `Outer.#m`.
+    test(
+        srcs(
+            """
+            class Outer {
+              #m() { return 1; }
+              make() {
+                const outer = this;
+                return class Inner {
+                  call() { return outer.#m(); }
+                };
+              }
+            }
+            const Cls = new Outer().make();
+            new Cls().call();
+            """),
+        expected(
+            """
+            var JSCompiler_StaticMethods_$m = function(JSCompiler_StaticMethods_$m$self) {
+              return 1;
+            };
+            var JSCompiler_StaticMethods_make = function(JSCompiler_StaticMethods_make$self) {
+              const outer = JSCompiler_StaticMethods_make$self;
+              return class Inner {
+                call() { return JSCompiler_StaticMethods_$m(outer); }
+              };
+            };
+            class Outer {}
+            const Cls = JSCompiler_StaticMethods_make(new Outer());
+            new Cls().call();
+            """));
+  }
+
+  @Test
+  public void testNoRewrite_nestedClassExtendsEnclosingPrivateFieldWithSameNameMethod() {
+    // `Outer.#m` in the `extends` clause of `Inner` is a field of `Outer`, and `Inner.#m()` is a
+    // different member that is never called, so neither is rewritten.
+    testSame(
+        srcs(
+            """
+            class Outer {
+              static #m = class {};
+              static Inner = class extends Outer.#m {
+                #m() {}
+                constructor() { super(); }
+              };
+            }
+            new Outer.Inner();
+            """));
+  }
+
+  @Test
+  public void testRewrite_staticPrivateMethodCalledOnSubclass_knownBug() {
+    // Expected behavior: `this.#m()` in `f` stays a private method call. Natively `B.f()` throws a
+    // TypeError, because `f` runs with `this` set to `B`, and only `A` has `#m`.
+    //
+    // TODO(b/236744850): A static private method called through `this` is devirtualized.
+    // Current behavior: `this.#m()` becomes a call to `JSCompiler_StaticMethods_$m`, which doesn't
+    //   check that the receiver has `#m`.
+    // Why it's a bug: `B.f()` returns 1 instead of throwing a TypeError.
+    test(
+        srcs(
+            """
+            class A {
+              static #m() { return 1; }
+              static f() { return this.#m(); }
+            }
+            class B extends A {}
+            B.f();
+            """),
+        expected(
+            """
+            var JSCompiler_StaticMethods_$m = function(JSCompiler_StaticMethods_$m$self) {
+              return 1;
+            };
+            var JSCompiler_StaticMethods_f = function(JSCompiler_StaticMethods_f$self) {
+              return JSCompiler_StaticMethods_$m(JSCompiler_StaticMethods_f$self);
+            };
+            class A {}
+            class B extends A {}
+            JSCompiler_StaticMethods_f(B);
+            """));
+  }
+
+  @Test
+  public void testRewrite_privateMethod_implicitBrandCheckOnReceiver_wontFix() {
+    // Intentional ES2022 spec deviation: `o.#m()` natively throws `TypeError` if `o` is not a
+    // `Foo` instance, whereas devirtualizing to `JSCompiler_StaticMethods_$m(o)` skips that
+    // implicit brand check (matching public method devirtualization and assuming valid typed
+    // receivers; explicit `#m in o` brand checks remain preserved above).
+    test(
+        srcs(
+            """
+            class Foo {
+              #m() { return 5; }
+              run(o) { return o.#m(); }
+            }
+            new Foo().run({});
+            """),
+        expected(
+            """
+            var JSCompiler_StaticMethods_$m = function(JSCompiler_StaticMethods_$m$self) {
+              return 5;
+            };
+            var JSCompiler_StaticMethods_run = function(JSCompiler_StaticMethods_run$self, o) {
+              return JSCompiler_StaticMethods_$m(o);
+            };
+            class Foo {}
+            JSCompiler_StaticMethods_run(new Foo(), {});
+            """));
+  }
+
+  @Test
+  public void testRewrite_privateMethodCalledInInnerExtendsClause() {
+    // `this.#m()` in `Inner`'s `extends` clause refers to `Outer.#m`, not `Inner.#m`.
+    test(
+        srcs(
+            """
+            class Outer {
+              #m() { return class {}; }
+              make() {
+                return class Inner extends this.#m() {
+                  #m() { return 2; }
+                  get() { return this.#m(); }
+                };
+              }
+            }
+            new (new Outer().make())().get();
+            """),
+        expected(
+            """
+            var JSCompiler_StaticMethods_$m = function(JSCompiler_StaticMethods_$m$self) {
+              return class {};
+            };
+            class Outer {
+              make() {
+                return class Inner extends JSCompiler_StaticMethods_$m(this) {
+                  #m() { return 2; }
+                  get() { return this.#m(); }
+                };
+              }
+            }
+            new (new Outer().make())().get();
+            """));
+  }
+
+  @Test
+  public void testNoRewrite_staticPrivateFieldAssignedFunction() {
+    // A private static field assigned a function inside a static block is not a method definition
+    // and must not be devirtualized (nor passed to `hasPrivateInCheck` with an `ASSIGN` parent).
+    testSame(
+        srcs(
+            """
+            class Foo {
+              static #m;
+              static { Foo.#m = function() { return 1; }; }
+              static f() { return Foo.#m(); }
+            }
+            Foo.f();
             """));
   }
 

@@ -23,6 +23,7 @@ import static com.google.common.collect.ImmutableList.toImmutableList;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableListMultimap;
+import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Iterables;
 import com.google.javascript.jscomp.OptimizeCalls.ReferenceMap;
 import com.google.javascript.rhino.IR;
@@ -31,8 +32,11 @@ import com.google.javascript.rhino.Node;
 import com.google.javascript.rhino.Token;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -88,6 +92,9 @@ import org.jspecify.annotations.Nullable;
 class DevirtualizeMethods implements OptimizeCalls.CallGraphCompilerPass {
   private final AbstractCompiler compiler;
   private ReferenceMap refMap;
+  private final Set<String> usedDevirtualizedNames = new LinkedHashSet<>();
+  private final Map<Node, Set<String>> declaredPrivateMembersByClassMembers = new LinkedHashMap<>();
+  private final Map<Node, Set<String>> privateInChecksByClassMembers = new LinkedHashMap<>();
 
   DevirtualizeMethods(AbstractCompiler compiler) {
     this.compiler = compiler;
@@ -101,7 +108,25 @@ class DevirtualizeMethods implements OptimizeCalls.CallGraphCompilerPass {
     this.refMap = refMap;
 
     for (Map.Entry<String, ArrayList<Node>> referenceGroup : refMap.getPropReferences()) {
-      processReferenceList(referenceGroup.getKey(), referenceGroup.getValue());
+      String name = referenceGroup.getKey();
+      ArrayList<Node> sites = referenceGroup.getValue();
+      if (Node.isPrivateName(name)) {
+        // Private names are lexically scoped to their declaring class, so `#m` in two unrelated
+        // classes are distinct methods (unlike public properties in the `else` branch, which share
+        // a single global property namespace). Group references by declaring class so each class's
+        // `#m` is devirtualized independently.
+        LinkedHashMap<Node, List<Node>> sitesByClass = new LinkedHashMap<>();
+        for (Node site : sites) {
+          sitesByClass
+              .computeIfAbsent(findDeclaringClass(site, name), k -> new ArrayList<>())
+              .add(site);
+        }
+        for (List<Node> classSites : sitesByClass.values()) {
+          processReferenceList(name, classSites);
+        }
+      } else {
+        processReferenceList(name, sites);
+      }
     }
   }
 
@@ -139,7 +164,8 @@ class DevirtualizeMethods implements OptimizeCalls.CallGraphCompilerPass {
       return;
     }
 
-    String devirtualizedName = rewrittenMethodNameOf(name);
+    String devirtualizedName =
+        rewrittenMethodNameOf(name, canonicalDefinitionSite.isPrivateIdentifier());
     JSDocInfo bestJSDoc = NodeUtil.getBestJSDocInfo(canonicalDefinitionSite);
     boolean isConstantName = bestJSDoc != null && bestJSDoc.isConstant();
 
@@ -175,7 +201,8 @@ class DevirtualizeMethods implements OptimizeCalls.CallGraphCompilerPass {
       }
       case GETPROP -> {
         // Case: `Foo.prototype.bar = function() { };
-        if (!node.isFirstChildOf(parent)
+        if (node.isPrivateIdentifier()
+            || !node.isFirstChildOf(parent)
             || !NodeUtil.isExprAssign(grandparent)
             || !parent.getLastChild().isFunction()) {
           yield false;
@@ -272,8 +299,12 @@ class DevirtualizeMethods implements OptimizeCalls.CallGraphCompilerPass {
       return false;
     }
 
-    if (definitionSite.isPrivateIdentifier()) {
-      // Private methods cannot be devirtualized with `#` in the global function name.
+    // TODO(b/236744850): Devirtualizing a private method removes the TypeError that a call throws
+    // when its receiver doesn't have the method, for example a static private method called on a
+    // subclass through `this`. Decide whether to keep such calls.
+    if (definitionSite.isPrivateIdentifier()
+        && hasPrivateInCheck(definitionSite.getParent(), name)) {
+      // Removing `#m` from the class would break `#m in obj` brand checks and cause a SyntaxError.
       return false;
     }
 
@@ -348,7 +379,7 @@ class DevirtualizeMethods implements OptimizeCalls.CallGraphCompilerPass {
    */
   private boolean isEligibleCallSite(Node access, Node definitionSite) {
     Node invocation = access.getParent();
-    if (!NodeUtil.isInvocationTarget(access) || !invocation.isCall()) {
+    if (!access.isGetProp() || !NodeUtil.isInvocationTarget(access) || !invocation.isCall()) {
       // TODO(nickreid): Use the same definition of "a call" as
       // `OptimizeCalls::ReferenceMap::isCallTarget`.
       //
@@ -546,8 +577,90 @@ class DevirtualizeMethods implements OptimizeCalls.CallGraphCompilerPass {
     return input.getChunk();
   }
 
-  private static String rewrittenMethodNameOf(String originalMethodName) {
-    return "JSCompiler_StaticMethods_" + originalMethodName;
+  private String rewrittenMethodNameOf(String originalMethodName, boolean isPrivate) {
+    // Prefix private method names with `$` so that `#m` does not take the name of a public `m`.
+    // The loop below keeps the name unique if it is already taken, as with a public `$m`.
+    String candidate =
+        isPrivate
+            ? "JSCompiler_StaticMethods_$" + originalMethodName.substring(1)
+            : "JSCompiler_StaticMethods_" + originalMethodName;
+    while (!usedDevirtualizedNames.add(candidate)
+        || refMap.getGlobalScope().getVar(candidate) != null) {
+      candidate += "$";
+    }
+    return candidate;
+  }
+
+  private @Nullable Node findDeclaringClass(Node site, String privateName) {
+    checkArgument(Node.isPrivateName(privateName), privateName);
+    // Walk enclosing CLASS_MEMBERS (not CLASS), because a class's private names are only in scope
+    // inside its body, not in its `extends` clause. A `super()` call refers to the enclosing
+    // class's `extends` clause, so start its search outside that class.
+    Node searchStart = site.isSuper() ? NodeUtil.getEnclosingClass(site) : site;
+    for (Node members = NodeUtil.getEnclosingNode(searchStart, Node::isClassMembers);
+        members != null;
+        members = NodeUtil.getEnclosingNode(members.getParent(), Node::isClassMembers)) {
+      if (getDeclaredPrivateMembers(members).contains(privateName)) {
+        Node clazz = members.getParent();
+        checkState(clazz != null && clazz.isClass(), members);
+        return clazz;
+      }
+    }
+    return null;
+  }
+
+  private Set<String> getDeclaredPrivateMembers(Node classMembers) {
+    return declaredPrivateMembersByClassMembers.computeIfAbsent(
+        classMembers,
+        members -> {
+          Set<String> declared = new LinkedHashSet<>();
+          for (Node member = members.getFirstChild(); member != null; member = member.getNext()) {
+            if (member.isPrivateIdentifier()) {
+              declared.add(member.getString());
+            }
+          }
+          return declared;
+        });
+  }
+
+  /**
+   * Returns true if any {@code #privateName in obj} expression within {@code classMembers} resolves
+   * to the enclosing class.
+   */
+  private boolean hasPrivateInCheck(Node classMembers, String privateName) {
+    checkArgument(classMembers.isClassMembers(), classMembers);
+    Set<String> checks =
+        privateInChecksByClassMembers.computeIfAbsent(
+            classMembers,
+            members -> {
+              Set<String> found = new LinkedHashSet<>();
+              collectPrivateInChecks(members, /* shadowed= */ ImmutableSet.of(), found);
+              return found;
+            });
+    return checks.contains(privateName);
+  }
+
+  private void collectPrivateInChecks(Node n, Set<String> shadowed, Set<String> found) {
+    for (Node child = n.getFirstChild(); child != null; child = child.getNext()) {
+      if (child.isIn() && child.getFirstChild().isPrivateIdentifier()) {
+        String refName = child.getFirstChild().getString();
+        if (!shadowed.contains(refName)) {
+          found.add(refName);
+        }
+      }
+      // A nested class that redeclares a private name shadows the outer name inside its body (but
+      // not in its `extends` clause, which is a sibling before `CLASS_MEMBERS`).
+      if (child.isClassMembers()) {
+        Set<String> nestedDeclared = getDeclaredPrivateMembers(child);
+        if (!nestedDeclared.isEmpty()) {
+          Set<String> nextShadowed = new LinkedHashSet<>(shadowed);
+          nextShadowed.addAll(nestedDeclared);
+          collectPrivateInChecks(child, nextShadowed, found);
+          continue;
+        }
+      }
+      collectPrivateInChecks(child, shadowed, found);
+    }
   }
 
   /**
