@@ -23,6 +23,7 @@ import static com.google.javascript.jscomp.parsing.Config.StrictMode.STRICT;
 import static com.google.javascript.jscomp.parsing.JsDocInfoParser.BAD_TYPE_WIKI_LINK;
 import static com.google.javascript.jscomp.parsing.parser.testing.FeatureSetSubject.assertFS;
 import static com.google.javascript.rhino.testing.NodeSubject.assertNode;
+import static org.junit.Assert.assertThrows;
 
 import com.google.common.collect.ImmutableList;
 import com.google.errorprone.annotations.CanIgnoreReturnValue;
@@ -5454,6 +5455,8 @@ public final class ParserTest extends BaseJSTypeTestCase {
     parse("var i = \'\\u{1f42a}ompiler\'");
     parse("var i = \'\\u{2603}ompiler\'");
     parse("var i = \'\\u{1}ompiler\'");
+    assertThat(parse("'\\u{000000000041}'").getFirstFirstChild().getString()).isEqualTo("A");
+    assertThat(parse("'\\u{10ffff}'").getFirstFirstChild().getString()).isEqualTo("\uDBFF\uDFFF");
   }
 
   @Test
@@ -5502,6 +5505,15 @@ public final class ParserTest extends BaseJSTypeTestCase {
     parseError("var i = \'Js\\u{}ompiler\'", "Empty unicode escape");
     parseError("var i = \'\\u{345", "Hex digit expected");
     parseError("var i = \'\\u{110000}\'", "Undefined Unicode code-point");
+    // TODO(b/597783598): should report "Undefined Unicode code-point" instead of throwing.
+    for (String input : ImmutableList.of("var i = '\\u{100000000}'", "var i = '\\u{111111111}'")) {
+      RuntimeException overflowException =
+          assertThrows(RuntimeException.class, () -> parseIgnoringErrors(input));
+      assertWithMessage("input: %s", input)
+          .that(overflowException)
+          .hasCauseThat()
+          .isInstanceOf(NumberFormatException.class);
+    }
   }
 
   @Test
@@ -5512,6 +5524,133 @@ public final class ParserTest extends BaseJSTypeTestCase {
     parseError("var i = `Js\\u{}ompiler`", "Empty unicode escape");
     parseError("var i = `\\u{345`", "Hex digit expected");
     parseError("var i = `\\u{110000}`", "Undefined Unicode code-point");
+    // TODO(b/597783598): should report "Undefined Unicode code-point" instead of throwing.
+    for (String input : ImmutableList.of("var i = `\\u{100000000}`", "var i = `\\u{111111111}`")) {
+      RuntimeException overflowException =
+          assertThrows(RuntimeException.class, () -> parseIgnoringErrors(input));
+      assertWithMessage("input: %s", input)
+          .that(overflowException)
+          .hasCauseThat()
+          .isInstanceOf(NumberFormatException.class);
+    }
+  }
+
+  @Test
+  public void testMalformedStringEscapes_ideMode() {
+    isIdeMode = true;
+    // TODO(b/597783598): unterminated string without escapes currently strips its last character.
+    Node unterminatedNoEscape = parseError("\"abc", "Unterminated string literal");
+    assertThat(unterminatedNoEscape.getFirstFirstChild().getString()).isEqualTo("ab");
+
+    // TODO(b/597783598): KEEP_GOING mode should recover on malformed string escapes and
+    // unterminated strings instead of throwing from IRFactory.normalizeString.
+    ImmutableList<String> outOfBoundsInputs =
+        ImmutableList.of(
+            "'\\x'",
+            "\"\\x1\"",
+            "\"\\xZZ\"",
+            "\"\\u\"",
+            "\"\\u12\"",
+            "\"\\uZZZZ\"",
+            "\"\\u{12\"",
+            "\"\\u{12",
+            "\"\\u{}\"",
+            "\"a\\",
+            "\"\\\"",
+            "\"",
+            "({ \"\\x\": 1 })");
+    for (String input : outOfBoundsInputs) {
+      RuntimeException e =
+          assertThrows(
+              "Expected RuntimeException for: " + input,
+              RuntimeException.class,
+              () -> parseIgnoringErrors(input));
+      assertWithMessage("input: %s", input)
+          .that(e)
+          .hasCauseThat()
+          .isInstanceOf(IndexOutOfBoundsException.class);
+    }
+
+    // TODO(b/597783598): KEEP_GOING mode should recover on non-hex/overflow braced unicode escapes
+    // instead of throwing NumberFormatException.
+    ImmutableList<String> numberFormatInputs =
+        ImmutableList.of("\"\\u{g}\"", "\"\\u{100000000}\"", "\"\\u{111111111}\"");
+    for (String input : numberFormatInputs) {
+      RuntimeException e =
+          assertThrows(
+              "Expected RuntimeException for: " + input,
+              RuntimeException.class,
+              () -> parseIgnoringErrors(input));
+      assertWithMessage("input: %s", input)
+          .that(e)
+          .hasCauseThat()
+          .isInstanceOf(NumberFormatException.class);
+    }
+  }
+
+  @Test
+  public void testMalformedTemplateLiteralEscapes_ideMode() {
+    // STOP_AFTER_ERROR reports the unterminated escape sequence error.
+    parseError("`foo\\", "Unterminated template literal escape sequence");
+    parseError("tag`foo\\", "Unterminated template literal escape sequence");
+
+    // TODO(b/597783598): trailing backslash at EOF currently leaves ErrorLevel unset, so an
+    // earlier warning on the same template chunk is still reported in STOP_AFTER_ERROR mode.
+    TestErrorReporter warningThenTrailingReporter =
+        new TestErrorReporter()
+            .expectAllWarnings("Unnecessary escape: '\\a' is equivalent to just 'a'")
+            .expectAllErrors("Unterminated template literal escape sequence");
+    StaticSourceFile file = new SimpleSourceFile("input", SourceKind.STRONG);
+    ParserRunner.parse(file, "`\\afoo\\", createConfig(), warningThenTrailingReporter);
+    warningThenTrailingReporter.verifyHasEncounteredAllWarningsAndErrors();
+
+    isIdeMode = true;
+
+    // Invalid hex/unicode escapes already mark ErrorLevel.ERROR and recover with cooked == null.
+    Node escapedScript = parseError("`\\x1 \\u12`", "Hex digit expected");
+    Node escapedString = escapedScript.getFirstFirstChild().getFirstChild();
+    assertNode(escapedString).hasType(Token.TEMPLATELIT_STRING);
+    assertThat(escapedString.getCookedString()).isNull();
+    assertThat(escapedString.getRawString()).isEqualTo("\\x1 \\u12");
+
+    // Prior escape error followed by a trailing backslash already marks ErrorLevel.ERROR.
+    Node priorErrorScript =
+        parseError(
+            "`\\x1zoo\\",
+            "Unterminated template literal escape sequence",
+            "Unterminated template literal",
+            "Hex digit expected");
+    Node priorErrorString = priorErrorScript.getFirstFirstChild().getFirstChild();
+    assertNode(priorErrorString).hasType(Token.TEMPLATELIT_STRING);
+    assertThat(priorErrorString.getCookedString()).isNull();
+    assertThat(priorErrorString.getRawString()).isEqualTo("\\x1zoo\\");
+
+    Node taggedPriorErrorScript =
+        parseError(
+            "tag`\\x1zoo\\",
+            "Unterminated template literal escape sequence",
+            "Unterminated template literal");
+    Node taggedPriorErrorString =
+        taggedPriorErrorScript.getFirstFirstChild().getSecondChild().getFirstChild();
+    assertNode(taggedPriorErrorString).hasType(Token.TEMPLATELIT_STRING);
+    assertThat(taggedPriorErrorString.getCookedString()).isNull();
+    assertThat(taggedPriorErrorString.getRawString()).isEqualTo("\\x1zoo\\");
+
+    // TODO(b/597783598): trailing backslash at EOF in template literals should set
+    // ErrorLevel.ERROR so KEEP_GOING mode recovers with cooked == null instead of throwing.
+    ImmutableList<String> trailingBackslashInputs =
+        ImmutableList.of("`foo\\", "tag`foo\\", "`\\afoo\\", "`a${x}foo\\");
+    for (String input : trailingBackslashInputs) {
+      RuntimeException e =
+          assertThrows(
+              "Expected RuntimeException for: " + input,
+              RuntimeException.class,
+              () -> parseIgnoringErrors(input));
+      assertWithMessage("input: %s", input)
+          .that(e)
+          .hasCauseThat()
+          .isInstanceOf(IndexOutOfBoundsException.class);
+    }
   }
 
   @Test
@@ -9194,6 +9333,14 @@ console.log(new X(1));
 
   private static Node regex(String regex, String flag) {
     return new Node(Token.REGEXP, Node.newString(regex), Node.newString(flag));
+  }
+
+  private void parseIgnoringErrors(String source) {
+    ParserRunner.parse(
+        new SimpleSourceFile("input", SourceKind.STRONG),
+        source,
+        createConfig(),
+        new TestErrorReporter());
   }
 
   /**
