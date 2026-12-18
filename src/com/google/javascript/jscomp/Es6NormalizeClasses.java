@@ -165,7 +165,10 @@ public final class Es6NormalizeClasses implements NodeTraversal.ScopedCallback, 
     // Note: This covers both public fields as well as static fields (they launched together).
     var options = compiler.getOptions();
     transpileClassFields = options.needsTranspilationOf(Feature.PUBLIC_CLASS_FIELDS);
-    transpilePrivateClassFields = options.needsTranspilationOf(Feature.PRIVATE_ELEMENTS);
+    // Transpile private elements too when `transpileClassFields` is true; keeping private fields
+    // native while lowering public fields breaks declaration-order initialization.
+    transpilePrivateClassFields =
+        transpileClassFields || options.needsTranspilationOf(Feature.PRIVATE_ELEMENTS);
 
     doStaticInheritanceRewrites =
         options.getAssumeStaticInheritanceIsNotUsed() && !options.getSkipNonTranspilationPasses();

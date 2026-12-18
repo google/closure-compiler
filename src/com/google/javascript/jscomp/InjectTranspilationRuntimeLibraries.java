@@ -165,7 +165,8 @@ public final class InjectTranspilationRuntimeLibraries implements CompilerPass {
     }
 
     if (used.contains(Feature.PRIVATE_ELEMENTS)
-        && mustBeCompiledAway.contains(Feature.PRIVATE_ELEMENTS)) {
+        && (mustBeCompiledAway.contains(Feature.PRIVATE_ELEMENTS)
+            || !outputFeatures.contains(Feature.PUBLIC_CLASS_FIELDS))) {
       runtimeLibs.injectLibForField("$jscomp.PrivateMap");
     }
 

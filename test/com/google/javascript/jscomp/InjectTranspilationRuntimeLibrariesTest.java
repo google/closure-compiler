@@ -33,6 +33,7 @@ public class InjectTranspilationRuntimeLibrariesTest {
   private LanguageMode languageOut;
   private boolean instrumentAsyncContext;
   private boolean assumeForOfIteratorCloseIsNotNeeded;
+  private boolean transpileClassFields;
 
   @Before
   public void setup() {
@@ -40,6 +41,7 @@ public class InjectTranspilationRuntimeLibrariesTest {
     languageOut = LanguageMode.ECMASCRIPT5;
     instrumentAsyncContext = false;
     assumeForOfIteratorCloseIsNotNeeded = false;
+    transpileClassFields = false;
   }
 
   /**
@@ -50,7 +52,13 @@ public class InjectTranspilationRuntimeLibrariesTest {
    */
   private ImmutableSet<String> parseAndRunInjectionPass(String js) {
     CompilerOptions options = new CompilerOptions();
-    options.setLanguageOut(this.languageOut);
+    if (languageOut == LanguageMode.UNSUPPORTED) {
+      options.setLanguageIn(LanguageMode.UNSUPPORTED);
+    }
+    options.setLanguageOut(languageOut);
+    if (transpileClassFields) {
+      options.setTranspileClassFields(true);
+    }
     options.setInstrumentAsyncContext(instrumentAsyncContext);
     options.setAssumeForOfIteratorCloseIsNotNeeded(assumeForOfIteratorCloseIsNotNeeded);
     options.setRuntimeLibraryMode(RuntimeJsLibManager.RuntimeLibraryMode.RECORD_ONLY);
@@ -240,5 +248,19 @@ public class InjectTranspilationRuntimeLibrariesTest {
 
     assertThat(compiler.getRuntimeJsLibManager().getInjectedLibraries())
         .contains("es6/util/makeiterator");
+  }
+
+  @Test
+  public void testPrivateElements_transpileClassFieldsInjectsPrivateMap() {
+    languageOut = LanguageMode.UNSUPPORTED;
+    transpileClassFields = true;
+    ImmutableSet<String> injectedWhenTranspiling = parseAndRunInjectionPass("class C { #b = 1; }");
+    assertThat(injectedWhenTranspiling).containsExactly("es6/privatemap");
+
+    setup();
+    languageOut = LanguageMode.UNSUPPORTED;
+    transpileClassFields = false;
+    ImmutableSet<String> injectedWhenNative = parseAndRunInjectionPass("class C { #b = 1; }");
+    assertThat(injectedWhenNative).isEmpty();
   }
 }

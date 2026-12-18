@@ -668,21 +668,73 @@ public final class ES2022IntegrationTest extends IntegrationTestCase {
   }
 
   @Test
-  public void privateClassFields_nativeWithTranspiledPublicFields_knownBug() {
-    // Expected behavior: with public fields lowered and private fields kept native, field
-    // initializers still run in declaration order. So `#b` reads `a` after `a = 1` has run, and
-    // `new C().getB()` returns 1, as in the input.
+  public void privateClassFields_transpiledClassFieldsAlsoTranspilesPrivateElements() {
+    // `setTranspileClassFields(true)` lowers both public and private fields so interleaved
+    // initializers run in declaration order.
     CompilerOptions options = createCompilerOptions();
     options.setTranspileClassFields(true);
-    externs = ImmutableList.of(new TestExternsBuilder().addConsole().buildExternsFile("externs"));
+    options.setRuntimeLibraryMode(RuntimeLibraryMode.RECORD_ONLY);
+    options.setVariableRenaming(VariableRenamingPolicy.OFF);
+    externs =
+        ImmutableList.of(
+            new TestExternsBuilder()
+                .addConsole()
+                .addExtra("/** @const */ var $jscomp = {};")
+                .buildExternsFile("externs"));
 
-    // TODO(b/236744850): Lowering only the public fields changes the initializer order.
-    // Current behavior: `a = 1` becomes `this.a = 1` in the constructor, but `#b = this.a` stays a
-    //   field, and fields are initialized before the constructor body runs.
-    // Why it's a bug: `#b` reads `this.a` before `this.a = 1` runs, so `new C().getB()` returns
-    //   undefined instead of 1.
-    // In a full build: only when a tool calls `setTranspileClassFields(true)`. No flag sets
-    //   it, and no output language lowers public fields but keeps private ones.
+    test(
+        options,
+        """
+        class C {
+          a = 1;
+          #b = this.a + 1;
+          c = this.#b + 1;
+          #d = this.c + 1;
+          getD() { return this.#d; }
+        }
+        console.log(new C().getD());
+        """,
+        """
+        const $jscomp$privateMap$98447280$0 = new $jscomp.PrivateMap();
+        class C {
+          constructor() {
+            var $jscomp$priv$98447280$1 = Object.create(null);
+            $jscomp$privateMap$98447280$0.set(this, $jscomp$priv$98447280$1);
+            this.a = 1;
+            $jscomp$priv$98447280$1.b = this.a + 1;
+            this.c = $jscomp$privateMap$98447280$0.get(this).b + 1;
+            $jscomp$priv$98447280$1.d = this.c + 1;
+          }
+          getD() { return $jscomp$privateMap$98447280$0.get(this).d; }
+        }
+        console.log(new C().getD());
+        """);
+
+    // `setTranspileClassFields(true)` also transpiles classes that only have private fields.
+    test(
+        options,
+        """
+        class C {
+          #b = 1;
+          getB() { return this.#b; }
+        }
+        console.log(new C().getB());
+        """,
+        """
+        const $jscomp$privateMap$98447280$0 = new $jscomp.PrivateMap();
+        class C {
+          constructor() {
+            var $jscomp$priv$98447280$1 = Object.create(null);
+            $jscomp$privateMap$98447280$0.set(this, $jscomp$priv$98447280$1);
+            $jscomp$priv$98447280$1.b = 1;
+          }
+          getB() { return $jscomp$privateMap$98447280$0.get(this).b; }
+        }
+        console.log(new C().getB());
+        """);
+
+    // Turning `setTranspileClassFields` back off restores native public and private fields.
+    options.setTranspileClassFields(false);
     test(
         options,
         """
@@ -695,9 +747,7 @@ public final class ES2022IntegrationTest extends IntegrationTestCase {
         """,
         """
         class C {
-          constructor() {
-            this.a = 1;
-          }
+          a = 1;
           #b = this.a;
           getB() { return this.#b; }
         }
