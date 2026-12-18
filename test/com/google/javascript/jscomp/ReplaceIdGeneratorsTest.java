@@ -19,6 +19,7 @@ package com.google.javascript.jscomp;
 import static com.google.common.truth.Truth.assertThat;
 import static com.google.javascript.jscomp.ReplaceIdGenerators.INVALID_GENERATOR_PARAMETER;
 import static com.google.javascript.jscomp.ReplaceIdGenerators.INVALID_TEMPLATE_LITERAL_PARAMETER;
+import static org.junit.Assert.assertThrows;
 
 import com.google.common.collect.ImmutableMap;
 import com.google.javascript.jscomp.CompilerOptions.LanguageMode;
@@ -1060,6 +1061,176 @@ public final class ReplaceIdGeneratorsTest extends CompilerTestCase {
             function f(t1) { return tagId(t1); }
             """),
         warning(INVALID_GENERATOR_PARAMETER));
+  }
+
+  @Test
+  public void testUnnamedIdGeneratorOnClassMethod() {
+    // TODO(b/597783757): An @idGenerator on a class method should not register a null-key
+    // generator or rewrite unrelated non-qualified-name calls.
+    testMap(
+        """
+        class C {
+          /** @idGenerator */
+          makeId() {}
+        }
+        a[0]('foo');
+        """,
+        """
+        class C {
+          /** @idGenerator */
+          makeId() {}
+        }
+        'a';
+        """,
+        """
+        [null]
+
+        a:testcode:5:5
+        """);
+  }
+
+  @Test
+  public void testUnnamedIdGeneratorOnObjectLitProperty() {
+    // TODO(b/597783757): An @idGenerator on an object literal property should not register a
+    // null-key generator or rewrite unrelated non-qualified-name calls.
+    testMap(
+        """
+        const obj = {
+          /** @idGenerator */
+          makeId: function() {}
+        };
+        a[0]('foo');
+        """,
+        """
+        const obj = {
+          /** @idGenerator */
+          makeId: function() {}
+        };
+        'a';
+        """,
+        """
+        [null]
+
+        a:testcode:5:5
+        """);
+  }
+
+  @Test
+  public void testUnnamedIdGeneratorOnComputedAssign() {
+    // TODO(b/597783757): An @idGenerator on a non-qualified-name assignment should not register a
+    // null-key generator or rewrite unrelated non-qualified-name calls.
+    testMap(
+        """
+        /** @idGenerator */
+        a[0] = function() {};
+        getFn()('foo');
+        """,
+        """
+        /** @idGenerator */
+        a[0] = function() {};
+        'a';
+        """,
+        """
+        [null]
+
+        a:testcode:3:8
+        """);
+  }
+
+  @Test
+  public void testUnnamedIdGeneratorOnDestructuringDecl() {
+    // TODO(b/597783757): An @idGenerator on a destructuring declaration should be ignored instead
+    // of throwing ClassCastException.
+    RuntimeException ex =
+        assertThrows(
+            RuntimeException.class,
+            () ->
+                testSame(
+                    """
+                    /** @idGenerator */
+                    const {makeId} = obj;
+                    a[0]('foo');
+                    """));
+    assertThat(ex).hasCauseThat().isInstanceOf(ClassCastException.class);
+  }
+
+  @Test
+  public void testTTLCall_transpiled_undeclaredVarArg() {
+    setLanguageOut(LanguageMode.ECMASCRIPT5);
+    // TODO(b/597783757): Should report INVALID_GENERATOR_PARAMETER instead of throwing NPE.
+    RuntimeException ex =
+        assertThrows(
+            RuntimeException.class,
+            () ->
+                testSame(
+                    """
+                    /** @idGenerator {stable} */ function tagId(strings) { return strings[0]; }
+                    tagId(undeclaredVar);
+                    """,
+                    INVALID_GENERATOR_PARAMETER));
+    assertThat(ex).hasCauseThat().isInstanceOf(NullPointerException.class);
+  }
+
+  @Test
+  public void testTTLCall_transpiled_argumentsArg() {
+    setLanguageOut(LanguageMode.ECMASCRIPT5);
+    // TODO(b/597783757): Should report INVALID_GENERATOR_PARAMETER instead of throwing NPE.
+    RuntimeException ex =
+        assertThrows(
+            RuntimeException.class,
+            () ->
+                testSame(
+                    """
+                    /** @idGenerator {stable} */ function tagId(strings) { return strings[0]; }
+                    function f() { tagId(arguments); }
+                    """,
+                    INVALID_GENERATOR_PARAMETER));
+    assertThat(ex).hasCauseThat().isInstanceOf(NullPointerException.class);
+  }
+
+  @Test
+  public void testTTLCall_transpiled_uninitializedVarArg() {
+    setLanguageOut(LanguageMode.ECMASCRIPT5);
+    // TODO(b/597783757): Should report INVALID_GENERATOR_PARAMETER instead of throwing NPE.
+    RuntimeException ex =
+        assertThrows(
+            RuntimeException.class,
+            () ->
+                testSame(
+                    """
+                    /** @idGenerator {stable} */ function tagId(strings) { return strings[0]; }
+                    var x;
+                    tagId(x);
+                    """,
+                    INVALID_GENERATOR_PARAMETER));
+    assertThat(ex).hasCauseThat().isInstanceOf(NullPointerException.class);
+  }
+
+  @Test
+  public void testTTLCall_transpiled_reusedDetachedTtlVar() {
+    setLanguageOut(LanguageMode.ECMASCRIPT5);
+    // TODO(b/597783757): Should report INVALID_GENERATOR_PARAMETER on the second call instead of
+    // throwing NPE.
+    RuntimeException ex =
+        assertThrows(
+            RuntimeException.class,
+            () ->
+                test(
+                    srcs(
+                        """
+                        /** @idGenerator {stable} */ function tagId(strings) { return strings[0]; }
+                        var $jscomp$templatelit$0 = $jscomp.createTemplateTagFirstArg(['foo']);
+                        tagId($jscomp$templatelit$0);
+                        tagId($jscomp$templatelit$0);
+                        """),
+                    expected(
+                        """
+                        /** @idGenerator {stable} */ function tagId(strings) { return strings[0]; }
+                        'AAGMxg';
+                        tagId($jscomp$templatelit$0);
+                        """),
+                    warning(INVALID_GENERATOR_PARAMETER)));
+    assertThat(ex).hasCauseThat().isInstanceOf(NullPointerException.class);
   }
 
   private void testMap(String code, String expected, String expectedMap) {
