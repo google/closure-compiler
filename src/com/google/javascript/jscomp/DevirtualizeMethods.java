@@ -91,13 +91,15 @@ import org.jspecify.annotations.Nullable;
  */
 class DevirtualizeMethods implements OptimizeCalls.CallGraphCompilerPass {
   private final AbstractCompiler compiler;
+  private final boolean assumePrivateReadsArePure;
   private ReferenceMap refMap;
   private final Set<String> usedDevirtualizedNames = new LinkedHashSet<>();
   private final Map<Node, Set<String>> declaredPrivateMembersByClassMembers = new LinkedHashMap<>();
   private final Map<Node, Set<String>> privateInChecksByClassMembers = new LinkedHashMap<>();
 
-  DevirtualizeMethods(AbstractCompiler compiler) {
+  DevirtualizeMethods(AbstractCompiler compiler, boolean assumePrivateReadsArePure) {
     this.compiler = compiler;
+    this.assumePrivateReadsArePure = assumePrivateReadsArePure;
   }
 
   @Override
@@ -299,13 +301,17 @@ class DevirtualizeMethods implements OptimizeCalls.CallGraphCompilerPass {
       return false;
     }
 
-    // TODO(b/236744850): Devirtualizing a private method removes the TypeError that a call throws
-    // when its receiver doesn't have the method, for example a static private method called on a
-    // subclass through `this`. Decide whether to keep such calls.
-    if (definitionSite.isPrivateIdentifier()
-        && hasPrivateInCheck(definitionSite.getParent(), name)) {
-      // Removing `#m` from the class would break `#m in obj` brand checks and cause a SyntaxError.
-      return false;
+    if (definitionSite.isPrivateIdentifier()) {
+      if (!assumePrivateReadsArePure) {
+        // Devirtualizing a private method skips the implicit receiver brand-check TypeError;
+        // preserve that error when `assumePrivateReadsArePure` is false.
+        return false;
+      }
+      if (hasPrivateInCheck(definitionSite.getParent(), name)) {
+        // Removing `#m` from the class would break `#m in obj` brand checks and cause a
+        // SyntaxError.
+        return false;
+      }
     }
 
     return true;

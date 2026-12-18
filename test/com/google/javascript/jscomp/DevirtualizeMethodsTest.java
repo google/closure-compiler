@@ -39,6 +39,8 @@ public final class DevirtualizeMethodsTest extends CompilerTestCase {
   private static final String EXTERNAL_SYMBOLS =
       DEFAULT_EXTERNS + "var extern;extern.externalMethod";
 
+  private boolean assumePrivateReadsArePure = true;
+
   public DevirtualizeMethodsTest() {
     super(EXTERNAL_SYMBOLS);
   }
@@ -48,6 +50,7 @@ public final class DevirtualizeMethodsTest extends CompilerTestCase {
     enableNormalize(); // Required for `OptimizeCalls`.
     enableGatherExternProperties();
     disableTypeCheck();
+    assumePrivateReadsArePure = true;
   }
 
   /** Combine source strings using ';' as the separator. */
@@ -1236,9 +1239,9 @@ public final class DevirtualizeMethodsTest extends CompilerTestCase {
   }
 
   @Test
-  public void testRewrite_staticPrivateMethodCalledViaNonClassReceiver_knownBug() {
-    // TODO(b/236744850): Non-class receivers (`self`, `ctor`) can hold a subclass `B extends A`
-    // and throw TypeError natively; these should stay un-devirtualized.
+  public void testStaticPrivateMethodCalledViaNonClassReceiver_respectsAssumePrivateReadsArePure() {
+    // Under default `assumePrivateReadsArePure = true`, static private methods devirtualize
+    // without preserving receiver brand-check TypeErrors (matching instance `#m()`).
     test(
         srcs(
             """
@@ -1287,6 +1290,18 @@ public final class DevirtualizeMethodsTest extends CompilerTestCase {
             class B extends A {}
             JSCompiler_StaticMethods_f(A, B);
             """));
+
+    assumePrivateReadsArePure = false;
+    testSame(
+        srcs(
+            """
+            class A {
+              static #m() { return 1; }
+              static f(ctor) { return ctor.#m(); }
+            }
+            class B extends A {}
+            A.f(B);
+            """));
   }
 
   @Test
@@ -1314,8 +1329,7 @@ public final class DevirtualizeMethodsTest extends CompilerTestCase {
   }
 
   @Test
-  public void testRewrite_staticPrivateMethodCalledViaThis_whenStaticInheritanceNotUsed() {
-    setAssumeStaticInheritanceIsNotUsed(true);
+  public void testRewrite_staticPrivateMethodCalledViaThis() {
     test(
         srcs(
             """
@@ -1362,11 +1376,9 @@ public final class DevirtualizeMethodsTest extends CompilerTestCase {
   }
 
   @Test
-  public void
-      testRewrite_staticPrivateMethodCalledViaNonStaticThis_whenStaticInheritanceNotUsed_knownBug() {
-    setAssumeStaticInheritanceIsNotUsed(true);
-    // Static field initializer: currently devirtualized directly in isolation; in a full compile
-    // `Es6NormalizeClasses` rewrites `this` to `A` first, so this pass will skip raw `this.#m()`.
+  public void testRewrite_staticPrivateMethodCalledViaNonStaticThis() {
+    // Under default `assumePrivateReadsArePure = true`, static private methods devirtualize
+    // without preserving receiver brand-check TypeErrors across non-static `this` receivers.
     test(
         srcs(
             """
@@ -1384,8 +1396,7 @@ public final class DevirtualizeMethodsTest extends CompilerTestCase {
               static x = JSCompiler_StaticMethods_$m(this);
             }
             """));
-    // TODO(b/236744850): Instance method: `this` is an instance, not the constructor, so
-    // `this.#m()` throws natively and should not be devirtualized.
+    // Instance method: `this` is an instance, not the constructor.
     test(
         srcs(
             """
@@ -1406,7 +1417,7 @@ public final class DevirtualizeMethodsTest extends CompilerTestCase {
             class A {}
             JSCompiler_StaticMethods_f(new A());
             """));
-    // TODO(b/236744850): Instance field initializer: `this` is an instance, not the constructor.
+    // Instance field initializer: `this` is an instance, not the constructor.
     test(
         srcs(
             """
@@ -1426,7 +1437,7 @@ public final class DevirtualizeMethodsTest extends CompilerTestCase {
             }
             new A();
             """));
-    // TODO(b/236744850): Non-arrow nested function: `this` is rebound dynamically.
+    // Non-arrow nested function: `this` is rebound dynamically.
     test(
         srcs(
             """
@@ -1449,7 +1460,7 @@ public final class DevirtualizeMethodsTest extends CompilerTestCase {
             class A {}
             JSCompiler_StaticMethods_f(A);
             """));
-    // TODO(b/236744850): Nested class: `this` inside inner class's static context is `B`, not `A`.
+    // Nested class: `this` inside inner class's static context is `B`, not `A`.
     test(
         srcs(
             """
@@ -1480,8 +1491,7 @@ public final class DevirtualizeMethodsTest extends CompilerTestCase {
             class A {}
             JSCompiler_StaticMethods_f(A);
             """));
-    // TODO(b/236744850): Instance field of a nested class: `this` is a `B` instance, even though
-    // the nearest enclosing non-arrow function is a static method of `A`.
+    // Instance field of a nested class: `this` is a `B` instance.
     test(
         srcs(
             """
@@ -1703,14 +1713,9 @@ public final class DevirtualizeMethodsTest extends CompilerTestCase {
   }
 
   @Test
-  public void testRewrite_staticPrivateMethodCalledOnSubclass_knownBug() {
-    // Expected behavior: `this.#m()` in `f` stays a private method call. Natively `B.f()` throws a
-    // TypeError, because `f` runs with `this` set to `B`, and only `A` has `#m`.
-    //
-    // TODO(b/236744850): A static private method called through `this` is devirtualized.
-    // Current behavior: `this.#m()` becomes a call to `JSCompiler_StaticMethods_$m`, which doesn't
-    //   check that the receiver has `#m`.
-    // Why it's a bug: `B.f()` returns 1 instead of throwing a TypeError.
+  public void testStaticPrivateMethodCalledOnSubclass_respectsAssumePrivateReadsArePure() {
+    // Under default `assumePrivateReadsArePure = true`, `this.#m()` devirtualizes without
+    // preserving the subclass receiver TypeError.
     test(
         srcs(
             """
@@ -1732,6 +1737,33 @@ public final class DevirtualizeMethodsTest extends CompilerTestCase {
             class A {}
             class B extends A {}
             JSCompiler_StaticMethods_f(B);
+            """));
+
+    // When `assumePrivateReadsArePure = false`, `#m` stays on `A` so `B.f()` preserves TypeError.
+    assumePrivateReadsArePure = false;
+    testSame(
+        srcs(
+            """
+            class A {
+              static #m() { return 1; }
+              static f() { return this.#m(); }
+            }
+            class B extends A {}
+            B.f();
+            """));
+  }
+
+  @Test
+  public void testNoRewrite_instancePrivateMethod_whenAssumePrivateReadsArePureIsFalse() {
+    assumePrivateReadsArePure = false;
+    testSame(
+        srcs(
+            """
+            class Foo {
+              #m() { return 5; }
+              run(o) { return o.#m(); }
+            }
+            new Foo().run({});
             """));
   }
 
@@ -2498,7 +2530,7 @@ public final class DevirtualizeMethodsTest extends CompilerTestCase {
     return OptimizeCalls.builder()
         .setCompiler(compiler)
         .setConsiderExterns(false)
-        .addPass(new DevirtualizeMethods(compiler))
+        .addPass(new DevirtualizeMethods(compiler, assumePrivateReadsArePure))
         .build();
   }
 }

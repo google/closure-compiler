@@ -2206,7 +2206,8 @@ public final class DefaultPassConfig extends PassConfig {
               OptimizeCalls.builder()
                   .setCompiler(compiler)
                   .setConsiderExterns(false)
-                  .addPass(new DevirtualizeMethods(compiler))
+                  .addPass(
+                      new DevirtualizeMethods(compiler, options.getAssumePrivateReadsArePure()))
                   .build())
           .setPreconditionCheck(DefaultPassConfig::requirePropertiesAreStaticallyAnalyzable)
           .build();
