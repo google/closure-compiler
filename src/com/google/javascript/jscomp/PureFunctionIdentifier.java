@@ -26,6 +26,7 @@ import com.google.common.collect.ArrayListMultimap;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Multimap;
 import com.google.common.collect.Multimaps;
+import com.google.common.collect.Sets;
 import com.google.errorprone.annotations.CanIgnoreReturnValue;
 import com.google.errorprone.annotations.DoNotCall;
 import com.google.javascript.jscomp.AccessorSummary.PropertyAccessKind;
@@ -47,6 +48,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
@@ -194,7 +196,14 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
     populateDatastructuresForAnalysisTraversal(references);
 
     NodeTraversal.traverse(compiler, externs, new ExternFunctionAnnotationAnalyzer());
-    NodeTraversal.traverse(compiler, root, new FunctionBodyAnalyzer());
+    checkState(root.isRoot() || root.isScript(), root);
+    // FunctionBodyAnalyzer only inspects local variables declared inside functions; global
+    // variables are never in the same container scope as a function, so seed an empty global
+    // Scope to avoid scanning the entire global AST when a function materializes its scope.
+    NodeTraversal.builder()
+        .setCompiler(compiler)
+        .setCallback(new FunctionBodyAnalyzer())
+        .traverseWithScope(root, Scope.createGlobalScope(root));
 
     propagateSideEffects();
 
@@ -746,6 +755,8 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
       final Node root;
       final LinkedHashSet<Var> skiplistedVars = new LinkedHashSet<>();
       final LinkedHashSet<Var> taintedVars = new LinkedHashSet<>();
+      // Lazily initialized on first tainted var; only queried via contains() and never iterated.
+      @Nullable Set<Node> taintedScopeRoots;
       // Whether this function was marked as artificially pure, i.e. had a `@nosideeffects`
       // annotation. This tells the compiler to ignore side effects from within the function body
       // when deciding whether the given function as a whole is pure. Note that within the function
@@ -763,6 +774,20 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
       FunctionStackEntry(Node root, boolean isArtificiallyPure) {
         this.root = root;
         this.isArtificiallyPure = isArtificiallyPure;
+      }
+
+      @SuppressWarnings("DeterministicDatastructure") // Membership-only lookup; never iterated.
+      void addTaintedVar(Var var) {
+        taintedVars.add(var);
+        if (taintedScopeRoots == null) {
+          taintedScopeRoots = Sets.newIdentityHashSet();
+        }
+        taintedScopeRoots.add(var.getScope().getRootNode());
+      }
+
+      boolean hasTaintedVarInScope(Node scopeRoot) {
+        Set<Node> roots = taintedScopeRoots;
+        return roots != null && roots.contains(scopeRoot);
       }
 
       /**
@@ -1038,12 +1063,11 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
 
     @Override
     public void enterScope(NodeTraversal t) {
-      if (!t.getScope().isFunctionScope()) {
+      Node function = checkNotNull(t.getScopeRoot());
+      if (!function.isFunction()) {
         return;
       }
 
-      Node function = t.getScopeRoot();
-      checkState(function.isFunction(), function);
       JSDocInfo jsdoc = NodeUtil.getBestJSDocInfo(function);
       boolean isArtificiallyPure = jsdoc != null && jsdoc.isNoSideEffects();
 
@@ -1060,18 +1084,29 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
 
     @Override
     public void exitScope(NodeTraversal t) {
-      // We want to process block scope as well as function scopes
-      Scope functionScope = t.getScope().getClosestContainerScope();
-      if (!functionScope.isFunctionScope()) {
+      Node scopeRoot = checkNotNull(t.getScopeRoot());
+      FunctionStackEntry functionEntry = this.functionScopeStack.getLast();
+      if (scopeRoot.isFunction()) {
+        checkState(scopeRoot.equals(functionEntry.root), scopeRoot);
+        this.functionScopeStack.removeLast();
+      } else if (functionEntry.root == null) {
         return;
       }
 
-      FunctionStackEntry functionEntry = this.functionScopeStack.getLast();
+      if (!functionEntry.hasTaintedVarInScope(scopeRoot)) {
+        return;
+      }
+
+      // We want to process block scopes as well as function scopes, while skipping scopes whose
+      // closest container is not this function (e.g. a class static block nested inside a
+      // function).
+      Scope scope = t.getScope();
+      Scope functionScope = scope.getClosestContainerScope();
+      if (!functionScope.isFunctionScope()) {
+        return;
+      }
       checkState(
           functionScope.getRootNode().equals(functionEntry.root), functionScope.getRootNode());
-      if (t.getScopeRoot().equals(functionEntry.root)) {
-        this.functionScopeStack.removeLast();
-      }
 
       // Handle deferred local variable modifications:
       for (AmbiguatedFunctionSummary sideEffectInfo :
@@ -1082,7 +1117,7 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
           continue;
         }
 
-        for (Var v : t.getScope().getVarIterable()) {
+        for (Var v : scope.getVarIterable()) {
           boolean isFromDestructuring = NodeUtil.isLhsByDestructuring(v.getNameNode());
           if (v.isParam()
               // Ignore destructuring parameters because they don't directly correspond to an
@@ -1095,7 +1130,7 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
           }
 
           // Take care of locals that might have been tainted.
-          if (!functionEntry.isLocalVar(v, t.getScope())) {
+          if (!functionEntry.isLocalVar(v, scope)) {
             if (functionEntry.taintedVars.contains(v)) {
               // If the function has global side-effects
               // don't bother with the local side-effects.
@@ -1146,7 +1181,7 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
             if (isVarDeclaredInSameContainerScope(var, scope)) {
               // Maybe a local object modification.  We won't know for sure until
               // we exit the scope and can validate the value of the local.
-              this.functionScopeStack.getLast().taintedVars.add(var);
+              this.functionScopeStack.getLast().addTaintedVar(var);
             } else {
               encloserSummary.setMutatesGlobalStateAndAllOtherFlags(lhs);
             }
