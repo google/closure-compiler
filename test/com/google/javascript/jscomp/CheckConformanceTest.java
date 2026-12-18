@@ -6024,22 +6024,6 @@ public final class CheckConformanceTest extends CompilerTestCase {
             """),
         warning(CheckConformance.CONFORMANCE_VIOLATION));
 
-    // Bounded @template extending ReadableStream is flagged.
-    ignoreWarnings(DiagnosticGroups.BOUNDED_GENERICS);
-    testWarning(
-        externs(READABLE_STREAM_EXTERNS),
-        srcs(
-            """
-            /**
-             * @template {!ReadableStream<*>} T
-             * @param {T} stream
-             */
-            async function f(stream) {
-              for await (const chunk of stream) {}
-            }
-            """),
-        warning(CheckConformance.CONFORMANCE_VIOLATION));
-
     // Unbounded @template, non-ReadableStream AsyncIterable, Array, unknown, and all are allowed.
     testNoWarning(
         externs(READABLE_STREAM_EXTERNS),

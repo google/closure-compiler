@@ -195,8 +195,8 @@ final class SubtypeChecker {
       case ENUM -> this.isEnumSubtype((EnumType) subtype, supertype);
       case NO_OBJECT, NO -> this.isVariousBottomsSubtype(subtype, supertype);
       case FUNCTION -> this.isFunctionSubtype((FunctionType) subtype, supertype);
-      case TEMPLATE -> this.isTemplateSubtype((TemplateType) subtype, supertype);
-      case PROXY_OBJECT -> this.isProxyObjectSubtype((ProxyObjectType) subtype, supertype);
+      case TEMPLATE, PROXY_OBJECT ->
+          this.isProxyObjectSubtype((ProxyObjectType) subtype, supertype);
       case WELL_KNOWN_SYMBOL -> this.isWellKnownSymbolSubtype((KnownSymbolType) subtype, supertype);
       default -> this.isSubtypeHelper(subtype, supertype);
     };
@@ -305,24 +305,24 @@ final class SubtypeChecker {
     if (!subAndSuperAreSameBaseType
         && this.isUsingStructuralTyping
         && supertype.isStructuralType()) {
-        /*
-         * Do this before considering templatization in general.
-         *
-         * <p>If the super type is a structural type, then we can't safely unwrap any templatized
-         * types. The templates might affect the types of the properties.
-         */
-        if (identical(covariantKey, registry.getReadonlyArrayElementKey())
-            && isNativeArrayType(subtype)) {
-          // patch for covariant subtyping of Array and ReadonlyArray.
-          // structural subtyping generally doesn't really support covariance of generics, but
-          // Array and ReadonlyArray are a special case we want to support as it has been a problem
-          // in practice.
-          JSType thisElement = subtypeParams.getResolvedTemplateType(covariantKey);
-          JSType thatElement = supertypeParams.getResolvedTemplateType(covariantKey);
-          return this.meetVarianceConstraint(Variance.COVARIANT, thisElement, thatElement);
-        }
-        return this.isStructuralSubtypeHelper(
-            subtype, supertype, PropertyOptionality.VOIDABLE_PROPS_ARE_OPTIONAL);
+      /*
+       * Do this before considering templatization in general.
+       *
+       * <p>If the super type is a structural type, then we can't safely unwrap any templatized
+       * types. The templates might affect the types of the properties.
+       */
+      if (identical(covariantKey, registry.getReadonlyArrayElementKey())
+          && isNativeArrayType(subtype)) {
+        // patch for covariant subtyping of Array and ReadonlyArray.
+        // structural subtyping generally doesn't really support covariance of generics, but
+        // Array and ReadonlyArray are a special case we want to support as it has been a problem
+        // in practice.
+        JSType thisElement = subtypeParams.getResolvedTemplateType(covariantKey);
+        JSType thatElement = supertypeParams.getResolvedTemplateType(covariantKey);
+        return this.meetVarianceConstraint(Variance.COVARIANT, thisElement, thatElement);
+      }
+      return this.isStructuralSubtypeHelper(
+          subtype, supertype, PropertyOptionality.VOIDABLE_PROPS_ARE_OPTIONAL);
     }
 
     /*
@@ -584,17 +584,6 @@ final class SubtypeChecker {
      * subtyping directly on the referenced type.
      */
     return this.isSubtypeDispatching(subtype.getReferencedTypeInternal(), supertype);
-  }
-
-  private boolean isTemplateSubtype(TemplateType subtype, JSType supertype) {
-    if (!subtype.getBound().isUnknownType()
-        && supertype.isTemplateType()
-        && !supertype.toMaybeTemplateType().getBound().isUnknownType()) {
-      return subtype.visit(new ContainsUpperBoundSuperTypeVisitor(supertype))
-          == ContainsUpperBoundSuperTypeVisitor.Result.PRESENT;
-    } else {
-      return this.isProxyObjectSubtype(subtype, supertype);
-    }
   }
 
   private boolean isTypeMapSubmap(ObjectType subtype, ObjectType supertype) {

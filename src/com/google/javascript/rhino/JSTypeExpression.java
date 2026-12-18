@@ -39,8 +39,6 @@
 
 package com.google.javascript.rhino;
 
-import static com.google.javascript.jscomp.base.JSCompObjects.identical;
-
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.google.javascript.rhino.jstype.JSType;
@@ -217,13 +215,6 @@ public final class JSTypeExpression implements Serializable {
 
   public JSTypeExpression copy() {
     return new JSTypeExpression(root.cloneTree(), sourceName);
-  }
-
-  /** Whether this expression is an explicit unknown template bound. */
-  public boolean isExplicitUnknownTemplateBound() {
-    return identical(root.getToken(), Token.QMARK)
-        && !root.hasChildren()
-        && !sourceName.equals(IMPLICIT_TEMPLATE_BOUND_SOURCE);
   }
 
   /**

@@ -60,7 +60,6 @@ import com.google.javascript.rhino.jstype.JSTypeNative;
 import com.google.javascript.rhino.jstype.JSTypeRegistry;
 import com.google.javascript.rhino.jstype.ObjectType;
 import com.google.javascript.rhino.jstype.Property;
-import com.google.javascript.rhino.jstype.TemplateType;
 import com.google.re2j.Pattern;
 import com.google.re2j.PatternSyntaxException;
 import java.util.ArrayDeque;
@@ -1734,7 +1733,7 @@ public final class ConformanceRules {
       }
 
       Node target = n.isForAwaitOf() ? n.getSecondChild() : n.getFirstChild();
-      if (!matchesReadableStreamType(target.getJSType(), null)) {
+      if (!matchesReadableStreamType(target.getJSType())) {
         return ConformanceResult.CONFORMANCE;
       }
 
@@ -1774,8 +1773,7 @@ public final class ConformanceRules {
           && GLOBAL_OBJECTS.contains(symbolNode.getFirstChild().getString());
     }
 
-    private boolean matchesReadableStreamType(
-        @Nullable JSType type, @Nullable Set<TemplateType> seenTemplates) {
+    private boolean matchesReadableStreamType(@Nullable JSType type) {
       if (type == null) {
         return false;
       }
@@ -1785,36 +1783,23 @@ public final class ConformanceRules {
       }
       if (restricted.isUnionType()) {
         for (JSType member : restricted.getUnionMembers()) {
-          if (matchesSingleReadableStreamType(member, seenTemplates)) {
+          if (matchesSingleReadableStreamType(member)) {
             return true;
           }
         }
         return false;
       }
-      return matchesSingleReadableStreamType(restricted, seenTemplates);
+      return matchesSingleReadableStreamType(restricted);
     }
 
-    private boolean matchesSingleReadableStreamType(
-        JSType member, @Nullable Set<TemplateType> seenTemplates) {
+    private boolean matchesSingleReadableStreamType(JSType member) {
       if (member.isEmptyType()
           || member.isUnknownType()
           || member.isAllType()
           || member.isNullType()
-          || member.isVoidType()) {
+          || member.isVoidType()
+          || member.isTemplateType()) {
         return false;
-      }
-      if (member.isTemplateType()) {
-        TemplateType templateType = member.toMaybeTemplateType();
-        if (templateType == null) {
-          return false;
-        }
-        if (seenTemplates == null) {
-          seenTemplates = new LinkedHashSet<>();
-        }
-        if (!seenTemplates.add(templateType)) {
-          return false;
-        }
-        return matchesReadableStreamType(templateType.getBound(), seenTemplates);
       }
       ObjectType obj = member.toMaybeObjectType();
       if (obj != null) {

@@ -422,10 +422,8 @@ final class EqualityChecker {
         }
 
         // The arrays are index-aligned but we can have more keys than values.
-        JSType leftValue =
-            i < leftValues.size() ? leftValues.get(i) : left.defaultValueType(leftKey);
-        JSType rightValue =
-            j < rightValues.size() ? rightValues.get(j) : right.defaultValueType(rightKey);
+        JSType leftValue = i < leftValues.size() ? leftValues.get(i) : left.defaultValueType();
+        JSType rightValue = j < rightValues.size() ? rightValues.get(j) : right.defaultValueType();
         if (this.areEqualCaching(leftValue, rightValue)) {
           continue outer;
         }
@@ -481,9 +479,9 @@ final class EqualityChecker {
 
   private static ObjectType unwrapNominalTypeProxies(ObjectType objType) {
     if (!objType.isResolved() || (!objType.isNamedType() && !objType.isTemplatizedType())) {
-      // Don't unwrap TemplateTypes, as they should use identity semantics even if their bounds
-      // are compatible. On the other hand, different TemplatizedType instances may be equal if
-      // their TemplateTypeMaps are compatible (which was checked for earlier).
+      // Don't unwrap TemplateTypes, as they should use identity semantics. On the other hand,
+      // different TemplatizedType instances may be equal if their TemplateTypeMaps are compatible
+      // (which was checked for earlier).
       return objType;
     }
 

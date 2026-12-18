@@ -52,10 +52,9 @@ import org.junit.runners.JUnit4;
 public final class TemplateTypeTest extends BaseJSTypeTestCase {
 
   @Test
-  public void templateTypes_boundedByUnknown_areNotEqual() {
-    JSType unknownType = registry.getNativeType(JSTypeNative.UNKNOWN_TYPE);
-    TemplateType t1 = new TemplateType(registry, "T", unknownType);
-    TemplateType t2 = new TemplateType(registry, "T", unknownType);
+  public void templateTypes_areNotEqual() {
+    TemplateType t1 = new TemplateType(registry, "T");
+    TemplateType t2 = new TemplateType(registry, "T");
 
     t1.resolve(registry.getErrorReporter());
     t2.resolve(registry.getErrorReporter());
@@ -65,26 +64,9 @@ public final class TemplateTypeTest extends BaseJSTypeTestCase {
   }
 
   @Test
-  public void templateTypes_boundedByNominalTypes_areNotEqual() {
-    JSType fooType =
-        registry.createObjectType("Foo", registry.getNativeObjectType(JSTypeNative.OBJECT_TYPE));
-    TemplateType t1 = new TemplateType(registry, "T", fooType);
-    TemplateType t2 = new TemplateType(registry, "T", fooType);
-
-    t1.resolve(registry.getErrorReporter());
-    t2.resolve(registry.getErrorReporter());
-
-    assertType(t1).isNotEqualTo(t2);
-    assertType(t1).isNotSubtypeOf(t2);
-  }
-
-  @Test
-  public void proxiesOf_templateTypes_boundedByNominalTypes_areNotEqual() {
-    JSType fooType =
-        registry.createObjectType("Foo", registry.getNativeObjectType(JSTypeNative.OBJECT_TYPE));
-
-    TemplateType t1 = new TemplateType(registry, "T", fooType);
-    TemplateType t2 = new TemplateType(registry, "T", fooType);
+  public void proxiesOf_templateTypes_areNotEqual() {
+    TemplateType t1 = new TemplateType(registry, "T");
+    TemplateType t2 = new TemplateType(registry, "T");
 
     NamedType t1Proxy =
         NamedType.builder(registry, "T")
@@ -98,7 +80,7 @@ public final class TemplateTypeTest extends BaseJSTypeTestCase {
             .build();
 
     assertType(t1Proxy).isNotEqualTo(t2Proxy);
-    assertType(t1Proxy).isNotSubtypeOf(t2Proxy);
+    assertType(t1Proxy).isSubtypeOf(t2Proxy);
   }
 
   @Test
@@ -110,14 +92,5 @@ public final class TemplateTypeTest extends BaseJSTypeTestCase {
     // Then
     assertType(t).isNotEqualTo(UNKNOWN_TYPE);
     assertType(t).isNotEqualTo(CHECKED_UNKNOWN_TYPE);
-  }
-
-  @Test
-  public void templateTypes_withBound_areNotEqualToBound() {
-    // Given
-    TemplateType t = new TemplateType(registry, "T", NUMBER_TYPE);
-
-    // Then
-    assertType(t).isNotEqualTo(NUMBER_TYPE);
   }
 }

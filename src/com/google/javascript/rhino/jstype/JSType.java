@@ -400,14 +400,6 @@ public abstract class JSType {
     return false;
   }
 
-  /**
-   * This function searchers for a type `target` in the reference chain of ProxyObjectTypes
-   */
-  public final boolean containsReferenceAncestor(JSType target) {
-    ContainsUpperBoundSuperTypeVisitor visitor = new ContainsUpperBoundSuperTypeVisitor(target);
-    return this.visit(visitor) == ContainsUpperBoundSuperTypeVisitor.Result.PRESENT;
-  }
-
   public final boolean isLiteralObject() {
     if (this instanceof PrototypeObjectType prototypeObjectType) {
       return prototypeObjectType.isAnonymous();

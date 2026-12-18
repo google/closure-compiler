@@ -141,7 +141,7 @@ public final class TemplateTypeMap {
         JSType templateValue = this.templateValues.get(i);
         resolvedValues[i] = templateValue.visit(replacer);
       } else {
-        resolvedValues[i] = this.templateKeys.get(i).getBound();
+        resolvedValues[i] = defaultValueType();
       }
     }
     this.resolvedTemplateValues = resolvedValues;
@@ -465,14 +465,12 @@ public final class TemplateTypeMap {
   }
 
   /**
-   * Returns the JSType value associated with the specified template key. If no
-   * JSType value is associated, returns the upper bound for generic, UNKNOWN_TYPE if unspecified.
+   * Returns the JSType value associated with the specified template key, or UNKNOWN_TYPE if no
+   * JSType value is associated.
    */
   public JSType getResolvedTemplateType(TemplateType key) {
     int index = getTemplateTypeIndex(key);
-    return (index == -1)
-        ? defaultValueType(key)
-        : resolvedTemplateValues[index];
+    return (index == -1) ? defaultValueType() : resolvedTemplateValues[index];
   }
 
   boolean hasAnyTemplateTypesInternal() {
@@ -512,18 +510,13 @@ public final class TemplateTypeMap {
     checkArgument(builder.size() <= keys.size());
 
     for (int i = builder.size(); i < keys.size(); i++) {
-      builder.add(defaultValueType(keys.get(i)));
+      builder.add(defaultValueType());
     }
   }
 
-  /**
-   * Returns the default value type for the given key type. Since the bounded generics feature
-   * was removed, in practice this always returns `?`.
-   */
-  JSType defaultValueType(TemplateType type) {
-    return type.getBound().isUnknownType()
-        ? this.registry.getNativeType(JSTypeNative.UNKNOWN_TYPE)
-        : type;
+  /** Returns the default value type for an unfilled template parameter (`?`). */
+  JSType defaultValueType() {
+    return this.registry.getNativeType(JSTypeNative.UNKNOWN_TYPE);
   }
 
   @VisibleForTesting

@@ -2177,10 +2177,6 @@ class TypeInference extends DataFlowAnalysis<Node, FlowScope> {
       inferred.put(key, bindings.getOrDefault(key, unknownType));
     }
 
-    // If the inferred type doesn't satisfy the template bound, swap to using the bound. This
-    // ensures errors will be reported in type-checking.
-    inferred.replaceAll((k, v) -> v.isSubtypeOf(k.getBound()) ? v : k.getBound());
-
     // Try to infer the template types using the type transformations
     Map<TemplateType, JSType> typeTransformations =
         evaluateTypeTransformations(keys, inferred, scope);

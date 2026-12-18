@@ -34,8 +34,7 @@ public final class ClosureUnawareCodeWarningsGuard extends WarningsGuard {
           RhinoErrorReporter.JSDOC_MISSING_TYPE_WARNING,
           RhinoErrorReporter.UNNECESSARY_ESCAPE,
           RhinoErrorReporter.BAD_JSDOC_ANNOTATION,
-          RhinoErrorReporter.UNSUPPORTED_BOUNDED_GENERIC_TYPES,
-          RhinoErrorReporter.BOUNDED_GENERIC_TYPE_ERROR);
+          RhinoErrorReporter.UNSUPPORTED_BOUNDED_GENERIC_TYPES);
 
   @Override
   public @Nullable CheckLevel level(JSError error) {

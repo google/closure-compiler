@@ -42,30 +42,22 @@ import static com.google.javascript.rhino.jstype.JSTypeNative.VOID_TYPE;
 
 import com.google.common.base.Joiner;
 import com.google.common.base.Supplier;
-import com.google.common.collect.ImmutableList;
 import com.google.javascript.jscomp.JsIterables.MaybeBoxedType;
 import com.google.javascript.rhino.Node;
-import com.google.javascript.rhino.jstype.EnumElementType;
 import com.google.javascript.rhino.jstype.FunctionType;
 import com.google.javascript.rhino.jstype.JSType;
 import com.google.javascript.rhino.jstype.JSType.Nullability;
 import com.google.javascript.rhino.jstype.JSType.SubtypingMode;
 import com.google.javascript.rhino.jstype.JSTypeNative;
 import com.google.javascript.rhino.jstype.JSTypeRegistry;
-import com.google.javascript.rhino.jstype.NamedType;
 import com.google.javascript.rhino.jstype.ObjectType;
 import com.google.javascript.rhino.jstype.Property;
 import com.google.javascript.rhino.jstype.Property.OwnedProperty;
-import com.google.javascript.rhino.jstype.TemplateType;
 import com.google.javascript.rhino.jstype.TemplateTypeMap;
 import com.google.javascript.rhino.jstype.TemplateTypeReplacer;
-import com.google.javascript.rhino.jstype.TemplatizedType;
-import com.google.javascript.rhino.jstype.UnionType;
 import com.google.javascript.rhino.jstype.UnknownType;
-import com.google.javascript.rhino.jstype.Visitor;
 import java.io.Serializable;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -618,28 +610,6 @@ class TypeValidator implements Serializable {
       JSType ownerType,
       Supplier<String> typeNameSupplier,
       String propName) {
-    if (leftType.isTemplateType()) {
-      TemplateType left = leftType.toMaybeTemplateType();
-      if (rightType.containsReferenceAncestor(left)
-          || rightType.isUnknownType()
-          || left.isUnknownType()) {
-        // The only time we can assign to a variable with a template type is if the value assigned
-        // has a type that explicitly has it as a supertype.
-        // Otherwise, the template type is existential and it is unknown whether or not it is a
-        // proper super type.
-        return true;
-      } else {
-        registerMismatchAndReport(
-            n,
-            TYPE_MISMATCH_WARNING,
-            "assignment to property " + propName + " of " + typeNameSupplier.get(),
-            rightType,
-            leftType,
-            new LinkedHashSet<>(),
-            new LinkedHashSet<>());
-        return false;
-      }
-    }
     // The NoType check is a hack to make typedefs work OK.
     if (!leftType.isNoType() && !rightType.isSubtypeOf(leftType)) {
       // Do not type-check interface methods, because we expect that
@@ -671,28 +641,6 @@ class TypeValidator implements Serializable {
    * @return True if the types matched, false otherwise.
    */
   boolean expectCanAssignTo(Node n, JSType rightType, JSType leftType, String msg) {
-    if (leftType.isTemplateType()) {
-      TemplateType left = leftType.toMaybeTemplateType();
-      if (rightType.containsReferenceAncestor(left)
-          || rightType.isUnknownType()
-          || left.isUnknownType()) {
-        // The only time we can assign to a variable with a template type is if the value assigned
-        // has a type that explicitly has it as a supertype.
-        // Otherwise, the template type is existential and it is unknown whether or not it is a
-        // proper super type.
-        return true;
-      } else {
-        registerMismatchAndReport(
-            n,
-            TYPE_MISMATCH_WARNING,
-            msg,
-            rightType,
-            leftType,
-            new LinkedHashSet<>(),
-            new LinkedHashSet<>());
-        return false;
-      }
-    }
     if (!rightType.isSubtypeOf(leftType)) {
       mismatch(n, msg, rightType, leftType);
       return false;
@@ -1215,89 +1163,5 @@ class TypeValidator implements Serializable {
     CheckLevel originalDeclLevel =
         compiler.getErrorLevel(JSError.make(decl, DUP_VAR_DECLARATION, "dummy", "dummy"));
     return originalDeclLevel == CheckLevel.OFF;
-  }
-
-  void expectWellFormedTemplatizedType(Node n) {
-    WellFormedTemplatizedTypeVerifier verifier = new WellFormedTemplatizedTypeVerifier(n);
-    if (n.getJSType() != null) {
-      n.getJSType().visit(verifier);
-    }
-  }
-
-  final class WellFormedTemplatizedTypeVerifier extends Visitor.WithDefaultCase<Boolean> {
-    Node node;
-
-    WellFormedTemplatizedTypeVerifier(Node node) {
-      this.node = node;
-    }
-
-    @Override
-    protected Boolean caseDefault(@Nullable JSType type) {
-      return true;
-    }
-
-    @Override
-    public Boolean caseEnumElementType(EnumElementType type) {
-      return type.getPrimitiveType() == null || type.getPrimitiveType().visit(this);
-    }
-
-    @Override
-    public Boolean caseFunctionType(FunctionType type) {
-      for (FunctionType.Parameter param : type.getParameters()) {
-        if (!param.getJSType().visit(this)) {
-          return false;
-        }
-      }
-      return type.getReturnType().visit(this);
-    }
-
-    @Override
-    public Boolean caseNamedType(NamedType type) {
-      return type.getReferencedType().visit(this);
-    }
-
-    @Override
-    public Boolean caseUnionType(UnionType type) {
-      // Avoid iterators in very hot code.
-      ImmutableList<JSType> alternates = type.getAlternates();
-      int alternateCount = alternates.size();
-      for (int i = 0; i < alternateCount; i++) {
-        var alternative = alternates.get(i);
-        if (!alternative.visit(this)) {
-          return false;
-        }
-      }
-      return true;
-    }
-
-    @Override
-    public Boolean caseTemplatizedType(TemplatizedType type) {
-      ImmutableList<TemplateType> referencedTemplates =
-          type.getReferencedType().getTemplateTypeMap().getTemplateKeys();
-      for (int i = 0; i < type.getTemplateTypes().size(); i++) {
-        JSType assignedType = type.getTemplateTypes().get(i);
-        if (i < referencedTemplates.size()) {
-          TemplateType templateType = referencedTemplates.get(i);
-          if (!assignedType.isSubtype(templateType.getBound())) {
-            registerMismatchAndReport(
-                assignedType,
-                templateType.getBound(),
-                JSError.make(
-                    node,
-                    RhinoErrorReporter.BOUNDED_GENERIC_TYPE_ERROR,
-                    assignedType.toString(),
-                    templateType.getReferenceName(),
-                    templateType.getBound().toString()));
-            return false;
-          }
-        }
-      }
-      return true;
-    }
-
-    @Override
-    public Boolean caseTemplateType(TemplateType templateType) {
-      return !templateType.containsCycle() && templateType.getBound().visit(this);
-    }
   }
 }

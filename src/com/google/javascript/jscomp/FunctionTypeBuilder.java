@@ -50,7 +50,6 @@ import com.google.javascript.rhino.jstype.TemplateType;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -140,11 +139,6 @@ final class FunctionTypeBuilder {
           "JSC_TEMPLATE_TRANSFORMATION_ON_CLASS",
           "Template type transformation {0} not allowed on classes or interfaces");
 
-  static final DiagnosticType TEMPLATE_TYPE_ILLEGAL_BOUND =
-      DiagnosticType.error(
-          "JSC_TEMPLATE_TYPE_ILLEGAL_BOUND",
-          "Illegal upper bound ''{0}'' on template type parameter {1}");
-
   static final DiagnosticGroup ALL_DIAGNOSTICS =
       new DiagnosticGroup(
           EXTENDS_WITHOUT_TYPEDEF,
@@ -156,7 +150,6 @@ final class FunctionTypeBuilder {
           INEXISTENT_PARAM,
           TYPE_REDEFINITION,
           TEMPLATE_TRANSFORMATION_ON_CLASS,
-          TEMPLATE_TYPE_ILLEGAL_BOUND,
           TypeCheck.SAME_INTERFACE_MULTIPLE_IMPLEMENTS);
 
   private abstract static class ValidatorBase implements Predicate<JSType> {
@@ -798,46 +791,15 @@ final class FunctionTypeBuilder {
 
   private ImmutableList<TemplateType> buildTemplateTypesFromJSDocInfo(
       JSDocInfo info, boolean allowTypeTransformations) {
-    ImmutableMap<String, JSTypeExpression> infoTypeKeys = info.getTemplateTypes();
+    ImmutableList<String> infoTypeKeys = info.getTemplateTypeNames();
     ImmutableMap<String, Node> infoTypeTransformations = info.getTypeTransformations();
     if (infoTypeKeys.isEmpty() && infoTypeTransformations.isEmpty()) {
       return ImmutableList.of();
     }
 
-    // Temporarily bootstrap the template environment with unbound (unknown bound) template types
-    List<TemplateType> unboundedTemplates = new ArrayList<>();
-    for (String templateKey : infoTypeKeys.keySet()) {
-      unboundedTemplates.add(typeRegistry.createTemplateType(templateKey));
-    }
-    this.templateScope = typeRegistry.createScopeWithTemplates(templateScope, unboundedTemplates);
-
-    // Evaluate template type bounds with bootstrapped environment and reroute the bounds to these
     ImmutableList.Builder<TemplateType> templates = ImmutableList.builder();
-    Map<TemplateType, JSType> templatesToBounds = new LinkedHashMap<>();
-    for (Map.Entry<String, JSTypeExpression> entry : infoTypeKeys.entrySet()) {
-      JSTypeExpression expr = entry.getValue();
-      JSType typeBound = typeRegistry.evaluateTypeExpression(entry.getValue(), templateScope);
-      // It's an error to mark a template bound explicitly {?}. Unbounded templates have an implicit
-      // unknown bound. Allowing explicit unknowns would make it more difficult to stricten their
-      // treatment in the future, since "unknown" is currently used as a proxy for "implicit".
-      if (expr.isExplicitUnknownTemplateBound()) {
-        reportError(TEMPLATE_TYPE_ILLEGAL_BOUND, String.valueOf(typeBound), entry.getKey());
-      }
-      TemplateType template =
-          typeRegistry.getType(templateScope, entry.getKey()).toMaybeTemplateType();
-      if (template != null) {
-        templatesToBounds.put(template, typeBound);
-      } else {
-        templatesToBounds.put(
-            typeRegistry.createTemplateType(entry.getKey(), typeBound), typeBound);
-      }
-    }
-
-    for (Map.Entry<TemplateType, JSType> entry : templatesToBounds.entrySet()) {
-      TemplateType template = entry.getKey();
-      JSType bound = entry.getValue();
-      template.setBound(bound);
-      templates.add(template);
+    for (String templateKey : infoTypeKeys) {
+      templates.add(typeRegistry.createTemplateType(templateKey));
     }
 
     for (Map.Entry<String, Node> entry : infoTypeTransformations.entrySet()) {
@@ -849,16 +811,7 @@ final class FunctionTypeBuilder {
       }
     }
 
-    ImmutableList<TemplateType> builtTemplates = templates.build();
-    for (TemplateType template : builtTemplates) {
-      if (template.containsCycle()) {
-        reportError(
-            RhinoErrorReporter.CYCLIC_INHERITANCE_ERROR,
-            "Cycle detected in inheritance chain of type " + template.getReferenceName());
-      }
-    }
-
-    return builtTemplates;
+    return templates.build();
   }
 
   /** Infer the template type from the doc info. */
@@ -1144,10 +1097,6 @@ final class FunctionTypeBuilder {
 
   private void reportWarning(DiagnosticType warning, String... args) {
     compiler.report(JSError.make(errorRoot, warning, args));
-  }
-
-  private void reportError(DiagnosticType error, String... args) {
-    compiler.report(JSError.make(errorRoot, error, args));
   }
 
   /**

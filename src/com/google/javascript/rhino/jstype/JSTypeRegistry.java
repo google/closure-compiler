@@ -2092,10 +2092,6 @@ public final class JSTypeRegistry {
     return new TemplateType(this, name);
   }
 
-  public TemplateType createTemplateType(String name, JSType bound) {
-    return new TemplateType(this, name, bound);
-  }
-
   public TemplateType createTemplateTypeWithTransformation(String name, Node expr) {
     return new TemplateType(this, name, expr);
   }

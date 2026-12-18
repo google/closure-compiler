@@ -622,35 +622,35 @@ public class TemplatizedTypeTest extends BaseJSTypeTestCase {
 
   @Test
   public void testPropertyAndJsDocForwardingForTemplatizedProxyReferents() {
-    // 1. Unbound TemplateType referent (T with UnknownType bound): defining a property is a no-op.
+    // 1. TemplateType referent (referencing UnknownType): defining a property is a no-op.
     TemplateType unboundTpl = registry.createTemplateType("T");
     TemplatizedType tmplOfUnbound = registry.createTemplatizedType(unboundTpl, ImmutableList.of());
     assertThat(tmplOfUnbound.defineDeclaredProperty("prop", STRING_TYPE, null)).isTrue();
     assertThat(tmplOfUnbound.hasOwnProperty("prop")).isFalse();
 
-    // 2. Concrete-object-bounded TemplateType (U extends BaseObj): exposes existing properties and
-    // JSDoc from BaseObj and forwards new property definitions to BaseObj without clobbering.
+    // 2. Concrete-object ProxyObjectType referent: exposes existing properties and JSDoc from
+    // BaseObj and forwards new property definitions to BaseObj without clobbering.
     ObjectType baseObj = registry.createAnonymousObjectType(null);
     baseObj.defineDeclaredProperty("existing", NUMBER_TYPE, null);
     JSDocInfo.Builder docBuilder = JSDocInfo.builder();
     docBuilder.recordDeprecated();
     baseObj.setJSDocInfo(docBuilder.build());
 
-    TemplateType boundedTpl = new TemplateType(registry, "U", baseObj);
-    TemplatizedType tmplOfBounded = registry.createTemplatizedType(boundedTpl, ImmutableList.of());
-    assertThat(tmplOfBounded.hasOwnProperty("existing")).isTrue();
-    assertThat(tmplOfBounded.getJSDocInfo()).isNotNull();
-    assertThat(tmplOfBounded.getJSDocInfo().isDeprecated()).isTrue();
-    assertThat(tmplOfBounded.defineDeclaredProperty("added", STRING_TYPE, null)).isTrue();
+    ProxyObjectType proxy = new ProxyObjectType(registry, baseObj);
+    TemplatizedType tmplOfProxy = registry.createTemplatizedType(proxy, ImmutableList.of());
+    assertThat(tmplOfProxy.hasOwnProperty("existing")).isTrue();
+    assertThat(tmplOfProxy.getJSDocInfo()).isNotNull();
+    assertThat(tmplOfProxy.getJSDocInfo().isDeprecated()).isTrue();
+    assertThat(tmplOfProxy.defineDeclaredProperty("proxyProp", STRING_TYPE, null)).isTrue();
     assertThat(baseObj.hasOwnProperty("existing")).isTrue();
-    assertThat(baseObj.hasOwnProperty("added")).isTrue();
+    assertThat(baseObj.hasOwnProperty("proxyProp")).isTrue();
     assertThat(baseObj.getJSDocInfo().isDeprecated()).isTrue();
 
-    // 3. Non-object (Union) bounded TemplateType (V extends (string|number)): property definition
-    // is a silent no-op (referencedObjType == null).
-    JSType unionBound = registry.createUnionType(STRING_TYPE, NUMBER_TYPE);
-    TemplateType unionTpl = new TemplateType(registry, "V", unionBound);
-    TemplatizedType tmplOfUnion = registry.createTemplatizedType(unionTpl, ImmutableList.of());
+    // 3. Non-object (Union) ProxyObjectType referent: property definition is a silent no-op
+    // (referencedObjType == null).
+    JSType unionReferent = registry.createUnionType(STRING_TYPE, NUMBER_TYPE);
+    ProxyObjectType unionProxy = new ProxyObjectType(registry, unionReferent);
+    TemplatizedType tmplOfUnion = registry.createTemplatizedType(unionProxy, ImmutableList.of());
     assertThat(tmplOfUnion.defineDeclaredProperty("ignored", NUMBER_TYPE, null)).isTrue();
     assertThat(tmplOfUnion.hasOwnProperty("ignored")).isFalse();
 
@@ -660,13 +660,7 @@ public class TemplatizedTypeTest extends BaseJSTypeTestCase {
     assertThat(outerTmpl.defineDeclaredProperty("nestedProp", NUMBER_TYPE, null)).isTrue();
     assertThat(baseObj.hasOwnProperty("nestedProp")).isTrue();
 
-    // 5. ProxyObjectType referent forwards mutations to its underlying ObjectType.
-    ProxyObjectType proxy = new ProxyObjectType(registry, baseObj);
-    TemplatizedType tmplOfProxy = registry.createTemplatizedType(proxy, ImmutableList.of());
-    assertThat(tmplOfProxy.defineDeclaredProperty("proxyProp", STRING_TYPE, null)).isTrue();
-    assertThat(baseObj.hasOwnProperty("proxyProp")).isTrue();
-
-    // 6. EnumElementType referent: property definition is a no-op and JSDoc forwards to the enum
+    // 5. EnumElementType referent: property definition is a no-op and JSDoc forwards to the enum
     // element type.
     EnumType enumType =
         EnumType.builder(registry).setName("MyEnum").setElementType(NUMBER_TYPE).build();

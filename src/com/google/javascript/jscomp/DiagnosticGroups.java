@@ -703,9 +703,7 @@ public class DiagnosticGroups {
 
   static final DiagnosticGroup BOUNDED_GENERICS =
       DiagnosticGroups.registerGroup(
-          "boundedGenerics",
-          RhinoErrorReporter.UNSUPPORTED_BOUNDED_GENERIC_TYPES,
-          RhinoErrorReporter.BOUNDED_GENERIC_TYPE_ERROR);
+          "boundedGenerics", RhinoErrorReporter.UNSUPPORTED_BOUNDED_GENERIC_TYPES);
 
   // This diagnostic group is intentionally absent in ParserConfig.properties and unnamed. User code
   // should never suppress parse errors but it is useful occasionally for tooling to check whether a

@@ -181,8 +181,7 @@ final class JSTypeReconserializer {
     }
 
     if (type.isUnknownType() || type.isNoResolvedType() || type.isTemplateType()) {
-      // template types are not serialized because optimizations don't seem to care about them.
-      // serialize as the UNKNOWN_TYPE because bounded generics are unsupported
+      // Template types are not serialized because optimizations don't care about them.
       return this.unknownRecord;
     }
     if (type.isFunctionType()
