@@ -86,4 +86,69 @@ let NULLISH_TMP$0; let NULLISH_TMP$1;
 ? NULLISH_TMP$1 : c;
 """));
   }
+
+  @Test
+  public void classComputedKeyVisitedBeforeMethodBody() {
+    test(
+        srcs(
+            """
+            /** @unrestricted */
+            class A {
+              m(a, b) {
+                return a ?? b;
+              }
+              [c ?? d](x, y) {
+                return x ?? y;
+              }
+            }
+            """),
+        expected(
+            """
+            let NULLISH_TMP$0;
+            class A {
+              m(a, b) {
+                let NULLISH_TMP$1;
+                return (NULLISH_TMP$1 = a) != null ? NULLISH_TMP$1 : b;
+              }
+              [(NULLISH_TMP$0 = c) != null ? NULLISH_TMP$0 : d](x, y) {
+                let NULLISH_TMP$2;
+                return (NULLISH_TMP$2 = x) != null ? NULLISH_TMP$2 : y;
+              }
+            }
+            """));
+  }
+
+  @Test
+  public void classComputedFieldAndStaticBlockOrdering() {
+    test(
+        srcs(
+            """
+            /** @unrestricted */
+            class B {
+              f = a ?? b;
+              static {
+                p ?? q;
+              }
+              [c ?? d] = e ?? g;
+              [h ?? i];
+            }
+            """),
+        expected(
+            """
+            let NULLISH_TMP$0;
+            let NULLISH_TMP$1;
+            let NULLISH_TMP$2;
+            let NULLISH_TMP$4;
+            class B {
+              f = (NULLISH_TMP$2 = a) != null ? NULLISH_TMP$2 : b;
+              static {
+                let NULLISH_TMP$3;
+                (NULLISH_TMP$3 = p) != null ? NULLISH_TMP$3 : q;
+              }
+              [(NULLISH_TMP$0 = c) != null ? NULLISH_TMP$0 : d] =
+                  (NULLISH_TMP$4 = e) != null ? NULLISH_TMP$4 : g;
+              [(NULLISH_TMP$1 = h) != null ? NULLISH_TMP$1 : i];
+            }
+            """));
+  }
 }
