@@ -1048,6 +1048,56 @@ public final class TypeTransformationTest extends CompilerTypeTestCase {
   }
 
   @Test
+  public void testTransformationWithInvalidInstanceOfUnion() {
+    // TODO(b/597784223): Should print "(number|string)" instead of "null".
+    testTTL(
+        getNativeUnknownType(),
+        "instanceOf(union(N, S))",
+        "Expected a constructor type, found null");
+  }
+
+  @Test
+  public void testTransformationWithInvalidInstanceOfRecord() {
+    // TODO(b/597784223): Should print the record type instead of "null".
+    testTTL(getNativeUnknownType(), "instanceOf(REC)", "Expected a constructor type, found null");
+  }
+
+  @Test
+  public void testTransformationWithInvalidInstanceOfNoType() {
+    // TODO(b/597784223): Should print "None" instead of "null".
+    testTTL(getNativeUnknownType(), "instanceOf(BOT)", "Expected a constructor type, found null");
+  }
+
+  @Test
+  public void testTransformationWithInvalidInstanceOfAnonymousFunction() {
+    // TODO(b/597784223): Should print "function(): number" instead of "null".
+    testTTL(
+        getNativeUnknownType(),
+        "instanceOf(typeExpr('function(): number'))",
+        "Expected a constructor type, found null");
+  }
+
+  @Test
+  public void testTransformationWithInvalidInstanceOfObject() {
+    testTTL(getNativeUnknownType(), "instanceOf(OBJ)", "Expected a constructor type, found Object");
+  }
+
+  @Test
+  public void testTransformationWithInvalidInstanceOfTemplatized() {
+    // TODO(b/597784223): Should print "Array<number>" instead of "Array".
+    testTTL(
+        getNativeUnknownType(), "instanceOf(ARRNUM)", "Expected a constructor type, found Array");
+  }
+
+  @Test
+  public void testTransformationWithInvalidInstanceOfNamedInstance() {
+    testTTL(
+        getNativeUnknownType(),
+        "instanceOf(typeExpr('!Bar'))",
+        "Expected a constructor type, found Bar");
+  }
+
+  @Test
   public void testTransformationWithTypeExpr() {
     testTTL(getNativeNumberType(), "typeExpr('number')");
   }
