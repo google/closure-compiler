@@ -21,6 +21,7 @@ import static com.google.javascript.jscomp.ReplaceIdGenerators.INVALID_GENERATOR
 import static com.google.javascript.jscomp.ReplaceIdGenerators.INVALID_TEMPLATE_LITERAL_PARAMETER;
 
 import com.google.common.collect.ImmutableMap;
+import com.google.javascript.jscomp.CompilerOptions.LanguageMode;
 import com.google.javascript.jscomp.js.RuntimeJsLibManager;
 import com.google.javascript.jscomp.parsing.parser.FeatureSet.Feature;
 import org.jspecify.annotations.Nullable;
@@ -1002,6 +1003,63 @@ public final class ReplaceIdGeneratorsTest extends CompilerTestCase {
             // invalid escape sequence.  We don't support this though we could.
             + "function Foo() { tagId`$\\underline{u}$`;}\n",
         INVALID_TEMPLATE_LITERAL_PARAMETER);
+  }
+
+  @Test
+  public void testFindTtlVarInvalidParameterWarnings() {
+    // Untranspiled template-literal mode reports INVALID_GENERATOR_PARAMETER on identifier args.
+    testSame(
+        srcs(
+            """
+            /** @idGenerator {stable} */ function tagId(strings) { return strings[0]; }
+            tagId(undeclaredVar);
+            """),
+        warning(INVALID_GENERATOR_PARAMETER));
+
+    // Transpiled template-literal mode reports INVALID_GENERATOR_PARAMETER for non-TTL vars and
+    // shadowed inner parameters.
+    setLanguageOut(LanguageMode.ECMASCRIPT5);
+    testSame(
+        srcs(
+            """
+            /** @idGenerator {stable} */ function tagId(strings) { return strings[0]; }
+            let x = 1;
+            tagId(x);
+            """),
+        warning(INVALID_GENERATOR_PARAMETER));
+    testSame(
+        srcs(
+            """
+            /** @idGenerator {stable} */ function tagId(strings) { return strings[0]; }
+            var x = 1;
+            tagId(x);
+            """),
+        warning(INVALID_GENERATOR_PARAMETER));
+    testSame(
+        srcs(
+            """
+            /** @idGenerator {stable} */ function tagId(strings) { return strings[0]; }
+            function f() {
+              var x;
+              tagId(x);
+            }
+            """),
+        warning(INVALID_GENERATOR_PARAMETER));
+    test(
+        srcs(
+            """
+            /** @idGenerator {stable} */ function tagId(strings) { return strings[0]; }
+            var t1 = $jscomp$createTemplateTagFirstArg(['foo']);
+            tagId(t1);
+            function f(t1) { return tagId(t1); }
+            """),
+        expected(
+            """
+            /** @idGenerator {stable} */ function tagId(strings) { return strings[0]; }
+            'AAGMxg';
+            function f(t1) { return tagId(t1); }
+            """),
+        warning(INVALID_GENERATOR_PARAMETER));
   }
 
   private void testMap(String code, String expected, String expectedMap) {
