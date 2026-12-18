@@ -143,6 +143,7 @@ class RemoveUnusedCode implements CompilerPass {
   private final boolean removeUnusedObjectDefinePropertiesDefinitions;
   private final boolean removeUnusedPolyfills;
   private final boolean assumeGettersArePure;
+  private final boolean assumePrivateReadsArePure;
   private final boolean disambiguateProperties;
 
   // Allocated & cleaned up by process()
@@ -170,6 +171,7 @@ class RemoveUnusedCode implements CompilerPass {
     this.polyfillUsageFinder =
         new PolyfillUsageFinder(compiler, this.polyfillsFromTable, this.disambiguateProperties);
     this.assumeGettersArePure = builder.assumeGettersArePure;
+    this.assumePrivateReadsArePure = compiler.getOptions().getAssumePrivateReadsArePure();
 
     // All Vars that are completely unremovable will share this VarInfo instance.
     canonicalUnremovableVarInfo = new CanonicalUnremovableVarInfo();
@@ -555,6 +557,7 @@ class RemoveUnusedCode implements CompilerPass {
     }
 
     if (NodeUtil.isExpressionResultUsed(getProp)
+        || privateReadMayThrow(getProp)
         || considerForAccessorSideEffects(getProp, PropertyAccessKind.GETTER_ONLY)) {
       // must record as reference to the property and continue traversal.
       markPropertyNameAsPinned(propertyName);
@@ -600,7 +603,10 @@ class RemoveUnusedCode implements CompilerPass {
     } else if (arg.isGetProp()) {
       Node getPropObj = arg.getFirstChild();
 
-      if (considerForAccessorSideEffects(arg, PropertyAccessKind.GETTER_AND_SETTER)) {
+      if (privateReadMayThrow(arg)) {
+        markPropertyNameAsPinned(arg.getString());
+        traverseNode(getPropObj, scope);
+      } else if (considerForAccessorSideEffects(arg, PropertyAccessKind.GETTER_AND_SETTER)) {
         traverseNode(getPropObj, scope); // Don't re-traverse the GETPROP as a read.
       } else if (getPropObj.isThis()) {
         // this.propName++
@@ -649,7 +655,11 @@ class RemoveUnusedCode implements CompilerPass {
     Node targetNode = compoundAssignNode.getFirstChild();
     Node valueNode = compoundAssignNode.getLastChild();
     if (targetNode.isGetProp()) {
-      if (considerForAccessorSideEffects(targetNode, PropertyAccessKind.GETTER_AND_SETTER)) {
+      if (privateReadMayThrow(targetNode)) {
+        markPropertyNameAsPinned(targetNode.getString());
+        traverseNode(targetNode.getFirstChild(), scope);
+        traverseNode(valueNode, scope);
+      } else if (considerForAccessorSideEffects(targetNode, PropertyAccessKind.GETTER_AND_SETTER)) {
         traverseNode(targetNode.getFirstChild(), scope); // Don't re-traverse the GETPROP as a read.
         traverseNode(valueNode, scope);
       } else if (targetNode.getFirstChild().isThis()
@@ -666,6 +676,14 @@ class RemoveUnusedCode implements CompilerPass {
       traverseNode(targetNode, scope);
       traverseNode(valueNode, scope);
     }
+  }
+
+  /**
+   * Whether reading the given private property access may throw a {@code TypeError} on an unbranded
+   * receiver (so unused reads, increments/decrements, and compound assignments must be kept).
+   */
+  private boolean privateReadMayThrow(Node getProp) {
+    return !assumePrivateReadsArePure && getProp.isPrivateIdentifier();
   }
 
   private VarInfo traverseNameNode(Node n, Scope scope) {

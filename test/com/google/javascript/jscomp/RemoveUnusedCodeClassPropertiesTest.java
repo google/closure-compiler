@@ -37,6 +37,7 @@ public final class RemoveUnusedCodeClassPropertiesTest extends CompilerTestCase 
 
   private boolean keepLocals = true;
   private boolean keepGlobals = true;
+  private boolean assumePrivateReadsArePure = true;
   private static final String EXTERNS =
       """
       /**
@@ -91,6 +92,13 @@ public final class RemoveUnusedCodeClassPropertiesTest extends CompilerTestCase 
 
   public RemoveUnusedCodeClassPropertiesTest() {
     super(EXTERNS);
+  }
+
+  @Override
+  protected CompilerOptions getOptions() {
+    CompilerOptions options = super.getOptions();
+    options.setAssumePrivateReadsArePure(assumePrivateReadsArePure);
+    return options;
   }
 
   @Override
@@ -931,6 +939,87 @@ public final class RemoveUnusedCodeClassPropertiesTest extends CompilerTestCase 
         """
         class C {
           check() {}
+        }
+        new C().check();
+        """);
+  }
+
+  @Test
+  public void testPrivateFieldReadOnThis_keptWhenPrivateReadsMayThrow() {
+    // With `assumePrivateReadsArePure` off, the unused read `this.#x;` is kept, because it throws
+    // a TypeError if `this` has no `#x`. The read also keeps the field `#x`.
+    assumePrivateReadsArePure = false;
+    testSame(
+        """
+        class C {
+          #x = 1;
+          check() { this.#x; }
+        }
+        new C().check();
+        """);
+    testSame(
+        """
+        class C {
+          #x = 1;
+          check() { this?.#x; }
+        }
+        new C().check();
+        """);
+    testSame(
+        """
+        class C {
+          #x = 1;
+          static check() { C.prototype.#x; }
+        }
+        C.check();
+        """);
+  }
+
+  @Test
+  public void testPrivateFieldIncDecAndCompoundAssign_keptWhenPrivateReadsMayThrow() {
+    assumePrivateReadsArePure = false;
+    testSame(
+        """
+        class C {
+          #x = 1;
+          inc() { this.#x++; }
+          dec() { --this.#x; }
+          static incProto() { C.prototype.#x++; }
+        }
+        new C().inc();
+        new C().dec();
+        C.incProto();
+        """);
+    testSame(
+        """
+        class C {
+          #x = 1;
+          add() { this.#x += 1; }
+        }
+        new C().add();
+        """);
+  }
+
+  @Test
+  public void testUnusedLocalFromPrivateFieldRead_strippedToReadWhenPrivateReadsMayThrow() {
+    assumePrivateReadsArePure = false;
+    keepLocals = false;
+    test(
+        """
+        class C {
+          #x = 1;
+          check() {
+            const unused = this.#x;
+          }
+        }
+        new C().check();
+        """,
+        """
+        class C {
+          #x = 1;
+          check() {
+            this.#x;
+          }
         }
         new C().check();
         """);
