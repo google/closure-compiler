@@ -1436,4 +1436,24 @@ public final class RenamePropertiesTest extends CompilerTestCase {
         (new C()).a;
         """);
   }
+
+  @Test
+  public void testBodylessComputedFieldKeyVisitedOnce() {
+    // Body-less computed field `[x.single];` must visit its key exactly once (frequency 1 < 2).
+    test(
+        """
+        class A {
+          [x.single];
+        }
+        obj.twice;
+        obj.twice;
+        """,
+        """
+        class A {
+          [x.b];
+        }
+        obj.a;
+        obj.a;
+        """);
+  }
 }
