@@ -383,6 +383,63 @@ public final class RewriteOptionalChainingOperatorTest {
               let tmp0;
               ((tmp0 = myObj) == null ? void 0 : tmp0.getObj)();
               """
+            },
+            {
+              // Class computed key visited before method body.
+              """
+              /** @unrestricted */
+              class A {
+                m() {
+                  return obj?.num;
+                }
+                [obj?.getNum()]() {
+                  return obj?.obj;
+                }
+              }
+              """,
+              """
+              let tmp0;
+              class A {
+                m() {
+                  let tmp1;
+                  return (tmp1 = obj) == null ? void 0 : tmp1.num;
+                }
+                [(tmp0 = obj) == null ? void 0 : tmp0.getNum()]() {
+                  let tmp2;
+                  return (tmp2 = obj) == null ? void 0 : tmp2.obj;
+                }
+              }
+              """
+            },
+            {
+              // Class computed fields and static block ordering.
+              """
+              /** @unrestricted */
+              class B {
+                f = obj?.num;
+                static {
+                  obj?.getNum();
+                }
+                [obj?.getNum()] = obj?.obj;
+                [obj?.num];
+              }
+              """,
+              """
+              let tmp0;
+              let tmp1;
+              let tmp2;
+              let tmp4;
+              class B {
+                f = (tmp2 = obj) == null ? void 0 : tmp2.num;
+                static {
+                  let tmp3;
+                  (tmp3 = obj) == null ? void 0 : tmp3.getNum();
+                }
+                [(tmp0 = obj) == null ? void 0 : tmp0.getNum()] =
+                    (tmp4 = obj) == null ? void 0 : tmp4.obj;
+                [(tmp1 = obj) == null ? void 0 : tmp1.num];
+              }
+              """
             }
           });
     }
