@@ -25,6 +25,7 @@ import static com.google.javascript.rhino.testing.NodeSubject.assertNode;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.google.javascript.jscomp.AbstractCompiler.LifeCycleStage;
+import com.google.javascript.jscomp.CompilerOptions.LanguageMode;
 import com.google.javascript.jscomp.FunctionInjector.CanInlineResult;
 import com.google.javascript.jscomp.FunctionInjector.InliningMode;
 import com.google.javascript.jscomp.FunctionInjector.Reference;
@@ -1596,6 +1597,70 @@ public final class FunctionInjectorTest {
   }
 
   @Test
+  public void testInlineBlockWithPrivateClassElements() {
+    // Current behavior: InlineRenamer does not rename private class elements when cloning a class.
+    helperInlineReferenceToFunction(
+        """
+        function make() {
+          class C {
+            #x = 1;
+            get() { return this.#x; }
+          }
+          return new C().get();
+        }
+        make();
+        """,
+        """
+        function make() {
+          class C {
+            #x = 1;
+            get() { return this.#x; }
+          }
+          return new C().get();
+        }
+        {
+          class C$jscomp$inline_0 {
+            #x = 1;
+            get() { return this.#x; }
+          }
+          new C$jscomp$inline_0().get();
+        }
+        """,
+        "make",
+        INLINE_BLOCK);
+  }
+
+  @Test
+  public void testInlineDirectWithPrivateClassElements() {
+    // Current behavior: direct-return inlining (`inlineReturnValue`) clones the class expression
+    // without renaming its private class elements.
+    helperInlineReferenceToFunction(
+        """
+        function make() {
+          return class {
+            #x = 1;
+            get() { return this.#x; }
+          };
+        }
+        const C = make();
+        """,
+        """
+        function make() {
+          return class {
+            #x = 1;
+            get() { return this.#x; }
+          };
+        }
+        const C = class {
+          #x = 1;
+          get() { return this.#x; }
+        };
+        """,
+        "make",
+        INLINE_DIRECT);
+  }
+
+  @Test
   public void testInlineReferenceInExpression7() {
     // Call in expression statement "condition"
     allowDecomposition = true;
@@ -2236,6 +2301,7 @@ public final class FunctionInjectorTest {
 
     CompilerOptions options = new CompilerOptions();
     options.setCodingConvention(new GoogleCodingConvention());
+    options.setLanguageIn(LanguageMode.UNSUPPORTED);
     compiler.init(externsInputs, ImmutableList.of(SourceFile.fromCode("code", code)), options);
 
     final FunctionArgumentInjector functionArgumentInjector =

@@ -1514,4 +1514,163 @@ public final class ES2022IntegrationTest extends IntegrationTestCase {
     assertThat(ex.getStackTrace()[1].getMethodName())
         .isEqualTo("checkForReceiverAffectedByCollapse");
   }
+
+  @Test
+  public void privateClassMembers_collidingNamesAcrossClasses() {
+    CompilerOptions options = createCompilerOptions();
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    options.setAssumeGettersArePure(false);
+    options.setVariableRenaming(VariableRenamingPolicy.OFF);
+    options.setPropertyRenaming(PropertyRenamingPolicy.OFF);
+    externs = ImmutableList.of(new TestExternsBuilder().addConsole().buildExternsFile("externs"));
+
+    // 1. AccessorSummary / DCE: a private getter `#x` in `B` taints plain field `#x` in `A`, so
+    //    `class A` and the dead read `this.#x` in `A.f()` cannot be removed until `#x` is
+    //    disambiguated per class.
+    test(
+        options,
+        """
+        class A {
+          #x = 1;
+          f() { const unused = this.#x; }
+        }
+        class B {
+          get #x() { console.log('side effect'); return 2; }
+          g() { return this.#x; }
+        }
+        new A().f();
+        console.log(new B().g());
+        """,
+        """
+        class A {
+          #x = 1;
+          f() { this.#x; }
+        }
+        class B {
+          get #x() {
+            console.log('side effect');
+            return 2;
+          }
+          g() { return this.#x; }
+        }
+        new A().f();
+        console.log(new B().g());
+        """);
+
+    // 2. RemoveUnusedCode: a reference to `#x` in `A` keeps the unused `#x` field in `B` alive
+    //    when `B` itself stays live.
+    test(
+        options,
+        """
+        class A {
+          #x = 1;
+          f() { return this.#x; }
+        }
+        class B {
+          #x = 2;
+          constructor(y) { this.y = y; }
+        }
+        console.log(new A().f(), new B(3), new B(4));
+        """,
+        """
+        class A {
+          #x = 1;
+          f() { return this.#x; }
+        }
+        class B {
+          #x = 2;
+        }
+        console.log(new A().f(), new B(), new B());
+        """);
+
+    // 3. InlineSimpleMethods: two classes with colliding `#m()` methods (`#m in this` prevents
+    //    DevirtualizeMethods). Without per-class disambiguation, InlineSimpleMethods sees 2
+    //    definitions of `#m` and skips inlining both.
+    test(
+        options,
+        """
+        class A {
+          constructor(v) { this.x = v; }
+          #m() { return this.x; }
+          f() { return (#m in this) ? this.#m() : 0; }
+        }
+        class B {
+          constructor(v) { this.y = v; }
+          #m() { return this.y; }
+          g() { return (#m in this) ? this.#m() : 0; }
+        }
+        function useA(a) { return a.f() + a.f() + a.f(); }
+        function useB(b) { return b.g() + b.g() + b.g(); }
+        console.log(useA(new A(1)), useA(new A(2)), useB(new B(3)), useB(new B(4)));
+        """,
+        """
+        class A {
+          constructor(v) { this.x = v; }
+          #m() { return this.x; }
+          f() { return (#m in this) ? this.#m() : 0; }
+        }
+        class B {
+          constructor(v) { this.y = v; }
+          #m() { return this.y; }
+          g() { return (#m in this) ? this.#m() : 0; }
+        }
+        function useA(a) { return a.f() + a.f() + a.f(); }
+        function useB(b) { return b.g() + b.g() + b.g(); }
+        console.log(useA(new A(1)), useA(new A(2)), useB(new B(3)), useB(new B(4)));
+        """);
+
+    // 4. PureFunctionIdentifier: a side-effecting `#m()` in `B` taints a pure `#m()` in `A`,
+    //    preventing DCE of `class A` and `a.f(...)` until `#m` is disambiguated per class.
+    test(
+        options,
+        """
+        class A {
+          #m(x) {
+            const a = x + 1;
+            const b = a * 2;
+            const c = b - 3;
+            return a + b + c;
+          }
+          f(x) {
+            if (#m in this) {
+              this.#m(x);
+            }
+          }
+        }
+        class B {
+          #m(x) {
+            console.log(x);
+            return x + 1;
+          }
+          g(x) { return (#m in this) ? this.#m(x) : 0; }
+        }
+        const a = new A();
+        a.f(1);
+        a.f(2);
+        a.f(3);
+        console.log(new B().g(1), new B().g(2));
+        """,
+        """
+        class A {
+          #m(x) {
+            x += 1;
+            var b = x * 2;
+            return x + b + (b - 3);
+          }
+          f(x) { (#m in this) && this.#m(x); }
+        }
+        class B {
+          #m(x) {
+            console.log(x);
+            return x + 1;
+          }
+          g(x) { return (#m in this) ? this.#m(x) : 0; }
+        }
+        const a = new A();
+        a.f(1);
+        a.f(2);
+        a.f(3);
+        console.log(new B().g(1), new B().g(2));
+        """);
+  }
 }
