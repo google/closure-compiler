@@ -23,10 +23,15 @@ import java.util.Comparator;
 /**
  * Control flow graph.
  *
+ * <p>Nodes are statements and control-structure conditions, not subexpressions (see {@link
+ * #isEnteringNewCfgNode}). As of 2026 we (at least johnlenz and lharker) know of no hard reason for
+ * this granularity. Historically it was believed a per-subexpression graph would be too verbose,
+ * but that hasn't been tested. Passes that care about order within a node, such as {@code
+ * CoalesceVariableNames.LiveRangeChecker}, walk the node themselves.
+ *
  * @param <N> The instruction type of the control flow graph.
  */
-public class ControlFlowGraph<N> extends
-    LinkedDirectedGraph<N, ControlFlowGraph.Branch> {
+public class ControlFlowGraph<N> extends LinkedDirectedGraph<N, ControlFlowGraph.Branch> {
 
   /**
    * A special node marked by the node value key null to a singleton

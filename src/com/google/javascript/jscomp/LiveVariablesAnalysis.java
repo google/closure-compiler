@@ -47,6 +47,9 @@ import org.jspecify.annotations.Nullable;
 class LiveVariablesAnalysis
     extends DataFlowAnalysis<Node, LiveVariablesAnalysis.LiveVariableLattice> {
 
+  // Caps live-variable data-flow passes on very large functions to bound compile time; e.g.
+  // CoalesceVariableNames compares every pair of variables. 100 is a judgment call, not a hard
+  // cliff.
   static final int MAX_VARIABLES_TO_ANALYZE = 100;
 
   private final class LiveVariableJoinOp implements FlowJoiner<LiveVariableLattice> {

@@ -110,6 +110,9 @@ class CoalesceVariableNames extends NodeTraversal.AbstractCfgCallback implements
         .setCallback(this)
         .setScopeCreator(this.scopeCreator)
         .traverse(root);
+    // Coalescing reuses names and turns let/const into var, so the output no longer meets
+    // normalization invariants. The devmode validity checks throw if we do not explicitly move to
+    // the `RAW` lifecycle stage (from `NORMALIZED` or `NORMALIZED_OBFUSCATED`).
     compiler.setLifeCycleStage(LifeCycleStage.RAW);
   }
 
@@ -418,7 +421,9 @@ class CoalesceVariableNames extends NodeTraversal.AbstractCfgCallback implements
       int v2Index = -1;
       for (Var v2 : orderedVariables) {
         v2Index++;
-        // Skip duplicate pairs. Also avoid merging a variable with itself.
+        // Skip duplicate pairs. Visiting `v1Index == v2Index` adds a self-loop (+2 degree in
+        // LinkedUndirectedGraph) for parameters and variables with their self-interference bit set
+        // (e.g. ever-live variables), affecting GreedyGraphColoring sort order.
         if (v1Index > v2Index) {
           continue;
         }
@@ -429,8 +434,9 @@ class CoalesceVariableNames extends NodeTraversal.AbstractCfgCallback implements
         }
 
         if ((v1.isParam() && v2.isParam()) || interferenceBitSet[v1Index].get(v2Index)) {
-          // Add an edge between variable pairs that are both parameters
-          // because we don't want parameters to share a name.
+          // Parameters must never share a name, even when liveness would allow it: duplicate
+          // parameter names are a SyntaxError in strict code, methods, arrow functions, and
+          // parameter lists with defaults, destructuring, or rest.
           interferenceGraph.connectIfNotFound(v1, null, v2);
         }
       }
@@ -503,6 +509,9 @@ class CoalesceVariableNames extends NodeTraversal.AbstractCfgCallback implements
         var.replaceWith(assign);
 
       } else if (isUninitializedLetNameInLoopBodyAndLive(name, originalVar)) {
+        // `let x;` in a loop body resets x on every iteration, which the hoisted var loses. Keep
+        // the reset only if x is live here; otherwise the assignment could clobber the variable
+        // that x was coalesced into.
         name.detach();
         Node undefinedValue = astFactory.createUndefinedValue().srcrefTree(name);
         Node assign = astFactory.createAssign(name, undefinedValue).srcref(name);
@@ -602,6 +611,10 @@ class CoalesceVariableNames extends NodeTraversal.AbstractCfgCallback implements
    * marked as interfering in an interference bit map. Indices of written and read variables are put
    * in a list. These two lists are used to mark each written variable as "crossing" all read
    * variables.
+   *
+   * <p>Live-in/live-out sets only describe CFG node boundaries, and the shared CFG has one node per
+   * statement or condition, not per subexpression, so they miss a node that writes one variable and
+   * later reads another, as in {@code [a = param] = (a = 5, [])}.
    */
   private static class LiveRangeChecker {
 
@@ -638,8 +651,12 @@ class CoalesceVariableNames extends NodeTraversal.AbstractCfgCallback implements
           isAssignToList.add(iVar);
         }
       }
+      // Only reads evaluated after a write in this node can overlap it; a read before the
+      // write (as in `y = x`) still lets x and y share a name.
       if (!isAssignToList.isEmpty()) {
         for (int iVar = 0; iVar < orderedVariables.length; iVar++) {
+          // A written variable interferes with every variable live after this node, even if the
+          // written value is never read (in `var x = 6; var y = 4; use(x);` y must not reuse x).
           boolean varOutLive = state.getOut().isLive(iVar);
           if (varOutLive || isReadFrom(orderedVariables[iVar], n)) {
             isReadFromList.add(iVar);
