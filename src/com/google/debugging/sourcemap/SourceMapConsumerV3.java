@@ -64,7 +64,7 @@ public final class SourceMapConsumerV3 implements SourceMapConsumer, SourceMappi
    */
   @Override
   public void parse(String contents) throws SourceMapParseException {
-    SourceMapObject sourceMapObject = SourceMapObjectParser.parse(contents);
+    SourceMapObject sourceMapObject = SourceMapObjectParser.parseFast(contents);
     parse(sourceMapObject, null);
   }
 

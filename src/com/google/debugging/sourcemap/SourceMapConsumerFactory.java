@@ -31,7 +31,7 @@ public final class SourceMapConsumerFactory {
    * @return The parsed source map.
    */
   public static SourceMapping parse(String contents) throws SourceMapParseException {
-     return parse(contents, null);
+    return parse(contents, null);
   }
 
   /**
@@ -46,7 +46,7 @@ public final class SourceMapConsumerFactory {
       throw new SourceMapParseException(
           "This appears to be a V1 SourceMap, which is not supported.");
     } else if (contents.startsWith("{")){
-      SourceMapObject sourceMapObject = SourceMapObjectParser.parse(contents);
+      SourceMapObject sourceMapObject = SourceMapObjectParser.parseFast(contents);
 
       // Check basic assertions about the format.
       return switch (sourceMapObject.getVersion()) {
