@@ -23,4 +23,8 @@ public final class SourceMapParseException extends Exception {
   public SourceMapParseException(String message) {
     super(message);
   }
+
+  SourceMapParseException(String message, Throwable cause) {
+    super(message, cause);
+  }
 }

@@ -22,6 +22,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
+import com.google.gson.stream.JsonReader;
+import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -83,6 +85,7 @@ public class SourceMapObjectParser {
 
     try {
       SourceMapJsonLexer lexer = new SourceMapJsonLexer(contents);
+      lexer.skipXssiPrefix();
       lexer.beginObject();
       Map<String, Object> extensions = new LinkedHashMap<>();
 
@@ -96,9 +99,16 @@ public class SourceMapObjectParser {
           case "sourceRoot" -> builder.setSourceRoot(lexer.nextStringOrNull());
           case "sections" -> {
             String rawSections = lexer.nextRawValue();
-            JsonArray sectionsArray = gson.fromJson(rawSections, JsonArray.class);
+            JsonArray sectionsArray;
+            try (JsonReader sectionsReader = new JsonReader(new StringReader(rawSections))) {
+              sectionsArray = gson.getAdapter(JsonArray.class).read(sectionsReader);
+            }
             ImmutableList.Builder<SourceMapSection> listBuilder = ImmutableList.builder();
             for (JsonElement each : sectionsArray) {
+              if (!each.isJsonObject()) {
+                throw new SourceMapParseException(
+                    "Invalid map format: section entry must be an object");
+              }
               listBuilder.add(buildSection(each.getAsJsonObject()));
             }
             builder.setSections(listBuilder.build());
@@ -123,6 +133,8 @@ public class SourceMapObjectParser {
       }
       builder.setExtensions(Collections.unmodifiableMap(extensions));
 
+    } catch (SourceMapParseException ex) {
+      throw ex;
     } catch (Exception ex) {
       throw new SourceMapParseException("Parse exception: " + ex);
     }
@@ -131,26 +143,50 @@ public class SourceMapObjectParser {
   }
 
   private static SourceMapSection buildSection(JsonObject section) throws SourceMapParseException {
-    JsonObject offset = section.get("offset").getAsJsonObject();
-    int line = offset.get("line").getAsInt();
-    int column = offset.get("column").getAsInt();
+    JsonElement offsetElement = section.get("offset");
+    if (offsetElement == null || !offsetElement.isJsonObject()) {
+      throw new SourceMapParseException("Invalid map format: section missing 'offset' object");
+    }
+    JsonObject offset = offsetElement.getAsJsonObject();
+    int line = getStrictInt(offset, "line");
+    int column = getStrictInt(offset, "column");
 
     if (section.has("map") && section.has("url")) {
       throw new SourceMapParseException(
           "Invalid map format: section may not have both 'map' and 'url'");
     } else if (section.has("url")) {
-      return SourceMapSection.forURL(section.get("url").getAsString(), line, column);
+      JsonElement url = section.get("url");
+      if (!url.isJsonPrimitive() || !url.getAsJsonPrimitive().isString()) {
+        throw new SourceMapParseException("Invalid map format: section 'url' must be a string");
+      }
+      return SourceMapSection.forURL(url.getAsString(), line, column);
     } else if (section.has("map")) {
       JsonElement map = section.get("map");
-      String mapStr =
-          map.isJsonPrimitive() && map.getAsJsonPrimitive().isString()
-              ? map.getAsString()
-              : map.toString();
-      return SourceMapSection.forMap(mapStr, line, column);
+      if (map.isJsonPrimitive() && map.getAsJsonPrimitive().isString()) {
+        return SourceMapSection.forMap(map.getAsString(), line, column);
+      }
+      if (map.isJsonObject()) {
+        return SourceMapSection.forMap(map.toString(), line, column);
+      }
+      throw new SourceMapParseException(
+          "Invalid map format: section 'map' must be an object or string");
     }
 
     throw new SourceMapParseException(
         "Invalid map format: section must have either 'map' or 'url'");
+  }
+
+  private static int getStrictInt(JsonObject object, String key) throws SourceMapParseException {
+    JsonElement element = object.get(key);
+    if (element == null || !element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) {
+      throw new SourceMapParseException("Invalid map format: expected integer for '" + key + "'");
+    }
+    String raw = element.getAsString();
+    try {
+      return Integer.parseInt(raw);
+    } catch (NumberFormatException e) {
+      throw new SourceMapParseException("Invalid integer for '" + key + "': " + raw, e);
+    }
   }
 
   private static @Nullable String getStringOrNull(JsonObject object, String key) {

@@ -16,6 +16,7 @@
 package com.google.debugging.sourcemap;
 
 import com.google.errorprone.annotations.CanIgnoreReturnValue;
+import java.util.Arrays;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -24,6 +25,8 @@ import org.jspecify.annotations.Nullable;
  * when parsing large Base64 VLQ mapping strings.
  */
 final class SourceMapJsonLexer {
+  static final int MAX_NESTING_DEPTH = 1000;
+
   final String json;
   int pos = 0;
   final int length;
@@ -51,6 +54,15 @@ final class SourceMapJsonLexer {
     }
     char c = json.charAt(pos);
     return c != ']' && c != '}';
+  }
+
+  void skipXssiPrefix() {
+    skipWhitespace();
+    if (json.startsWith(")]}'\n", pos)) {
+      pos += 5;
+    } else if (json.startsWith(")]}'\r\n", pos)) {
+      pos += 6;
+    }
   }
 
   void beginObject() throws SourceMapParseException {
@@ -158,7 +170,7 @@ final class SourceMapJsonLexer {
     try {
       return Integer.parseInt(json, start, pos, 10);
     } catch (NumberFormatException e) {
-      throw new SourceMapParseException("Invalid integer: " + json.substring(start, pos));
+      throw new SourceMapParseException("Invalid integer: " + json.substring(start, pos), e);
     }
   }
 
@@ -174,23 +186,78 @@ final class SourceMapJsonLexer {
     if (pos >= length) {
       throw new SourceMapParseException("Unexpected end of input");
     }
-    char c = json.charAt(pos);
-    if (c == '{') {
-      pos++;
-      while (hasNext()) {
-        nextName();
-        skipValue();
-        checkComma();
+    char first = json.charAt(pos);
+    if (first != '{' && first != '[') {
+      skipPrimitive(first);
+      return;
+    }
+
+    // Track enclosing container types iteratively (true = object, false = array) with an explicit
+    // nesting bound so deeply nested untrusted JSON throws SourceMapParseException instead of
+    // StackOverflowError.
+    boolean[] isObjectStack = new boolean[16];
+    int depth = 0;
+
+    while (true) {
+      skipWhitespace();
+      if (pos >= length) {
+        throw new SourceMapParseException("Unexpected end of input");
       }
-      endObject();
-    } else if (c == '[') {
-      pos++;
-      while (hasNext()) {
-        skipValue();
-        checkComma();
+      char c = json.charAt(pos);
+      if (c == '{' || c == '[') {
+        if (depth >= MAX_NESTING_DEPTH) {
+          throw new SourceMapParseException("Maximum JSON nesting depth exceeded");
+        }
+        boolean isObject = (c == '{');
+        pos++;
+        if (!hasNext()) {
+          if (isObject) {
+            endObject();
+          } else {
+            endArray();
+          }
+          if (depth == 0) {
+            return;
+          }
+        } else {
+          if (depth == isObjectStack.length) {
+            isObjectStack =
+                Arrays.copyOf(isObjectStack, Math.min(isObjectStack.length * 2, MAX_NESTING_DEPTH));
+          }
+          isObjectStack[depth++] = isObject;
+          if (isObject) {
+            nextName();
+          }
+          continue;
+        }
+      } else {
+        skipPrimitive(c);
       }
-      endArray();
-    } else if (c == '"') {
+
+      while (depth > 0) {
+        checkComma();
+        boolean isObject = isObjectStack[depth - 1];
+        if (hasNext()) {
+          if (isObject) {
+            nextName();
+          }
+          break;
+        }
+        if (isObject) {
+          endObject();
+        } else {
+          endArray();
+        }
+        depth--;
+      }
+      if (depth == 0) {
+        return;
+      }
+    }
+  }
+
+  private void skipPrimitive(char c) throws SourceMapParseException {
+    if (c == '"') {
       nextString();
     } else if (c == 't' && json.startsWith("true", pos)) {
       pos += 4;
@@ -240,7 +307,10 @@ final class SourceMapJsonLexer {
     StringBuilder sb = new StringBuilder(end - start);
     for (int i = start; i < end; i++) {
       char c = s.charAt(i);
-      if (c == '\\' && i + 1 < end) {
+      if (c == '\\') {
+        if (i + 1 >= end) {
+          throw new SourceMapParseException("Invalid escape sequence");
+        }
         i++;
         char next = s.charAt(i);
         switch (next) {
@@ -256,20 +326,35 @@ final class SourceMapJsonLexer {
             if (i + 4 >= end) {
               throw new SourceMapParseException("Invalid unicode escape sequence");
             }
-            try {
-              sb.append((char) Integer.parseInt(s, i + 1, i + 5, 16));
-              i += 4;
-            } catch (NumberFormatException e) {
-              throw new SourceMapParseException(
-                  "Invalid unicode escape: " + s.substring(i + 1, i + 5));
-            }
+            sb.append(parseUnicodeEscape(s, i + 1));
+            i += 4;
           }
-          default -> sb.append(next);
+          default -> throw new SourceMapParseException("Invalid escape sequence: \\" + next);
         }
       } else {
         sb.append(c);
       }
     }
     return sb.toString();
+  }
+
+  private static char parseUnicodeEscape(String s, int offset) throws SourceMapParseException {
+    return (char)
+        ((parseHexDigit(s, offset, 0) << 12)
+            | (parseHexDigit(s, offset, 1) << 8)
+            | (parseHexDigit(s, offset, 2) << 4)
+            | parseHexDigit(s, offset, 3));
+  }
+
+  private static int parseHexDigit(String s, int offset, int index) throws SourceMapParseException {
+    char ch = s.charAt(offset + index);
+    if (ch >= '0' && ch <= '9') {
+      return ch - '0';
+    } else if (ch >= 'a' && ch <= 'f') {
+      return ch - 'a' + 10;
+    } else if (ch >= 'A' && ch <= 'F') {
+      return ch - 'A' + 10;
+    }
+    throw new SourceMapParseException("Invalid unicode escape: " + s.substring(offset, offset + 4));
   }
 }
