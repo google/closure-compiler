@@ -172,6 +172,7 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
           );
 
   private final boolean assumeGettersArePure;
+  private final boolean assumePrivateReadsArePure;
 
   private boolean hasProcessed = false;
 
@@ -179,6 +180,7 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
       AbstractCompiler compiler, boolean assumeGettersArePure, boolean validateArtificialPurity) {
     this.compiler = checkNotNull(compiler);
     this.assumeGettersArePure = assumeGettersArePure;
+    this.assumePrivateReadsArePure = compiler.getOptions().getAssumePrivateReadsArePure();
     this.astAnalyzer = compiler.getAstAnalyzer();
     this.validateArtificialPurity = validateArtificialPurity;
   }
@@ -652,6 +654,13 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
         flags.setMutatesThis();
       }
 
+      if (!assumePrivateReadsArePure && hasPrivateCallee(callNode)) {
+        // Evaluating a private callee (`o.#m()`, `o?.#m()`, `o.#m.call(...)`, `(0, o.#m)()`,
+        // `(cond ? o.#m : fn)()`) throws a TypeError if the receiver lacks the private brand, even
+        // when the callee body is pure.
+        flags.setThrows();
+      }
+
       // Handle special cases (Math, RegExp)
       if (isCallOrTaggedTemplateLit(callNode)) {
         if (!astAnalyzer.functionCallHasSideEffects(callNode)) {
@@ -999,9 +1008,13 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
 
         case OPTCHAIN_GETPROP:
         case GETPROP:
-          // Assumption: GETELEM and OPTCHAIN_GETELEM are never side-effectful.
+          // Assumption: GETELEM and OPTCHAIN_GETELEM are never side-effectful, and non-accessor
+          // property reads (public and #private when assumePrivateReadsArePure is true) are
+          // assumed not to throw; see AstAnalyzer.
           if (getPropertyKind(node.getString()).hasGetterOrSetter()) {
             encloserSummary.setMutatesGlobalStateAndAllOtherFlags(node);
+          } else if (node.isPrivateIdentifier() && !assumePrivateReadsArePure) {
+            this.recordThrowsBasedOnContext(encloserSummary);
           }
           break;
 
@@ -1289,6 +1302,33 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
 
   private static boolean isCallOrTaggedTemplateLit(Node invocation) {
     return invocation.isCall() || invocation.isOptChainCall() || invocation.isTaggedTemplateLit();
+  }
+
+  /**
+   * Returns whether evaluating the callee expression of {@code invocation} directly reads a {@code
+   * #private} member (including through {@code .call}/{@code .apply} or compound callee expressions
+   * unwrapped by {@link #collectCallableLeaves}).
+   */
+  private static boolean hasPrivateCallee(Node invocation) {
+    Node callee =
+        isInvocationViaCallOrApply(invocation)
+            ? invocation.getFirstFirstChild()
+            : invocation.getFirstChild();
+    return calleeExpressionHasPrivateRead(callee);
+  }
+
+  private static boolean calleeExpressionHasPrivateRead(Node expr) {
+    return switch (expr.getToken()) {
+      case GETPROP, OPTCHAIN_GETPROP -> expr.isPrivateIdentifier();
+      case AND, OR, COALESCE ->
+          calleeExpressionHasPrivateRead(expr.getFirstChild())
+              || calleeExpressionHasPrivateRead(expr.getSecondChild());
+      case COMMA, ASSIGN -> calleeExpressionHasPrivateRead(expr.getSecondChild());
+      case HOOK ->
+          calleeExpressionHasPrivateRead(expr.getSecondChild())
+              || calleeExpressionHasPrivateRead(expr.getChildAtIndex(2));
+      default -> false;
+    };
   }
 
   /**

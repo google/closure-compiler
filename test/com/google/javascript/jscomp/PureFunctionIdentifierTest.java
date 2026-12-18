@@ -40,6 +40,7 @@ public final class PureFunctionIdentifierTest extends CompilerTestCase {
 
   boolean regExpHaveSideEffects = true;
   boolean enableArtificialPurityDebugError = false;
+  private boolean assumePrivateReadsArePure = true;
 
   private static final String TEST_EXTERNS =
       CompilerTypeTestCase.DEFAULT_EXTERNS
@@ -164,11 +165,13 @@ public final class PureFunctionIdentifierTest extends CompilerTestCase {
     super.tearDown();
     regExpHaveSideEffects = true;
     enableArtificialPurityDebugError = false;
+    assumePrivateReadsArePure = true;
   }
 
   @Override
   protected CompilerOptions getOptions() {
     CompilerOptions options = super.getOptions();
+    options.setAssumePrivateReadsArePure(assumePrivateReadsArePure);
     if (enableArtificialPurityDebugError) {
       options.setWarningLevel(
           DiagnosticGroup.forType(PureFunctionIdentifier.UNUSED_ARTIFICIAL_PURE_ANNOTATION),
@@ -3087,10 +3090,17 @@ public final class PureFunctionIdentifierTest extends CompilerTestCase {
   }
 
   @Test
-  public void testClassMethodReadingPrivateField_knownBug() {
-    // Expected behavior: only the call `C.isC({})` is marked pure. `C.check(o)` may throw, because
-    // reading `o.#b` throws a TypeError if `o` has no `#b`. `C.isC` catches that error, so it is
-    // pure.
+  public void testClassMethodReadingPrivateField_wontFix() {
+    // Won't fix (b/236744850): A method that reads a private field is marked pure.
+    // Native behavior: `C.check(o)` throws a TypeError if `o` has no `#b`, so `C.isC({})` catches
+    //   it and returns `false`.
+    // Current behavior: Both `C.check(o)` and `C.isC({})` are marked pure because `o.#b` is treated
+    //   as non-throwing.
+    // Why it's a bug: `PeepholeRemoveDeadCode` can drop the unused call `C.check(o);`, making
+    //   `C.isC({})` return `true` instead of `false`.
+    // Why we won't fix it: Like `o.b` on null/undefined, we intentionally treat private field reads
+    //   as non-throwing so methods reading private fields stay eligible for pure-call removal; code
+    //   checking branding should use `#b in o`.
     String source =
         """
         class C {
@@ -3107,12 +3117,116 @@ public final class PureFunctionIdentifierTest extends CompilerTestCase {
         }
         C.isC({});
         """;
-    // TODO(b/236744850): A call that reads a private field is marked pure.
-    // Current behavior: both `C.check(o)` and `C.isC({})` are marked pure.
-    // Why it's a bug: `C.check(o)` throws a TypeError when `o` has no `#b`. Because the call is
-    //   marked pure and its result is unused, `PeepholeRemoveDeadCode` removes `C.check(o);`, so
-    //   `C.isC({})` returns true instead of false.
     assertPureCallsMarked(source, ImmutableList.of("C.check", "C.isC"));
+  }
+
+  @Test
+  public void testClassMethodReadingPrivateField_notPureWhenPrivateReadsMayThrow() {
+    // With `assumePrivateReadsArePure` off, `C.check(o)` may throw a TypeError if `o` has no `#b`,
+    // so it isn't marked pure. `C.isC` catches that throw and is still marked pure.
+    assumePrivateReadsArePure = false;
+    assertPureCallsMarked(
+        """
+        class C {
+          #b;
+          static check(o) { return o.#b; }
+          static isC(o) {
+            try {
+              C.check(o);
+              return true;
+            } catch (e) {
+              return false;
+            }
+          }
+        }
+        C.isC({});
+        """,
+        ImmutableList.of("C.isC"));
+  }
+
+  @Test
+  public void testPrivateReads_tryCatchAndOptionalChainAndThis_whenPrivateReadsMayThrow() {
+    assumePrivateReadsArePure = false;
+    assertPureCallsMarked(
+        """
+        class C {
+          #b = 1;
+          static caught(o) {
+            try {
+              return o.#b;
+            } catch (e) {
+              return 0;
+            }
+          }
+          static uncaught(o) { return o.#b; }
+          static optChain(o) { return o?.#b; }
+          readThis() { return this.#b; }
+          static readPublic(o) { return o.b; }
+        }
+        C.caught({});
+        C.uncaught({});
+        C.optChain({});
+        new C().readThis();
+        C.readPublic({b: 1});
+        """,
+        ImmutableList.of("C.caught", "C", "C.readPublic"));
+  }
+
+  @Test
+  public void testPurePrivateMethodCall_notMarkedPureWhenPrivateReadsMayThrow() {
+    assumePrivateReadsArePure = false;
+    assertPureCallsMarked(
+        """
+        class C {
+          #m() { return 1; }
+          static callDirect(o) { return o.#m(); }
+          static callOptChain(o) { return o?.#m(); }
+          static callViaCall(o) { return o.#m.call(o); }
+          static callViaComma(o) { return (0, o.#m)(); }
+          static callViaHook(o, cond) { return (cond ? o.#m : () => 2)(); }
+          static callViaOr(o, fn) { return (fn || o.#m)(); }
+          static callCaught(o) {
+            try {
+              return o.#m();
+            } catch (e) {
+              return 0;
+            }
+          }
+        }
+        function pureFn() { return 2; }
+        C.callDirect({});
+        C.callOptChain({});
+        C.callViaCall({});
+        C.callViaComma({});
+        C.callViaHook({}, true);
+        C.callViaOr({}, pureFn);
+        C.callCaught({});
+        """,
+        ImmutableList.of("C.callCaught"));
+  }
+
+  @Test
+  public void testPrivateGetter_stillMarksGlobalSideEffectsEvenInTryCatch() {
+    assumePrivateReadsArePure = false;
+    assertPureCallsMarked(
+        """
+        let x = 0;
+        class C {
+          get #g() {
+            x++;
+            return x;
+          }
+          static readCaught(o) {
+            try {
+              return o.#g;
+            } catch (e) {
+              return 0;
+            }
+          }
+        }
+        C.readCaught({});
+        """,
+        ImmutableList.of());
   }
 
   @Test
