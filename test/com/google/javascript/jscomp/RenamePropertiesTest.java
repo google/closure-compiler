@@ -1296,10 +1296,8 @@ public final class RenamePropertiesTest extends CompilerTestCase {
 
   @Test
   public void testConstructorProperty_computedKeysAndBodyInClass() {
-    // Default EXTERNS omits `constructor`.
-    // TODO(b/597784024): `constructor` references visited before `MEMBER_FUNCTION_DEF`
-    // ("constructor") are renamed to `.a` while references visited afterward stay `constructor`.
-    test(
+    // Default EXTERNS omits `constructor`, which must stay unrenamed everywhere.
+    testSame(
         """
         class C {
           [x.constructor]() {}
@@ -1312,28 +1310,13 @@ public final class RenamePropertiesTest extends CompilerTestCase {
           }
         }
         use(new C().constructor);
-        """,
-        """
-        class C {
-          [x.a]() {}
-          [x.a] = y.a;
-          constructor() {
-            use(this.a);
-          }
-          toString() {
-            return this.constructor;
-          }
-        }
-        use((new C()).constructor);
         """);
   }
 
   @Test
   public void testConstructorProperty_renamePropertyCalls() {
-    // Default EXTERNS omits `constructor`.
-    // TODO(b/597784024): `JSCompiler_renameProperty('constructor')` before `constructor() {}`
-    // inserts `"constructor"` into `propertyMap`, renaming both calls to `'a'` while leaving
-    // `this.constructor` after `constructor() {}` unrenamed.
+    // Default EXTERNS omits `constructor`; `JSCompiler_renameProperty('constructor')` must stay
+    // `'constructor'` whether it appears before or after `constructor() {}`.
     test(
         """
         class C {
@@ -1347,17 +1330,15 @@ public final class RenamePropertiesTest extends CompilerTestCase {
         """,
         """
         class C {
-          ['a']() {}
+          ['constructor']() {}
           constructor() {}
           toString() {
             return this.constructor;
           }
         }
-        use('a');
+        use('constructor');
         """);
 
-    // When `JSCompiler_renameProperty('constructor')` appears only after `constructor() {}`,
-    // `"constructor"` is already in `externedNames` and stays unrenamed.
     test(
         """
         class C {
@@ -1381,9 +1362,7 @@ public final class RenamePropertiesTest extends CompilerTestCase {
 
   @Test
   public void testConstructorProperty_withoutEs6Constructor() {
-    // Default EXTERNS omits `constructor`.
-    // TODO(b/597784024): `constructor` should not be renamed even when no ES6 `constructor() {}`
-    // is present.
+    // Default EXTERNS omits `constructor`; it stays unrenamed even without an ES6 `constructor()`.
     test(
         """
         function F() {}
@@ -1392,35 +1371,22 @@ public final class RenamePropertiesTest extends CompilerTestCase {
         """,
         """
         function F() {}
-        use(F.prototype.a);
-        use('a');
+        use(F.prototype.constructor);
+        use('constructor');
         """);
 
-    // TODO(b/597784024): Static `constructor` methods and `.constructor` accesses on classes
-    // without an explicit ES6 `constructor() {}` should not be renamed.
-    test(
+    testSame(
         """
         class C {
           static constructor() {}
         }
         use(new C().constructor);
-        """,
-        """
-        class C {
-          static a() {}
-        }
-        use((new C()).a);
         """);
 
-    // TODO(b/597784024): Object literal `constructor` methods should not be renamed.
-    test(
+    testSame(
         """
         const o = { constructor() {} };
         use(o.constructor);
-        """,
-        """
-        const o = { a() {} };
-        use(o.a);
         """);
   }
 

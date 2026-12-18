@@ -21,13 +21,13 @@ import static com.google.common.base.Preconditions.checkState;
 
 import com.google.common.base.Splitter;
 import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Sets;
 import com.google.javascript.jscomp.AbstractCompiler.LifeCycleStage;
 import com.google.javascript.rhino.IR;
 import com.google.javascript.rhino.Node;
 import com.google.javascript.rhino.TokenStream;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -86,8 +86,7 @@ class RenameProperties implements CompilerPass {
   private final List<PrivateClassScope> privateScopesInPreOrder = new ArrayList<>();
 
   // Property names that don't get renamed
-  private final Set<String> externedNames = new LinkedHashSet<>(
-      Arrays.asList("prototype"));
+  private final ImmutableSet<String> externedNames;
 
   // Names to which properties shouldn't be renamed, to avoid name conflicts
   private final Set<String> quotedNames = new LinkedHashSet<>();
@@ -187,7 +186,12 @@ class RenameProperties implements CompilerPass {
     this.reservedNonFirstCharacters = reservedNonFirstCharacters;
     this.nameGenerator = nameGenerator;
     this.propertyRenameEligibilityFilter = propertyRenameEligibilityFilter;
-    externedNames.addAll(checkNotNull(compiler.getExternProperties()));
+    this.externedNames =
+        ImmutableSet.<String>builder()
+            .add("prototype")
+            .add("constructor")
+            .addAll(checkNotNull(compiler.getExternProperties()))
+            .build();
   }
 
   @Override
@@ -465,11 +469,7 @@ class RenameProperties implements CompilerPass {
         }
         case MEMBER_FUNCTION_DEF -> {
           checkState(!n.isQuotedStringKey());
-          if (NodeUtil.isEs6ConstructorMemberFunctionDef(n)) {
-            externedNames.add(n.getString());
-          } else {
-            maybeMarkCandidate(n);
-          }
+          maybeMarkCandidate(n);
         }
         case GETTER_DEF, SETTER_DEF, STRING_KEY -> {
           if (n.isQuotedStringKey()) {
