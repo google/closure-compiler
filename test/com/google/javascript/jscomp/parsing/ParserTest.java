@@ -9705,4 +9705,22 @@ console.log(new X(1));
     assertThat(fileOverviewTags.hasNoSideEffects()).isTrue();
     assertThat(fileOverviewTags.hasExport()).isFalse();
   }
+
+  @Test
+  public void testMalformedEscapeStopAfterErrorAndTemplateNoCook() {
+    assertThat(parseError("'\\x'", "Hex digit expected")).isNull();
+    assertThat(parseError("\"\\x1\"", "Hex digit expected")).isNull();
+    assertThat(parseError("\"\\u12\"", "Hex digit expected")).isNull();
+    assertThat(parseError("\"\\u\"", "Hex digit expected")).isNull();
+    assertThat(parseError("\"\\u{12\"", "Hex digit expected")).isNull();
+    assertThat(parseError("\"\\u{}\"", "Empty unicode escape")).isNull();
+    assertThat(parseError("\"a\\", "Unterminated string literal escape sequence")).isNull();
+
+    // Tagged template literal with invalid escapes preserves cooked == null with no parse errors.
+    Node tagged = parse("tag`\\x1 \\u12 \\u{}`");
+    Node tplStr = tagged.getFirstFirstChild().getSecondChild().getFirstChild();
+    assertNode(tplStr).hasToken(Token.TEMPLATELIT_STRING);
+    assertThat(tplStr.getCookedString()).isNull();
+    assertThat(tplStr.getRawString()).isEqualTo("\\x1 \\u12 \\u{}");
+  }
 }
