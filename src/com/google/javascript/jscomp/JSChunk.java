@@ -51,7 +51,7 @@ public final class JSChunk implements Serializable, DependencyInfo {
   // weak sources are moved into this chunk, which is made to depend on every other chunk. This is
   // necessary so that removing weak sources (as an optimization) does not accidentally remove
   // namespace declarations whose existence strong sources rely upon.
-  public static final String WEAK_CHUNK_NAME = "$weak$";
+  public static final String WEAK_CHUNK_NAME = JSChunkNames.WEAK_CHUNK_NAME;
 
   private static final long serialVersionUID = 1;
 
