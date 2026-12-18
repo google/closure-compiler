@@ -19,10 +19,12 @@ package com.google.javascript.jscomp.graph;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static com.google.common.truth.Truth.assertThat;
 import static com.google.common.truth.Truth.assertWithMessage;
+import static org.junit.Assert.assertThrows;
 
 import com.google.common.collect.ImmutableSet;
 import com.google.javascript.jscomp.graph.Graph.GraphEdge;
 import java.util.List;
+import java.util.function.Supplier;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
@@ -366,5 +368,42 @@ public final class GraphTest {
       List<T> actual, String... expected) {
     assertThat(actual.stream().map(GraphNode::getValue).collect(toImmutableSet()))
         .containsExactlyElementsIn(ImmutableSet.copyOf(expected));
+  }
+
+  private static LinkedDirectedGraph<Integer, Integer> graphWithEdge() {
+    LinkedDirectedGraph<Integer, Integer> graph = LinkedDirectedGraph.createWithoutAnnotations();
+    graph.createNode(1);
+    graph.createNode(2);
+    graph.connect(1, 10, 2);
+    return graph;
+  }
+
+  private static void assertMissingNodeThrows(Supplier<?> action) {
+    IllegalArgumentException e = assertThrows(IllegalArgumentException.class, action::get);
+    assertThat(e).hasMessageThat().contains("does not exist in graph");
+  }
+
+  @Test
+  public void testDirectedGraphQueriesThrowOnMissingFirstNode() {
+    LinkedDirectedGraph<Integer, Integer> graph = graphWithEdge();
+    assertMissingNodeThrows(() -> graph.getEdgesInDirection(99, 2));
+    assertMissingNodeThrows(() -> graph.getEdges(99, 2));
+    assertMissingNodeThrows(() -> graph.getFirstEdge(99, 2));
+    assertMissingNodeThrows(() -> graph.isConnectedInDirection(99, 2));
+    assertMissingNodeThrows(() -> graph.isConnectedInDirection(99, 10, 2));
+    assertMissingNodeThrows(() -> graph.isConnected(99, 2));
+    assertMissingNodeThrows(() -> graph.isConnected(99, 10, 2));
+  }
+
+  @Test
+  public void testDirectedGraphQueriesThrowOnMissingSecondNode() {
+    LinkedDirectedGraph<Integer, Integer> graph = graphWithEdge();
+    assertMissingNodeThrows(() -> graph.getEdgesInDirection(1, 99));
+    assertMissingNodeThrows(() -> graph.getEdges(1, 99));
+    assertMissingNodeThrows(() -> graph.getFirstEdge(1, 99));
+    assertMissingNodeThrows(() -> graph.isConnectedInDirection(1, 99));
+    assertMissingNodeThrows(() -> graph.isConnectedInDirection(1, 10, 99));
+    assertMissingNodeThrows(() -> graph.isConnected(1, 99));
+    assertMissingNodeThrows(() -> graph.isConnected(1, 10, 99));
   }
 }
