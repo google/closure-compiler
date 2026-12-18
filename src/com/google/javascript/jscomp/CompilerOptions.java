@@ -1357,8 +1357,7 @@ public class CompilerOptions {
    * useful to work around CI and build systems that use absolute paths.
    */
   private Optional<Pattern> conformanceRemoveRegexFromPath =
-      Optional.of(
-          Pattern.compile("^((.*/)?google3/)?(/?(blaze|bazel)-out/[^/]+/(bin|genfiles)/)?"));
+      Optional.of(ConformanceConstants.DEFAULT_REMOVE_REGEX_FROM_PATH);
 
   public void setConformanceRemoveRegexFromPath(Optional<Pattern> pattern) {
     conformanceRemoveRegexFromPath = pattern;
