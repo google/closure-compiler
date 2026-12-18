@@ -276,13 +276,13 @@ class ReplaceIdGenerators implements CompilerPass {
       String name = null;
       if (n.isAssign()) {
         name = n.getFirstChild().getQualifiedName();
-      } else if (NodeUtil.isNameDeclaration(n)) {
+      } else if (NodeUtil.isNameDeclaration(n) && n.getFirstChild().isName()) {
         name = n.getFirstChild().getString();
       } else if (n.isFunction()) {
         name = n.getFirstChild().getString();
-        if (name.isEmpty()) {
-          return;
-        }
+      }
+      if (name == null || name.isEmpty()) {
+        return;
       }
       if (nameGenerators.containsKey(name)) {
         // This generator is already registered from our constructor.
@@ -332,6 +332,9 @@ class ReplaceIdGenerators implements CompilerPass {
 
       Node qname = NodeUtil.getCallTargetResolvingIndirectCalls(n);
       String callName = qname.getQualifiedName();
+      if (callName == null) {
+        return;
+      }
       NameSupplier nameGenerator = nameGenerators.get(callName);
       if (nameGenerator == null) {
         return;
@@ -484,26 +487,32 @@ class ReplaceIdGenerators implements CompilerPass {
 
     private @Nullable Node findTtlVar(NodeTraversal t, Node arg) {
       var name = arg.getString();
-      var ttlVarName = t.getScope().getVar(name).getNode();
+      var ttlVar = t.getScope().getVar(name);
+      if (ttlVar == null) {
+        return null;
+      }
+      var ttlVarName = ttlVar.getNode();
+      if (ttlVarName == null) {
+        return null;
+      }
       var parent = ttlVarName.getParent();
       // We are only interested in top level var definitions since that is what the transpiler
       // creates
-      if (!parent.isVar() || !parent.getParent().isScript()) {
+      if (!parent.isVar() || parent.getParent() == null || !parent.getParent().isScript()) {
         return null;
       }
       // Because the AST is normalized there is only one child
       checkState(
-          ttlVarName.getParent().hasOneChild(),
-          "The AST is normalized so there should only be one name per var");
+          parent.hasOneChild(), "The AST is normalized so there should only be one name per var");
       var callNode = ttlVarName.getFirstChild();
-      if (!callNode.isCall()) {
+      if (callNode == null || !callNode.isCall()) {
         return null;
       }
       var callExpr = callNode.getFirstChild();
       if (callExpr.matchesName("$jscomp$createTemplateTagFirstArg")
           // The dot case is about our unit tests mostly.
           || CREATE_TEMPLATE_TAG_FIRST_ARG.matches(callExpr)) {
-        return ttlVarName.getParent();
+        return parent;
       }
 
       return null;
