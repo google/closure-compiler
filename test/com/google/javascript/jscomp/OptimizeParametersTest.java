@@ -2759,4 +2759,26 @@ public final class OptimizeParametersTest extends CompilerTestCase {
         foo();
         """);
   }
+
+  @Test
+  public void testUnusedArgsSkipsAlreadyRemovedCallSite() {
+    test(
+        externs("function use(v) {}"),
+        srcs(
+            """
+            function bar(x) { return use(x); }
+            function foo() { return 1; }
+            bar(foo(1, 2));
+            bar(foo(1, 2));
+            foo(3, 4);
+            """),
+        expected(
+            """
+            function bar() { var x = foo(); return use(x); }
+            function foo() { return 1; }
+            bar();
+            bar();
+            foo();
+            """));
+  }
 }
