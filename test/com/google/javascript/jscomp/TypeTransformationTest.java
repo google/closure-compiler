@@ -1043,38 +1043,43 @@ public final class TypeTransformationTest extends CompilerTypeTestCase {
     testTTL(
         getNativeUnknownType(),
         "instanceOf(foo)",
-        "Expected a constructor type, found Unknown",
+        "Expected a constructor type, found ?",
         "Reference to an unknown type variable foo");
   }
 
   @Test
   public void testTransformationWithInvalidInstanceOfUnion() {
-    // TODO(b/597784223): Should print "(number|string)" instead of "null".
     testTTL(
         getNativeUnknownType(),
         "instanceOf(union(N, S))",
-        "Expected a constructor type, found null");
+        "Expected a constructor type, found (number|string)");
   }
 
   @Test
   public void testTransformationWithInvalidInstanceOfRecord() {
-    // TODO(b/597784223): Should print the record type instead of "null".
-    testTTL(getNativeUnknownType(), "instanceOf(REC)", "Expected a constructor type, found null");
+    testTTL(
+        getNativeUnknownType(),
+        "instanceOf(REC)",
+        """
+        Expected a constructor type, found {
+          b: boolean,
+          n: number,
+          s: string
+        }\
+        """);
   }
 
   @Test
   public void testTransformationWithInvalidInstanceOfNoType() {
-    // TODO(b/597784223): Should print "None" instead of "null".
-    testTTL(getNativeUnknownType(), "instanceOf(BOT)", "Expected a constructor type, found null");
+    testTTL(getNativeUnknownType(), "instanceOf(BOT)", "Expected a constructor type, found None");
   }
 
   @Test
   public void testTransformationWithInvalidInstanceOfAnonymousFunction() {
-    // TODO(b/597784223): Should print "function(): number" instead of "null".
     testTTL(
         getNativeUnknownType(),
         "instanceOf(typeExpr('function(): number'))",
-        "Expected a constructor type, found null");
+        "Expected a constructor type, found function(): number");
   }
 
   @Test
@@ -1084,9 +1089,10 @@ public final class TypeTransformationTest extends CompilerTypeTestCase {
 
   @Test
   public void testTransformationWithInvalidInstanceOfTemplatized() {
-    // TODO(b/597784223): Should print "Array<number>" instead of "Array".
     testTTL(
-        getNativeUnknownType(), "instanceOf(ARRNUM)", "Expected a constructor type, found Array");
+        getNativeUnknownType(),
+        "instanceOf(ARRNUM)",
+        "Expected a constructor type, found Array<number>");
   }
 
   @Test
