@@ -2099,4 +2099,28 @@ public final class CheckMissingRequiresTest extends CompilerTestCase {
                     + "Please add a separate goog.requireType and use that alias instead.")
             .withLocation(3, 11, 13)); // dom.tags.misc
   }
+
+  @Test
+  public void testIndirectNamespaceRefJsdocErrorLocationNonAscii() {
+    test(
+        srcs(
+            "goog.provide('goog.dom');",
+            """
+            goog.provide('goog.dom.TagName');
+            /** @const */
+            goog.dom.TagName = {};
+            goog.dom.TagName.C = class {};
+            """,
+            """
+            goog.module('test');
+            const dom\u03B1 = goog.require('goog.dom');
+            /** @type {dom\u03B1.TagName.C} */
+            const x = null;
+            """),
+        warning(CheckMissingRequires.INDIRECT_NAMESPACE_REF_REQUIRE_TYPE)
+            .withMessage(
+                "'goog.dom.TagName' should have its own goog.requireType.\n"
+                    + "Please add a separate goog.requireType and use that alias instead.")
+            .withLocation(3, 11, 12)); // domα.TagName (12 UTF-16 code units)
+  }
 }
