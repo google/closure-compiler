@@ -16,6 +16,7 @@
 
 /** @fileoverview @suppress {uselessCode} */
 'require util/polyfill';
+'require util/tointegerorinfinity';
 
 $jscomp.polyfill('Array.prototype.flat', function(orig) {
   if (orig) return orig;
@@ -33,7 +34,7 @@ $jscomp.polyfill('Array.prototype.flat', function(orig) {
    */
   var flat = function(depth) {
     // TODO(sdh): Consider respecting Symbol.species (b/121061255).
-    depth = depth === undefined ? 1 : depth;
+    depth = depth === undefined ? 1 : $jscomp.toIntegerOrInfinity(depth);
     var flattened = [];
     var flattenElementIntoArray = function(element) {
       if (Array.isArray(element) && depth > 0) {

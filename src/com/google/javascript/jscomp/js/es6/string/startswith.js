@@ -16,6 +16,7 @@
 
 'require util/checkstringargs';
 'require util/polyfill';
+'require util/tointegerorinfinity';
 
 $jscomp.polyfill('String.prototype.startsWith', function(orig) {
   if (orig) return orig;
@@ -37,8 +38,7 @@ $jscomp.polyfill('String.prototype.startsWith', function(orig) {
     var strLen = string.length;
     var searchLen = searchString.length;
     var i = Math.max(
-        0,
-        Math.min(/** @type {number} */ (opt_position) | 0, string.length));
+        0, Math.min($jscomp.toIntegerOrInfinity(opt_position), strLen));
     var j = 0;
     while (j < searchLen && i < strLen) {
       if (string[i++] != searchString[j++]) return false;
