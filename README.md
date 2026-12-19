@@ -142,6 +142,25 @@ To achieve these goals closure compiler places many restrictions on its input:
     APIs or expect some external JavaScript code to access an API in the
     code you are compiling.
 
+## Browser support
+
+Closure Compiler targets browsers covered by
+[Web Platform Baseline (Widely available)](https://web.dev/baseline) -- stable
+releases of Chrome, Edge, Firefox, and Safari (desktop and mobile) from the
+rolling 30-month window.
+
+In specific cases, Closure Compiler may continue to work on or support older
+browser versions, and legacy flags such as `--language_out=ECMASCRIPT3` and
+`--language_out=ECMASCRIPT5` remain available for compatibility. However, we
+make no guarantees and do not actively test or add bug fixes or workarounds for
+browsers outside Baseline Widely available (such as Internet Explorer or legacy
+EdgeHTML) or for non-browser JavaScript runtimes (such as Node.js, Deno, Bun,
+or Rhino).
+
+For modern browser targets, use `--browser_featureset_year=YYYY` (targeting
+stable Chrome/Chromium, Firefox, and Safari releases as of January 1 of that
+year) or `--language_out` (default: `ECMASCRIPT_NEXT`).
+
 ## Getting Started
 
 IMPORTANT: The NPM packages are not built and distributed by Google. They are an
