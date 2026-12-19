@@ -62,6 +62,7 @@ function ClipboardItem(items, options) {}
 /**
  * @param {string} type
  * @return {boolean}
+ * @nosideeffects
  * @see https://w3c.github.io/clipboard-apis/#dom-clipboarditem-supports
  */
 ClipboardItem.supports = function(type) {};

@@ -4431,6 +4431,7 @@ CSSInterface.prototype.escape = function(ident) {};
  * @param {string} property
  * @param {string=} opt_value
  * @return {boolean}
+ * @nosideeffects
  */
 CSSInterface.prototype.supports = function(property, opt_value) {};
 
