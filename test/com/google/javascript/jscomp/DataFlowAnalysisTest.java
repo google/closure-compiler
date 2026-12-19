@@ -809,6 +809,74 @@ public final class DataFlowAnalysisTest {
         .isEmpty();
   }
 
+  @Test
+  public void testEscapedClassStaticBlock() {
+    assertThat(computeEscapedLocalNames("function f() { let x = 0; class C { static { x++; } } }"))
+        .containsExactly("x");
+    assertThat(
+            computeEscapedLocalNames(
+                "function f() { let x = 0; class C { static { let y = 1; y++; } } }"))
+        .isEmpty();
+    assertThat(
+            computeEscapedLocalNames(
+                "function f() { let x = 0; class C { static { let x = 1; x++; } } }"))
+        .isEmpty();
+    assertThat(
+            computeEscapedLocalNames(
+                "function f() { let x = 0; let z = 0; class C { static { let x = 1; x++; z++; } }"
+                    + " }"))
+        .containsExactly("z");
+  }
+
+  @Test
+  public void testEscapedInnerScopeShadowing() {
+    assertThat(computeEscapedLocalNames("function f() { let x = 1; function g(x) { return x; } }"))
+        .isEmpty();
+    assertThat(
+            computeEscapedLocalNames(
+                "function f() { let x = 1; function g() { var x = 2; return x; } }"))
+        .isEmpty();
+    assertThat(computeEscapedLocalNames("function f() { let x = 1; { let x = 2; x++; } }"))
+        .isEmpty();
+
+    // Inner block shadowing must not mark the outer function-block `let x` escaped.
+    Set<? extends Var> blockShadowEscaped =
+        computeEscapedLocals(
+            "function f() { let x = 1; { let x = 2; return () => { return x; }; } }");
+    assertThat(blockShadowEscaped).hasSize(1);
+    Var innerBlockX = blockShadowEscaped.iterator().next();
+    assertThat(innerBlockX.getName()).isEqualTo("x");
+    assertThat(innerBlockX.getScope().getRootNode().getParent().isFunction()).isFalse();
+
+    // Catch parameter shadowing outer `let x` must mark only the catch var escaped, not outer `x`.
+    Set<? extends Var> catchShadowEscaped =
+        computeEscapedLocals("function f() { let x = 1; try {} catch (x) { x++; } }");
+    assertThat(catchShadowEscaped).hasSize(1);
+    Var catchX = catchShadowEscaped.iterator().next();
+    assertThat(catchX.getName()).isEqualTo("x");
+    assertThat(catchX.getParentNode().isCatch()).isTrue();
+  }
+
+  @Test
+  public void testEscapedClassFieldsComputedKeys() {
+    assertThat(
+            computeEscapedLocalNames("function f() { let k = 'a', x = 1; class C { [k] = x; } }"))
+        .containsExactly("x");
+    assertThat(
+            computeEscapedLocalNames(
+                "function f() { let k = 'a', x = 1; class C { static [k] = x; } }"))
+        .isEmpty();
+    assertThat(
+            computeEscapedLocalNames(
+                "function f() { let k = 'a', x = 1; class C { static [k] = () => { return x; }; }"
+                    + " }"))
+        .containsExactly("x");
+    assertThat(
+            computeEscapedLocalNames(
+                "function f() { let x = 1; class C { prop = ((x) => { return x; })(1); } }"))
+        .isEmpty();
+  }
+
   private Set<String> computeEscapedLocalNames(String src) {
     Set<String> names = new LinkedHashSet<>();
     for (Var var : computeEscapedLocals(src)) {
