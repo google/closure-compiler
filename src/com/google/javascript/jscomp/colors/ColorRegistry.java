@@ -61,6 +61,14 @@ public final class ColorRegistry {
   }
 
   /**
+   * The colors directly below `x` in the subtyping graph for the purposes of property
+   * (dis)ambiguation, i.e. the colors whose {@link #getDisambiguationSupertypes} contain `x`.
+   */
+  public final ImmutableSet<Color> getDisambiguationSubtypes(Color x) {
+    return this.colorToDisambiguationSupertypeGraph.inverse().get(x);
+  }
+
+  /**
    * An index (mismatch sourceref string) => (involved color ids).
    *
    * <p>This index is only intended for debugging. It may be empty or incomplete during production

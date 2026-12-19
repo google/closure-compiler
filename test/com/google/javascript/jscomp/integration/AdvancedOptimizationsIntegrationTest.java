@@ -1247,6 +1247,90 @@ public final class AdvancedOptimizationsIntegrationTest extends IntegrationTestC
         .containsNoneOf("es6/iterator/find", "es6/iterator/some");
   }
 
+  // https://github.com/google/closure-compiler/issues/4419
+  @Test
+  public void testRecordRequiringNonIteratorPropertyDoesNotInjectIteratorPolyfill() {
+    CompilerOptions options = createCompilerOptions();
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setTypeBasedOptimizationOptions(options);
+    options.setRewritePolyfills(true);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT5);
+    options.setRuntimeLibraryMode(RuntimeJsLibManager.RuntimeLibraryMode.RECORD_ONLY);
+
+    compile(
+        options,
+        new String[] {
+          """
+          /**
+           * @typedef {{
+           *   onError: function(string),
+           *   filter: function(string):boolean,
+           * }}
+           */
+          let Callbacks;
+
+          /** @record */
+          function RecordCallbacks() {}
+          /** @type {function(string)} */
+          RecordCallbacks.prototype.onError;
+          /** @type {function(string):boolean} */
+          RecordCallbacks.prototype.every;
+
+          /** @param {Callbacks} cb */
+          function run(cb) {
+            if (cb.filter('x')) cb.onError('y');
+          }
+          /** @param {!RecordCallbacks} cb */
+          function runRecord(cb) {
+            if (cb.every('x')) cb.onError('y');
+          }
+          run({onError: (s) => window['log'](s), filter: (s) => s.length > 0});
+          runRecord({onError: (s) => window['log'](s), every: (s) => s.length > 0});
+          """
+        });
+
+    assertThat(lastCompiler.getResult().errors).isEmpty();
+    assertThat(lastCompiler.getRuntimeJsLibManager().getInjectedLibraries())
+        .containsNoneOf("es6/iterator/filter", "es6/iterator/every");
+  }
+
+  // https://github.com/google/closure-compiler/issues/4419
+  @Test
+  public void testRecordWithOptionalNonIteratorPropertyInjectsIteratorPolyfill() {
+    CompilerOptions options = createCompilerOptions();
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setTypeBasedOptimizationOptions(options);
+    options.setRewritePolyfills(true);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT5);
+    options.setRuntimeLibraryMode(RuntimeJsLibManager.RuntimeLibraryMode.RECORD_ONLY);
+
+    compile(
+        options,
+        new String[] {
+          """
+          /**
+           * @typedef {{
+           *   onError: (function(string)|undefined),
+           *   filter: function(string):boolean,
+           * }}
+           */
+          let Callbacks;
+
+          /** @param {Callbacks} cb */
+          function run(cb) {
+            if (cb.filter('x') && cb.onError) cb.onError('y');
+          }
+          run({onError: (s) => window['log'](s), filter: (s) => s.length > 0});
+          // An Iterator is a Callbacks.
+          run([].values());
+          """
+        });
+
+    assertThat(lastCompiler.getResult().errors).isEmpty();
+    assertThat(lastCompiler.getRuntimeJsLibManager().getInjectedLibraries())
+        .contains("es6/iterator/filter");
+  }
+
   @Test
   public void testWindowIsTypedEs6() {
     CompilerOptions options = createCompilerOptions();

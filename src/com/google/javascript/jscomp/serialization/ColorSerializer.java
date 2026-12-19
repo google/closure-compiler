@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map.Entry;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
@@ -188,19 +189,20 @@ class ColorSerializer {
           .addAllInstanceType(addColors(color.getInstanceColors()))
           .addAllPrototype(addColors(color.getPrototypes()))
           .setMarkedConstructor(color.isConstructor())
-          .addAllOwnProperty(getOwnPropertyStringPoolOffsets(color))
+          .addAllOwnProperty(getStringPoolOffsets(color.getOwnProperties()))
+          .addAllRequiredProperty(getStringPoolOffsets(color.getRequiredProperties()))
           .setClosureAssert(color.isClosureAssert());
     }
     return typeProtoBuilder.build();
   }
 
-  private ImmutableList<Integer> getOwnPropertyStringPoolOffsets(Color color) {
+  private ImmutableList<Integer> getStringPoolOffsets(Set<String> properties) {
     final ImmutableList.Builder<Integer> builder = ImmutableList.builder();
-    for (String ownProperty : color.getOwnProperties()) {
+    for (String property : properties) {
       // The client code may know that some properties are unused in the AST, so there's no need
       // to serialize them.
-      if (propertyFilter.test(ownProperty)) {
-        builder.add(getStringPoolIndexFn.apply(ownProperty));
+      if (propertyFilter.test(property)) {
+        builder.add(getStringPoolIndexFn.apply(property));
       }
     }
     return builder.build();

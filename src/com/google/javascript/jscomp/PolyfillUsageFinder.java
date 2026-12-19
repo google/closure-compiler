@@ -488,6 +488,12 @@ final class PolyfillUsageFinder {
     if (receiver.isPrimitive()) {
       return true;
     }
+    // A structural type (record type or @record) or object literal type that requires a property
+    // that no Iterator declares cannot hold an Iterator, so it is disjoint from Iterator even though
+    // the structural back-off below would otherwise apply to it.
+    if (requiresPropertyNoIteratorHas(receiver)) {
+      return true;
+    }
     // Back off on invalidating colors that cannot be proven disjoint from Iterator via nominal
     // supertype edges in ColorRegistry:
     // - UNKNOWN (?/*) and TOP_OBJECT (Object), which can hold any runtime object (including an
@@ -519,6 +525,81 @@ final class PolyfillUsageFinder {
     return !hasInSupertypesList(receiver, iteratorColor)
         && !hasInSupertypesList(iteratorColor, receiver);
   }
+
+  /**
+   * Whether `receiver` requires (see {@link Color#getRequiredProperties}) some property that no
+   * Iterator can have.
+   */
+  private boolean requiresPropertyNoIteratorHas(Color receiver) {
+    if (receiver.getRequiredProperties().isEmpty()) {
+      return false;
+    }
+    ImmutableSet<String> iteratorProperties = getPropertiesAnIteratorCanHave();
+    for (String property : receiver.getRequiredProperties()) {
+      if (!iteratorProperties.contains(property)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Returns every property name declared on a color that a runtime Iterator can be an instance of.
+   *
+   * <p>That is, the own properties of Iterator, of all its subtypes (e.g. `class MyIter extends
+   * Iterator`, Generator), of their prototypes, and of all their supertypes (e.g.
+   * Iterator.prototype, Object.prototype, IteratorIterable). Subtypes matter because an instance of
+   * a subclass of Iterator that declares `onError` satisfies a record that requires `onError` and
+   * still inherits the Iterator.prototype helper methods.
+   *
+   * <p>Also includes the names of all Iterator.prototype polyfills, because the polyfills add them
+   * to every Iterator even when the externs do not declare them.
+   */
+  private ImmutableSet<String> getPropertiesAnIteratorCanHave() {
+    if (this.propertiesAnIteratorCanHave != null) {
+      return this.propertiesAnIteratorCanHave;
+    }
+    Color iteratorColor = this.registry.get(StandardColors.ITERATOR_ID);
+
+    // Collect Iterator and all its transitive subtypes.
+    LinkedHashSet<Color> iteratorSubtypes = new LinkedHashSet<>();
+    ArrayDeque<Color> worklist = new ArrayDeque<>();
+    worklist.add(iteratorColor);
+    while (!worklist.isEmpty()) {
+      Color color = worklist.remove();
+      if (iteratorSubtypes.add(color)) {
+        worklist.addAll(this.registry.getDisambiguationSubtypes(color));
+      }
+    }
+
+    // Collect the properties of those colors and of all their transitive supertypes.
+    ImmutableSet.Builder<String> properties = ImmutableSet.builder();
+    this.polyfills.methods.forEach(
+        (name, polyfill) -> {
+          if ("Iterator".equals(getMethodOwner(polyfill.nativeSymbol))) {
+            properties.add(name);
+          }
+        });
+    LinkedHashSet<Color> seen = new LinkedHashSet<>();
+    worklist.addAll(iteratorSubtypes);
+    while (!worklist.isEmpty()) {
+      Color color = worklist.remove();
+      if (!seen.add(color)) {
+        continue;
+      }
+      if (color.isUnion()) {
+        worklist.addAll(color.getUnionElements());
+        continue;
+      }
+      properties.addAll(color.getOwnProperties());
+      worklist.addAll(color.getPrototypes());
+      worklist.addAll(this.registry.getDisambiguationSupertypes(color));
+    }
+    this.propertiesAnIteratorCanHave = properties.build();
+    return this.propertiesAnIteratorCanHave;
+  }
+
+  private @Nullable ImmutableSet<String> propertiesAnIteratorCanHave;
 
   private boolean hasInSupertypesList(Color subCtor, Color superCtor) {
     if (!this.hasInSupertypesListSeenSet.add(subCtor)) {

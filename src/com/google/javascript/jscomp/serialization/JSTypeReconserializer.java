@@ -310,6 +310,9 @@ final class JSTypeReconserializer {
     LinkedHashSet<Integer> instancePointers = new LinkedHashSet<>();
     LinkedHashSet<Integer> prototypePointers = new LinkedHashSet<>();
     LinkedHashSet<Integer> ownProperties = new LinkedHashSet<>();
+    // Intersection of the required properties of every JSType mapped to this color; null until the
+    // first JSType is seen. Stays empty unless every JSType is structural or an object literal.
+    LinkedHashSet<String> requiredProperties = null;
     boolean isClosureAssert = false;
     boolean isConstructor = false;
     boolean isInvalidating = false;
@@ -342,6 +345,13 @@ final class JSTypeReconserializer {
 
       isInvalidating |= this.invalidatingTypes.isInvalidating(objType);
 
+      LinkedHashSet<String> requiredForType = this.getRequiredProperties(objType);
+      if (requiredProperties == null) {
+        requiredProperties = requiredForType;
+      } else {
+        requiredProperties.retainAll(requiredForType);
+      }
+
       /*
        * To support legacy code, property disambiguation never renames properties of enums (e.g. 'A'
        * in '/** @enum * / const E = {A: 0}`). In theory this would be safe to remove if we clean up
@@ -354,6 +364,12 @@ final class JSTypeReconserializer {
         ObjectTypeProto.newBuilder()
             .addAllInstanceType(instancePointers)
             .addAllOwnProperty(ownProperties)
+            .addAllRequiredProperty(
+                requiredProperties == null
+                    ? ImmutableList.of()
+                    : requiredProperties.stream()
+                        .map(this.stringPoolBuilder::put)
+                        .collect(toImmutableList()))
             .addAllPrototype(prototypePointers)
             .setClosureAssert(isClosureAssert)
             .setIsInvalidating(isInvalidating)
@@ -362,6 +378,49 @@ final class JSTypeReconserializer {
             .setUuid(seen.colorId.asByteString())
             .build();
     return TypeProto.newBuilder().setObject(objectProto).build();
+  }
+
+  /**
+   * Returns the names of the properties that every value of the given type must have, for
+   * structural types (record types, @record instance types and @record prototypes) and anonymous
+   * object literal types. Follows the same rule as structural subtyping in the type checker: a
+   * property is optional if and only if its declared type includes undefined.
+   *
+   * <p>Returns an empty set for every other type, and omits properties inherited from Object, which
+   * every object has.
+   */
+  private LinkedHashSet<String> getRequiredProperties(ObjectType objType) {
+    LinkedHashSet<String> required = new LinkedHashSet<>();
+    if (objType.isFunctionType() || objType.isEnumType()) {
+      return required;
+    }
+    ObjectType objectType = this.registry.getNativeObjectType(JSTypeNative.OBJECT_TYPE);
+    final boolean isEligible;
+    if (objType.isFunctionPrototypeType()) {
+      // The prototype of a @record, e.g. the receiver of the `Foo.prototype.bar;` declaration.
+      FunctionType owner = objType.getOwnerFunction();
+      isEligible = owner != null && owner.isStructuralInterface();
+    } else {
+      // Anonymous object types come from object literals (and namespaces), which inherit directly
+      // from Object.prototype. They share a color with record types that have the same property
+      // names, so they need required properties too for that color to have any.
+      isEligible =
+          objType.isStructuralType()
+              || (objType.isLiteralObject() && objectType.equals(objType.getImplicitPrototype()));
+    }
+    if (!isEligible) {
+      return required;
+    }
+    for (String name : objType.getPropertyNames()) {
+      if (!this.shouldPropagatePropertyName.test(name) || objectType.hasProperty(name)) {
+        continue;
+      }
+      JSType propType = objType.getPropertyType(name);
+      if (propType != null && !propType.isExplicitlyVoidable()) {
+        required.add(name);
+      }
+    }
+    return required;
   }
 
   /**

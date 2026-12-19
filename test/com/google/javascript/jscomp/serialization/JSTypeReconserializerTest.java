@@ -62,11 +62,13 @@ public final class JSTypeReconserializerTest extends CompilerTestCase {
       ObjectTypeProto.getDescriptor().findFieldByName("uuid");
   private static final FieldDescriptor OBJECT_PROPERTIES =
       ObjectTypeProto.getDescriptor().findFieldByName("own_property");
+  private static final FieldDescriptor OBJECT_REQUIRED_PROPERTIES =
+      ObjectTypeProto.getDescriptor().findFieldByName("required_property");
   private static final FieldDescriptor IS_INVALIDATING =
       ObjectTypeProto.getDescriptor().findFieldByName("is_invalidating");
 
   private static final ImmutableList<FieldDescriptor> BRITTLE_TYPE_FIELDS =
-      ImmutableList.of(OBJECT_UUID, OBJECT_PROPERTIES);
+      ImmutableList.of(OBJECT_UUID, OBJECT_PROPERTIES, OBJECT_REQUIRED_PROPERTIES);
 
   @Override
   @Before
@@ -419,8 +421,91 @@ public final class JSTypeReconserializerTest extends CompilerTestCase {
                 .setObject(
                     ObjectTypeProto.newBuilder()
                         .setIsInvalidating(true)
-                        .addOwnProperty(findInStringPool("x")))
+                        .addOwnProperty(findInStringPool("x"))
+                        .addRequiredProperty(findInStringPool("x")))
                 .build());
+  }
+
+  @Test
+  public void serializesRequiredPropertiesOfRecordTypes() {
+    TypePool typePool =
+        compileToTypePool(
+            """
+            /** @param {{x: string, y: (number|undefined), z: ?}} r */
+            function f(r) {
+              REC: r;
+            }
+            """);
+
+    // `y` is optional because its type includes undefined.
+    assertThat(getRequiredPropertiesForLabel(typePool, "REC"))
+        .containsExactly(findInStringPool("x"), findInStringPool("z"));
+  }
+
+  @Test
+  public void serializesRequiredPropertiesOfObjectLiterals() {
+    TypePool typePool = compileToTypePool("LIT: ({a: 0, b: undefined});");
+
+    assertThat(getRequiredPropertiesForLabel(typePool, "LIT"))
+        .containsExactly(findInStringPool("a"));
+  }
+
+  @Test
+  public void serializesRequiredPropertiesOfStructuralInterfaces() {
+    TypePool typePool =
+        compileToTypePool(
+            """
+            /** @record */
+            function Base() {}
+            /** @type {string} */
+            Base.prototype.a;
+
+            /** @record @extends {Base} */
+            function Rec() {}
+            /** @type {number} */
+            Rec.prototype.b;
+            /** @type {(number|undefined)} */
+            Rec.prototype.c;
+
+            let /** !Rec */ rec;
+            REC: rec;
+            REC_PROTOTYPE: Rec.prototype;
+            """);
+
+    assertThat(getRequiredPropertiesForLabel(typePool, "REC"))
+        .containsExactly(findInStringPool("a"), findInStringPool("b"));
+    assertThat(getRequiredPropertiesForLabel(typePool, "REC_PROTOTYPE"))
+        .containsExactly(findInStringPool("a"), findInStringPool("b"));
+  }
+
+  @Test
+  public void doesNotSerializeRequiredPropertiesOfNominalTypes() {
+    TypePool typePool =
+        compileToTypePool(
+            """
+            /** @interface */
+            function Iface() {}
+            /** @type {string} */
+            Iface.prototype.a;
+
+            class Foo {
+              constructor() {
+                /** @type {string} */
+                this.b = '';
+              }
+            }
+
+            let /** !Iface */ iface;
+            IFACE: iface;
+            FOO: new Foo();
+            """);
+
+    assertThat(getRequiredPropertiesForLabel(typePool, "IFACE")).isEmpty();
+    assertThat(getRequiredPropertiesForLabel(typePool, "FOO")).isEmpty();
+  }
+
+  private List<Integer> getRequiredPropertiesForLabel(TypePool typePool, String label) {
+    return typePool.getType(trimOffset(pointerForLabel(label))).getObject().getRequiredPropertyList();
   }
 
   @Test
@@ -482,7 +567,8 @@ public final class JSTypeReconserializerTest extends CompilerTestCase {
                         .setObject(
                             ObjectTypeProto.newBuilder()
                                 .setIsInvalidating(true)
-                                .addOwnProperty(findInStringPool("f")))
+                                .addOwnProperty(findInStringPool("f"))
+                                .addRequiredProperty(findInStringPool("f")))
                         .build())
                 .build());
   }
