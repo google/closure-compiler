@@ -52,6 +52,23 @@ public final class DiagnosticToSuppressionMapperTest {
   }
 
   @Test
+  public void createSuppressionMap_filtersHintsBeforeChoosingTheMostTargetedGroup() {
+    DiagnosticType shared = DiagnosticType.warning("JSC_SHARED", "shared");
+    DiagnosticType other = DiagnosticType.warning("JSC_OTHER", "other");
+    DiagnosticGroup narrow = new DiagnosticGroup("narrow", shared);
+    DiagnosticGroup eligible =
+        new DiagnosticGroup("eligible", /* showSuppressionHint= */ true, shared, other);
+    DiagnosticToSuppressionMapper mapper =
+        new DiagnosticToSuppressionMapper(
+            ImmutableSet.of("narrow", "eligible"),
+            ImmutableMap.of("narrow", narrow, "eligible", eligible));
+
+    assertThat(mapper.createSuppressionMap(/* hintsOnly= */ true))
+        .containsEntry(shared.key, "eligible");
+    assertThat(mapper.createSuppressionMap()).containsEntry(shared.key, "narrow");
+  }
+
+  @Test
   public void createSuppressionMap_choosesArbitrarySuppressionGivenMultiple() {
     final DiagnosticType testError = DiagnosticType.error("JSC_TEST_ERROR", "testing");
     ImmutableMap<String, DiagnosticGroup> diagnosticGroups =

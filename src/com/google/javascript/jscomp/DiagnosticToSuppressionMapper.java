@@ -58,6 +58,10 @@ public final class DiagnosticToSuppressionMapper {
 
   @VisibleForTesting
   ImmutableSortedMap<String, String> createSuppressionMap() {
+    return createSuppressionMap(/* hintsOnly= */ false);
+  }
+
+  ImmutableSortedMap<String, String> createSuppressionMap(boolean hintsOnly) {
     Set<String> validSuppressions = new HashSet<>(this.validSuppressions);
     // deprecated in favor of "visibility"
     validSuppressions.remove("accessControls");
@@ -72,6 +76,9 @@ public final class DiagnosticToSuppressionMapper {
       }
 
       DiagnosticGroup group = entry.getValue();
+      if (hintsOnly && !group.shouldShowSuppressionHint()) {
+        continue;
+      }
       for (DiagnosticType diagnosticType : group.getTypes()) {
         diagnosticToSuppression.merge(diagnosticType, suppression, this::preferMoreTargetedGroup);
       }
