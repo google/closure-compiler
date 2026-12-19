@@ -2131,6 +2131,35 @@ public final class SymbolTableTest {
     assertThat(xIterated.get(3).getDeclarationNode().getLineno()).isEqualTo(3);
   }
 
+  @Test
+  public void testPropertyScopeTypedefEvaluatesWithTopScope() {
+    String input =
+        """
+        /** @const {number} */
+        var topScopeVal = 1;
+        /** @const */
+        var ns = {};
+        /** @typedef {typeof topScopeVal} */
+        ns.TopScopeTypedef;
+        /** @typedef {{val: typeof topScopeVal}} */
+        ns.RecordTypedef;
+        """;
+    SymbolTable table = createSymbolTable(input);
+
+    Symbol ns = getGlobalVar(table, "ns");
+    assertThat(ns).isNotNull();
+    SymbolScope nsScope = ns.getPropertyScope();
+    assertThat(nsScope).isNotNull();
+
+    Symbol topTypedef = nsScope.getSlot("TopScopeTypedef");
+    assertThat(topTypedef).isNotNull();
+    assertThat(topTypedef.getType().toString()).isEqualTo("number");
+
+    Symbol recordTypedef = nsScope.getSlot("RecordTypedef");
+    assertThat(recordTypedef).isNotNull();
+    assertThat(recordTypedef.getType().toString()).isEqualTo("{val: number}");
+  }
+
   private SymbolTable createSymbolTableWithDefaultExterns(String input) {
     return createSymbolTable(input, CompilerTypeTestCase.DEFAULT_EXTERNS);
   }
