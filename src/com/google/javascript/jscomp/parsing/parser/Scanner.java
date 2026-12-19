@@ -1022,7 +1022,7 @@ public class Scanner {
           // warning if there are no errors, but continue scanning.
           SkipTemplateCharactersResult newError = skipTemplateLiteralEscapeSequence();
           if (newError != null) {
-            if (!result.hasMessage() || (!result.hasError() && newError.hasError())) {
+            if (!result.hasError() && (!result.hasMessage() || newError.hasError())) {
               result = newError;
             }
           }
@@ -1031,7 +1031,7 @@ public class Scanner {
           if (peekChar(1) == '{') {
             return result;
           }
-          // Fall through.
+        // Fall through.
         default:
           nextChar();
       }
@@ -1045,7 +1045,10 @@ public class Scanner {
     nextChar();
     if (isAtEnd()) {
       reportError("Unterminated template literal escape sequence");
-      return null;
+      // The error is already reported above, so leave errorMessage null to avoid reporting it a
+      // second time in Parser.reportTemplateErrorIfPresent, while setting ErrorLevel.ERROR so
+      // IRFactory leaves the cooked string null in KEEP_GOING mode.
+      return createSkipTemplateCharactersResult(null, ErrorLevel.ERROR);
     }
     if (isLineTerminator(peekChar())) {
       skipLineTerminator();

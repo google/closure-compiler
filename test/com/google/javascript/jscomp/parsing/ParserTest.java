@@ -23,7 +23,6 @@ import static com.google.javascript.jscomp.parsing.Config.StrictMode.STRICT;
 import static com.google.javascript.jscomp.parsing.JsDocInfoParser.BAD_TYPE_WIKI_LINK;
 import static com.google.javascript.jscomp.parsing.parser.testing.FeatureSetSubject.assertFS;
 import static com.google.javascript.rhino.testing.NodeSubject.assertNode;
-import static org.junit.Assert.assertThrows;
 
 import com.google.common.collect.ImmutableList;
 import com.google.errorprone.annotations.CanIgnoreReturnValue;
@@ -5505,15 +5504,8 @@ public final class ParserTest extends BaseJSTypeTestCase {
     parseError("var i = \'Js\\u{}ompiler\'", "Empty unicode escape");
     parseError("var i = \'\\u{345", "Hex digit expected");
     parseError("var i = \'\\u{110000}\'", "Undefined Unicode code-point");
-    // TODO(b/597783598): should report "Undefined Unicode code-point" instead of throwing.
-    for (String input : ImmutableList.of("var i = '\\u{100000000}'", "var i = '\\u{111111111}'")) {
-      RuntimeException overflowException =
-          assertThrows(RuntimeException.class, () -> parseIgnoringErrors(input));
-      assertWithMessage("input: %s", input)
-          .that(overflowException)
-          .hasCauseThat()
-          .isInstanceOf(NumberFormatException.class);
-    }
+    parseError("var i = '\\u{100000000}'", "Undefined Unicode code-point");
+    parseError("var i = '\\u{111111111}'", "Undefined Unicode code-point");
   }
 
   @Test
@@ -5524,68 +5516,103 @@ public final class ParserTest extends BaseJSTypeTestCase {
     parseError("var i = `Js\\u{}ompiler`", "Empty unicode escape");
     parseError("var i = `\\u{345`", "Hex digit expected");
     parseError("var i = `\\u{110000}`", "Undefined Unicode code-point");
-    // TODO(b/597783598): should report "Undefined Unicode code-point" instead of throwing.
-    for (String input : ImmutableList.of("var i = `\\u{100000000}`", "var i = `\\u{111111111}`")) {
-      RuntimeException overflowException =
-          assertThrows(RuntimeException.class, () -> parseIgnoringErrors(input));
-      assertWithMessage("input: %s", input)
-          .that(overflowException)
-          .hasCauseThat()
-          .isInstanceOf(NumberFormatException.class);
-    }
+    parseError("var i = `\\u{100000000}`", "Undefined Unicode code-point");
+    parseError("var i = `\\u{111111111}`", "Undefined Unicode code-point");
   }
 
   @Test
   public void testMalformedStringEscapes_ideMode() {
     isIdeMode = true;
-    // TODO(b/597783598): unterminated string without escapes currently strips its last character.
     Node unterminatedNoEscape = parseError("\"abc", "Unterminated string literal");
-    assertThat(unterminatedNoEscape.getFirstFirstChild().getString()).isEqualTo("ab");
+    assertThat(unterminatedNoEscape.getFirstFirstChild().getString()).isEqualTo("abc");
 
-    // TODO(b/597783598): KEEP_GOING mode should recover on malformed string escapes and
-    // unterminated strings instead of throwing from IRFactory.normalizeString.
-    ImmutableList<String> outOfBoundsInputs =
-        ImmutableList.of(
-            "'\\x'",
-            "\"\\x1\"",
-            "\"\\xZZ\"",
-            "\"\\u\"",
-            "\"\\u12\"",
-            "\"\\uZZZZ\"",
-            "\"\\u{12\"",
-            "\"\\u{12",
-            "\"\\u{}\"",
-            "\"a\\",
-            "\"\\\"",
-            "\"",
-            "({ \"\\x\": 1 })");
-    for (String input : outOfBoundsInputs) {
-      RuntimeException e =
-          assertThrows(
-              "Expected RuntimeException for: " + input,
-              RuntimeException.class,
-              () -> parseIgnoringErrors(input));
-      assertWithMessage("input: %s", input)
-          .that(e)
-          .hasCauseThat()
-          .isInstanceOf(IndexOutOfBoundsException.class);
-    }
+    Node truncatedHex =
+        parseError(
+            "'\\x'", "Hex digit expected", "Unterminated string literal", SEMICOLON_EXPECTED);
+    assertThat(truncatedHex.getFirstFirstChild().getString()).isEqualTo("\\x");
 
-    // TODO(b/597783598): KEEP_GOING mode should recover on non-hex/overflow braced unicode escapes
-    // instead of throwing NumberFormatException.
-    ImmutableList<String> numberFormatInputs =
-        ImmutableList.of("\"\\u{g}\"", "\"\\u{100000000}\"", "\"\\u{111111111}\"");
-    for (String input : numberFormatInputs) {
-      RuntimeException e =
-          assertThrows(
-              "Expected RuntimeException for: " + input,
-              RuntimeException.class,
-              () -> parseIgnoringErrors(input));
-      assertWithMessage("input: %s", input)
-          .that(e)
-          .hasCauseThat()
-          .isInstanceOf(NumberFormatException.class);
-    }
+    Node singleHexDigit =
+        parseError(
+            "\"\\x1\"", "Hex digit expected", "Unterminated string literal", SEMICOLON_EXPECTED);
+    assertThat(singleHexDigit.getFirstFirstChild().getString()).isEqualTo("\\x1");
+
+    assertThat(
+            parseError(
+                "\"\\xZZ\"",
+                "Hex digit expected",
+                SEMICOLON_EXPECTED,
+                "Unterminated string literal",
+                SEMICOLON_EXPECTED))
+        .isNotNull();
+    assertThat(
+            parseError(
+                "\"\\u\"", "Hex digit expected", "Unterminated string literal", SEMICOLON_EXPECTED))
+        .isNotNull();
+    assertThat(
+            parseError(
+                "\"\\u12\"",
+                "Hex digit expected",
+                "Unterminated string literal",
+                SEMICOLON_EXPECTED))
+        .isNotNull();
+    assertThat(
+            parseError(
+                "\"\\uZZZZ\"",
+                "Hex digit expected",
+                SEMICOLON_EXPECTED,
+                "Unterminated string literal",
+                SEMICOLON_EXPECTED))
+        .isNotNull();
+
+    Node unterminatedBraced = parseError("\"\\u{12\"", "Hex digit expected");
+    assertThat(unterminatedBraced.getFirstFirstChild().getString()).isEqualTo("\\u{12");
+
+    Node eofBraced = parseError("\"\\u{12", "Hex digit expected");
+    assertThat(eofBraced.getFirstFirstChild().getString()).isEqualTo("\\u{12");
+
+    assertThat(
+            parseError(
+                "\"\\u{}\"",
+                "Empty unicode escape",
+                "primary expression expected",
+                "Unterminated string literal",
+                SEMICOLON_EXPECTED))
+        .isNotNull();
+    assertThat(
+            parseError(
+                "\"\\u{g}\"",
+                "Hex digit expected",
+                "primary expression expected",
+                "Unterminated string literal",
+                SEMICOLON_EXPECTED))
+        .isNotNull();
+
+    Node trailingBackslash = parseError("\"a\\", "Unterminated string literal escape sequence");
+    assertThat(trailingBackslash.getFirstFirstChild().getString()).isEqualTo("a\\");
+
+    Node escapedQuoteAtEof = parseError("\"\\\"", "Unterminated string literal");
+    assertThat(escapedQuoteAtEof.getFirstFirstChild().getString()).isEqualTo("\"");
+
+    Node emptyUnterminated = parseError("\"", "Unterminated string literal");
+    assertThat(emptyUnterminated.getFirstFirstChild().getString()).isEmpty();
+
+    Node objectKeyScript =
+        parseError(
+            "({ \"\\x\": 1 })",
+            "Hex digit expected",
+            "Unterminated string literal",
+            "':' expected",
+            "'}' expected",
+            "')' expected");
+    Node objectKey = objectKeyScript.getFirstFirstChild().getFirstChild();
+    assertNode(objectKey).hasType(Token.STRING_KEY);
+    assertThat(objectKey.getString()).isEqualTo("\\x");
+
+    Node wrapToZeroOverflow = parseError("\"\\u{100000000}\"", "Undefined Unicode code-point");
+    assertThat(wrapToZeroOverflow.getFirstFirstChild().getString()).isEqualTo("\\u{100000000}");
+
+    Node largeOverflow = parseError("\"\\u{111111111}\"", "Undefined Unicode code-point");
+    assertThat(largeOverflow.getFirstFirstChild().getString()).isEqualTo("\\u{111111111}");
   }
 
   @Test
@@ -5594,15 +5621,9 @@ public final class ParserTest extends BaseJSTypeTestCase {
     parseError("`foo\\", "Unterminated template literal escape sequence");
     parseError("tag`foo\\", "Unterminated template literal escape sequence");
 
-    // TODO(b/597783598): trailing backslash at EOF currently leaves ErrorLevel unset, so an
-    // earlier warning on the same template chunk is still reported in STOP_AFTER_ERROR mode.
-    TestErrorReporter warningThenTrailingReporter =
-        new TestErrorReporter()
-            .expectAllWarnings("Unnecessary escape: '\\a' is equivalent to just 'a'")
-            .expectAllErrors("Unterminated template literal escape sequence");
-    StaticSourceFile file = new SimpleSourceFile("input", SourceKind.STRONG);
-    ParserRunner.parse(file, "`\\afoo\\", createConfig(), warningThenTrailingReporter);
-    warningThenTrailingReporter.verifyHasEncounteredAllWarningsAndErrors();
+    // Trailing backslash at EOF marks ErrorLevel.ERROR, suppressing an earlier warning on the same
+    // template chunk in STOP_AFTER_ERROR mode.
+    parseError("`\\afoo\\", "Unterminated template literal escape sequence");
 
     isIdeMode = true;
 
@@ -5636,21 +5657,47 @@ public final class ParserTest extends BaseJSTypeTestCase {
     assertThat(taggedPriorErrorString.getCookedString()).isNull();
     assertThat(taggedPriorErrorString.getRawString()).isEqualTo("\\x1zoo\\");
 
-    // TODO(b/597783598): trailing backslash at EOF in template literals should set
-    // ErrorLevel.ERROR so KEEP_GOING mode recovers with cooked == null instead of throwing.
-    ImmutableList<String> trailingBackslashInputs =
-        ImmutableList.of("`foo\\", "tag`foo\\", "`\\afoo\\", "`a${x}foo\\");
-    for (String input : trailingBackslashInputs) {
-      RuntimeException e =
-          assertThrows(
-              "Expected RuntimeException for: " + input,
-              RuntimeException.class,
-              () -> parseIgnoringErrors(input));
-      assertWithMessage("input: %s", input)
-          .that(e)
-          .hasCauseThat()
-          .isInstanceOf(IndexOutOfBoundsException.class);
-    }
+    Node untaggedScript =
+        parseError(
+            "`foo\\",
+            "Unterminated template literal escape sequence",
+            "Unterminated template literal");
+    Node untaggedString = untaggedScript.getFirstFirstChild().getFirstChild();
+    assertNode(untaggedString).hasType(Token.TEMPLATELIT_STRING);
+    assertThat(untaggedString.getCookedString()).isNull();
+    assertThat(untaggedString.getRawString()).isEqualTo("foo\\");
+
+    Node taggedScript =
+        parseError(
+            "tag`foo\\",
+            "Unterminated template literal escape sequence",
+            "Unterminated template literal");
+    Node taggedTemplateLit = taggedScript.getFirstFirstChild();
+    assertNode(taggedTemplateLit).hasType(Token.TAGGED_TEMPLATELIT);
+    Node taggedString = taggedTemplateLit.getSecondChild().getFirstChild();
+    assertNode(taggedString).hasType(Token.TEMPLATELIT_STRING);
+    assertThat(taggedString.getCookedString()).isNull();
+    assertThat(taggedString.getRawString()).isEqualTo("foo\\");
+
+    Node warningThenTrailingScript =
+        parseError(
+            "`\\afoo\\",
+            "Unterminated template literal escape sequence",
+            "Unterminated template literal");
+    Node warningThenTrailingString = warningThenTrailingScript.getFirstFirstChild().getFirstChild();
+    assertNode(warningThenTrailingString).hasType(Token.TEMPLATELIT_STRING);
+    assertThat(warningThenTrailingString.getCookedString()).isNull();
+    assertThat(warningThenTrailingString.getRawString()).isEqualTo("\\afoo\\");
+
+    Node multiPartTailScript =
+        parseError(
+            "`a${x}foo\\",
+            "Unterminated template literal escape sequence",
+            "Unterminated template literal");
+    Node multiPartTailString = multiPartTailScript.getFirstFirstChild().getLastChild();
+    assertNode(multiPartTailString).hasType(Token.TEMPLATELIT_STRING);
+    assertThat(multiPartTailString.getCookedString()).isNull();
+    assertThat(multiPartTailString.getRawString()).isEqualTo("foo\\");
   }
 
   @Test
@@ -9333,14 +9380,6 @@ console.log(new X(1));
 
   private static Node regex(String regex, String flag) {
     return new Node(Token.REGEXP, Node.newString(regex), Node.newString(flag));
-  }
-
-  private void parseIgnoringErrors(String source) {
-    ParserRunner.parse(
-        new SimpleSourceFile("input", SourceKind.STRONG),
-        source,
-        createConfig(),
-        new TestErrorReporter());
   }
 
   /**

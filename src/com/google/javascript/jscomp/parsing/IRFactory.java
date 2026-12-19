@@ -3980,16 +3980,23 @@ class IRFactory {
     }
 
     int start = templateLiteral ? 0 : 1; // skip the leading quote
-    int cur = value.indexOf('\\');
+    int cur = value.indexOf('\\', start);
     if (cur == -1) {
       // short circuit no escapes.
-      return templateLiteral ? value : value.substring(1, value.length() - 1);
+      return templateLiteral ? value : value.substring(start, stringEnd(value, start));
     }
     StringBuilder result = new StringBuilder();
     while (cur != -1) {
       result.append(value, start, cur);
 
       cur += 1; // skip the escape char.
+      if (cur >= value.length()) {
+        // Malformed trailing backslash (already reported by Scanner in KEEP_GOING mode).
+        checkState(config.runMode() == Config.RunMode.KEEP_GOING);
+        result.append('\\');
+        start = cur;
+        break;
+      }
       char c = value.charAt(cur);
       switch (c) {
         case 'b':
@@ -4063,43 +4070,66 @@ class IRFactory {
 
           break;
         case 'x':
-          result.append(
-              (char) (hexdigit(value.charAt(cur + 1)) * 0x10 + hexdigit(value.charAt(cur + 2))));
-          cur += 2;
+          int hexValue = parseFixedHexEscape(value, cur + 1, 2);
+          if (hexValue >= 0) {
+            result.append((char) hexValue);
+            cur += 2;
+          } else {
+            // Malformed hex escape (already reported by Scanner in KEEP_GOING mode).
+            checkState(config.runMode() == Config.RunMode.KEEP_GOING);
+            result.append("\\x");
+          }
           break;
         case 'u':
-          int escapeEnd;
-          String hexDigits;
-          if (value.charAt(cur + 1) != '{') {
-            // Simple escape with exactly four hex digits: \\uXXXX
-            escapeEnd = cur + 5;
-            hexDigits = value.substring(cur + 1, escapeEnd);
-          } else {
+          if (cur + 1 < value.length() && value.charAt(cur + 1) == '{') {
             // Escape with braces can have any number of hex digits: \\u{XXXXXXX}
-            escapeEnd = cur + 2;
-            while (isHexDigit(value.charAt(escapeEnd))) {
+            int escapeEnd = cur + 2;
+            int codePointValue = 0;
+            while (escapeEnd < value.length()) {
+              int digit = hexDigitValue(value.charAt(escapeEnd));
+              if (digit < 0) {
+                break;
+              }
+              if (codePointValue <= 0x10ffff) {
+                codePointValue = (codePointValue << 4) + digit;
+              }
               escapeEnd++;
             }
-            hexDigits = value.substring(cur + 2, escapeEnd);
-            escapeEnd++;
-          }
-          int codePointValue = parseInt(hexDigits, 0x10);
-          if (codePointValue > 0x10ffff) {
-            errorReporter.error(
-                "Undefined Unicode code-point",
-                sourceName,
-                lineno(token.location.start),
-                charno(token.location.start));
+            if (escapeEnd == cur + 2
+                || escapeEnd >= value.length()
+                || value.charAt(escapeEnd) != '}') {
+              // Malformed braced unicode escape (already reported by Scanner in KEEP_GOING mode).
+              checkState(config.runMode() == Config.RunMode.KEEP_GOING);
+              result.append("\\u");
+            } else if (codePointValue > 0x10ffff) {
+              errorReporter.error(
+                  "Undefined Unicode code-point",
+                  sourceName,
+                  lineno(token.location.start),
+                  charno(token.location.start));
 
-            // Compilation should stop, but we should finish the string and find more errors.
-            // These appends are just to have a placeholder for the errored normalization.
-            result.append("\\u{");
-            result.append(hexDigits);
-            result.append("}");
+              // Compilation should stop, but we should finish the string and find more errors.
+              // These appends are just to have a placeholder for the errored normalization.
+              result.append("\\u{");
+              result.append(value, cur + 2, escapeEnd);
+              result.append("}");
+              cur = escapeEnd;
+            } else {
+              result.append(Character.toChars(codePointValue));
+              cur = escapeEnd;
+            }
           } else {
-            result.append(Character.toChars(codePointValue));
+            // Simple escape with exactly four hex digits: \\uXXXX
+            int codeUnit = parseFixedHexEscape(value, cur + 1, 4);
+            if (codeUnit >= 0) {
+              result.append((char) codeUnit);
+              cur += 4;
+            } else {
+              // Malformed unicode escape (already reported by Scanner in KEEP_GOING mode).
+              checkState(config.runMode() == Config.RunMode.KEEP_GOING);
+              result.append("\\u");
+            }
           }
-          cur = escapeEnd - 1;
           break;
         case '\'':
         case '"':
@@ -4112,9 +4142,33 @@ class IRFactory {
       cur = value.indexOf('\\', start);
     }
     // skip the trailing quote.
-    result.append(value, start, templateLiteral ? value.length() : value.length() - 1);
+    result.append(value, start, templateLiteral ? value.length() : stringEnd(value, start));
 
     return result.toString();
+  }
+
+  private int stringEnd(String value, int start) {
+    // Strip a matching closing quote when the string literal was terminated.
+    if (start < value.length() && value.charAt(value.length() - 1) == value.charAt(0)) {
+      return value.length() - 1;
+    }
+    checkState(config.runMode() == Config.RunMode.KEEP_GOING);
+    return value.length();
+  }
+
+  private static int parseFixedHexEscape(String value, int offset, int length) {
+    if (offset + length > value.length()) {
+      return -1;
+    }
+    int result = 0;
+    for (int i = 0; i < length; i++) {
+      int digit = hexDigitValue(value.charAt(offset + i));
+      if (digit < 0) {
+        return -1;
+      }
+      result = (result << 4) | digit;
+    }
+    return result;
   }
 
   boolean isSupportedForInputLanguageMode(Feature feature) {
@@ -4275,11 +4329,7 @@ class IRFactory {
     throw new IllegalStateException("unexpected: " + c);
   }
 
-  private static boolean isHexDigit(char c) {
-    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
-  }
-
-  private static int hexdigit(char c) {
+  private static int hexDigitValue(char c) {
     return switch (c) {
       case '0' -> 0;
       case '1' -> 1;
@@ -4297,8 +4347,16 @@ class IRFactory {
       case 'd', 'D' -> 13;
       case 'e', 'E' -> 14;
       case 'f', 'F' -> 15;
-      default -> throw new IllegalStateException("unexpected: " + c);
+      default -> -1;
     };
+  }
+
+  private static int hexdigit(char c) {
+    int digit = hexDigitValue(c);
+    if (digit < 0) {
+      throw new IllegalStateException("unexpected: " + c);
+    }
+    return digit;
   }
 
   static Token transformBooleanTokenType(TokenType token) {
