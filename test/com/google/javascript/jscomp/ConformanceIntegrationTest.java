@@ -60,6 +60,45 @@ public class ConformanceIntegrationTest {
         .isEqualTo(CheckConformance.CONFORMANCE_VIOLATION);
   }
 
+  @Test
+  public void typeBasedRules_whenCheckTypesDiagnosticGroupIsOff() {
+    CompilerOptions options = createCompilerOptionsWithConfig(TYPE_BASED_CONFORMANCE);
+    options.setCheckTypes(true);
+    options.setWarningLevel(DiagnosticGroups.CHECK_TYPES, CheckLevel.OFF);
+
+    Compiler compiler = runChecks(options, TYPE_BASED_EXTERNS, TYPE_BASED_INPUT);
+
+    assertThat(options.getCheckTypes()).isFalse();
+    assertThat(compiler.getErrors()).isEmpty();
+    assertThat(compiler.hasTypeCheckingRun()).isFalse();
+    assertThat(compiler.hasOptimizationColors()).isFalse();
+    // TODO(b/597810086): inferTypes should run when conformance configs are configured, so
+    // hasTypeInferenceRun() should be true and all 3 type-based conformance rules should report
+    // violations without emitting CHECK_TYPES warnings.
+    assertThat(options.getInferTypes()).isFalse();
+    assertThat(compiler.hasTypeInferenceRun()).isFalse();
+    assertThat(compiler.getWarnings()).isEmpty();
+  }
+
+  @Test
+  public void typeBasedRules_whenSetCheckTypesIsFalse() {
+    CompilerOptions options = createCompilerOptionsWithConfig(TYPE_BASED_CONFORMANCE);
+    options.setCheckTypes(false);
+
+    Compiler compiler = runChecks(options, TYPE_BASED_EXTERNS, TYPE_BASED_INPUT);
+
+    assertThat(options.getCheckTypes()).isFalse();
+    assertThat(compiler.getErrors()).isEmpty();
+    assertThat(compiler.hasTypeCheckingRun()).isFalse();
+    assertThat(compiler.hasOptimizationColors()).isFalse();
+    // TODO(b/597810086): inferTypes should run when conformance configs are configured, so
+    // hasTypeInferenceRun() should be true and all 3 type-based conformance rules should report
+    // violations without emitting CHECK_TYPES warnings.
+    assertThat(options.getInferTypes()).isFalse();
+    assertThat(compiler.hasTypeInferenceRun()).isFalse();
+    assertThat(compiler.getWarnings()).isEmpty();
+  }
+
   private static final String DEFAULT_CONFORMANCE =
       """
       requirement: {
@@ -69,13 +108,63 @@ public class ConformanceIntegrationTest {
       }
       """;
 
+  private static final String TYPE_BASED_CONFORMANCE =
+      """
+      requirement: {
+        type: BANNED_PROPERTY
+        value: 'Foo.prototype.bad'
+        error_message: 'Foo.prototype.bad is not allowed'
+      }
+      requirement: {
+        type: RESTRICTED_NAME_CALL
+        value: 'restrictedFn:function(number)'
+        error_message: 'restrictedFn requires a number argument'
+      }
+      requirement: {
+        type: CUSTOM
+        java_class: 'com.google.javascript.jscomp.ConformanceRules$BanNullDeref'
+        error_message: 'null deref is not allowed'
+      }
+      """;
+
+  private static final String TYPE_BASED_EXTERNS =
+      """
+      /** @constructor */
+      function Foo() {}
+      /** @type {number} */
+      Foo.prototype.bad;
+      /** @type {number} */
+      Foo.prototype.ok;
+      /** @param {*} x */
+      function restrictedFn(x) {}
+      """;
+
+  private static final String TYPE_BASED_INPUT =
+      """
+      /**
+       * @param {!Foo} foo
+       * @param {?Foo} maybeFoo
+       */
+      function use(foo, maybeFoo) {
+        foo.bad;
+        maybeFoo.ok;
+        restrictedFn('not a number');
+        /** @type {number} */
+        const mismatched = 'not a number';
+      }
+      """;
+
   private static CompilerOptions createCompilerOptions() {
+    return createCompilerOptionsWithConfig(DEFAULT_CONFORMANCE);
+  }
+
+  private static CompilerOptions createCompilerOptionsWithConfig(String conformanceConfig) {
     CompilerOptions options = new CompilerOptions();
     options.setClosurePass(true);
     options.setCheckTypes(true);
     ConformanceConfig.Builder builder = ConformanceConfig.newBuilder();
     try {
-      TextFormat.merge(DEFAULT_CONFORMANCE, builder);
+      TextFormat.merge(conformanceConfig, builder);
     } catch (ParseException e) {
       throw new RuntimeException(e);
     }
@@ -84,11 +173,19 @@ public class ConformanceIntegrationTest {
   }
 
   private static Compiler runChecks(CompilerOptions options, String input) {
+    return runChecks(options, /* externs= */ "", input);
+  }
+
+  private static Compiler runChecks(CompilerOptions options, String externs, String input) {
     Compiler compiler = new Compiler();
 
     compiler.setPassConfig(new ConformancePassConfig(new DefaultPassConfig(options)));
     compiler.init(
-        ImmutableList.of(), ImmutableList.of(SourceFile.fromCode("test.js", input)), options);
+        externs.isEmpty()
+            ? ImmutableList.of()
+            : ImmutableList.of(SourceFile.fromCode("externs.js", externs)),
+        ImmutableList.of(SourceFile.fromCode("test.js", input)),
+        options);
     compiler.parseForCompilation();
     assertThat(compiler.getWarnings()).isEmpty();
     assertThat(compiler.getErrors()).isEmpty();

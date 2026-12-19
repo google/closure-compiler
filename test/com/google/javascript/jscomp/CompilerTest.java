@@ -40,6 +40,7 @@ import com.google.debugging.sourcemap.proto.Mapping.OriginalMapping;
 import com.google.debugging.sourcemap.proto.Mapping.OriginalMapping.Precision;
 import com.google.javascript.jscomp.Compiler.ScriptNodeLicensesOnlyTracker;
 import com.google.javascript.jscomp.CompilerOptions.DevMode;
+import com.google.javascript.jscomp.CompilerOptions.IncrementalCheckMode;
 import com.google.javascript.jscomp.CompilerOptions.LanguageMode;
 import com.google.javascript.jscomp.CompilerOptions.SegmentOfCompilationToRun;
 import com.google.javascript.jscomp.base.Tri;
@@ -4343,5 +4344,131 @@ public final class CompilerTest {
     assertThat(ex)
         .hasMessageThat()
         .contains("Cannot initialize JsTypeRegistry after type checking has run");
+  }
+
+  @Test
+  public void testReconcileOptions_conformanceWithCheckTypesOff() {
+    CompilerOptions offByGuard = new CompilerOptions();
+    offByGuard.setCheckTypes(true);
+    offByGuard.setWarningLevel(DiagnosticGroups.CHECK_TYPES, CheckLevel.OFF);
+    offByGuard.setConformanceConfigs(ImmutableList.of(createBannedPropertyConformanceConfig()));
+    new Compiler().initOptions(offByGuard);
+
+    assertThat(offByGuard.getCheckTypes()).isFalse();
+    assertThat(offByGuard.isTypecheckingEnabled()).isFalse();
+    assertThat(offByGuard.shouldUseTypesForLocalOptimization()).isFalse();
+    assertThat(offByGuard.getWarningsGuard().mustRunChecks(DiagnosticGroups.BOUNDED_GENERICS))
+        .isEqualTo(Tri.FALSE);
+    // TODO(b/597810086): inferTypes should be enabled when conformance configs are set.
+    assertThat(offByGuard.getInferTypes()).isFalse();
+
+    CompilerOptions offByOption = new CompilerOptions();
+    offByOption.setCheckTypes(false);
+    offByOption.setConformanceConfigs(ImmutableList.of(createBannedPropertyConformanceConfig()));
+    new Compiler().initOptions(offByOption);
+
+    assertThat(offByOption.getCheckTypes()).isFalse();
+    assertThat(offByOption.isTypecheckingEnabled()).isFalse();
+    assertThat(offByOption.shouldUseTypesForLocalOptimization()).isFalse();
+    assertThat(
+            offByOption
+                .getWarningsGuard()
+                .mustRunChecks(DiagnosticGroup.forType(RhinoErrorReporter.TYPE_PARSE_ERROR)))
+        .isEqualTo(Tri.FALSE);
+    assertThat(offByOption.getWarningsGuard().mustRunChecks(DiagnosticGroups.BOUNDED_GENERICS))
+        .isEqualTo(Tri.FALSE);
+    // TODO(b/597810086): inferTypes should be enabled when conformance configs are set.
+    assertThat(offByOption.getInferTypes()).isFalse();
+  }
+
+  @Test
+  public void testReconcileOptions_doesNotEnableInferTypesWithoutConformanceOrWhenChecksSkipped() {
+    CompilerOptions noConformance = new CompilerOptions();
+    noConformance.setWarningLevel(DiagnosticGroups.CHECK_TYPES, CheckLevel.OFF);
+    new Compiler().initOptions(noConformance);
+    assertThat(noConformance.getInferTypes()).isFalse();
+
+    CompilerOptions transpileOnly = new CompilerOptions();
+    transpileOnly.setSkipNonTranspilationPasses(true);
+    transpileOnly.setWarningLevel(DiagnosticGroups.CHECK_TYPES, CheckLevel.OFF);
+    transpileOnly.setConformanceConfigs(ImmutableList.of(createBannedPropertyConformanceConfig()));
+    new Compiler().initOptions(transpileOnly);
+    assertThat(transpileOnly.getInferTypes()).isFalse();
+
+    CompilerOptions propertyRenamingOnly = new CompilerOptions();
+    propertyRenamingOnly.setPropertyRenamingOnlyCompilationMode(true);
+    propertyRenamingOnly.setWarningLevel(DiagnosticGroups.CHECK_TYPES, CheckLevel.OFF);
+    propertyRenamingOnly.setConformanceConfigs(
+        ImmutableList.of(createBannedPropertyConformanceConfig()));
+    new Compiler().initOptions(propertyRenamingOnly);
+    assertThat(propertyRenamingOnly.getInferTypes()).isFalse();
+
+    CompilerOptions generateIjs = new CompilerOptions();
+    generateIjs.setIncrementalChecks(IncrementalCheckMode.GENERATE_IJS);
+    generateIjs.setWarningLevel(DiagnosticGroups.CHECK_TYPES, CheckLevel.OFF);
+    generateIjs.setConformanceConfigs(ImmutableList.of(createBannedPropertyConformanceConfig()));
+    new Compiler().initOptions(generateIjs);
+    assertThat(generateIjs.getInferTypes()).isFalse();
+
+    CompilerOptions checkTypesOn = new CompilerOptions();
+    checkTypesOn.setCheckTypes(true);
+    checkTypesOn.setConformanceConfigs(ImmutableList.of(createBannedPropertyConformanceConfig()));
+    new Compiler().initOptions(checkTypesOn);
+    assertThat(checkTypesOn.getCheckTypes()).isTrue();
+    assertThat(checkTypesOn.getInferTypes()).isFalse();
+  }
+
+  @Test
+  public void testCompile_conformanceWithCheckTypesOff() {
+    CompilerOptions options = new CompilerOptions();
+    CompilationLevel.SIMPLE_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    options.setCheckTypes(true);
+    options.setWarningLevel(DiagnosticGroups.CHECK_TYPES, CheckLevel.OFF);
+    options.setConformanceConfigs(ImmutableList.of(createBannedPropertyConformanceConfig()));
+
+    ImmutableList<SourceFile> externs =
+        ImmutableList.of(
+            SourceFile.fromCode(
+                "externs.js",
+                """
+                /** @constructor */
+                function Foo() {}
+                /** @type {number} */
+                Foo.prototype.bad;
+                """));
+    ImmutableList<SourceFile> inputs =
+        ImmutableList.of(
+            SourceFile.fromCode(
+                "input.js",
+                """
+                /** @param {!Foo} foo */
+                function f(foo) {
+                  /** @type {number} */
+                  const mismatched = 'not a number';
+                  return foo.bad + mismatched;
+                }
+                """));
+
+    Compiler compiler = new Compiler();
+    Result result = compiler.compile(externs, inputs, options);
+
+    assertThat(result.success).isTrue();
+    assertThat(result.errors).isEmpty();
+    assertThat(compiler.hasTypeCheckingRun()).isFalse();
+    assertThat(compiler.hasOptimizationColors()).isFalse();
+    // TODO(b/597810086): hasTypeInferenceRun() should be true and Foo.prototype.bad should be
+    // reported as a conformance violation without emitting TYPE_MISMATCH_WARNING.
+    assertThat(compiler.hasTypeInferenceRun()).isFalse();
+    assertThat(result.warnings).isEmpty();
+  }
+
+  private static ConformanceConfig createBannedPropertyConformanceConfig() {
+    return ConformanceConfig.newBuilder()
+        .addRequirement(
+            Requirement.newBuilder()
+                .setType(Requirement.Type.BANNED_PROPERTY)
+                .addValue("Foo.prototype.bad")
+                .setErrorMessage("Foo.prototype.bad is not allowed"))
+        .build();
   }
 }
