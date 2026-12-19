@@ -47,6 +47,7 @@ import com.google.javascript.jscomp.DiagnosticGroups;
 import com.google.javascript.jscomp.GoogleCodingConvention;
 import com.google.javascript.jscomp.JSChunk;
 import com.google.javascript.jscomp.ModuleIdentifier;
+import com.google.javascript.jscomp.NodeUtil;
 import com.google.javascript.jscomp.PropertyRenamingPolicy;
 import com.google.javascript.jscomp.RenamingMap;
 import com.google.javascript.jscomp.Result;
@@ -6780,6 +6781,269 @@ async function abc() {
     String output = compiler.toSource();
     assertThat(output).contains("asyncContextStart");
     assertThat(output).contains("await");
+  }
+
+  private static final String SAFARI_SUSPENSION_REPARSE_INPUT =
+      """
+      /** @noinline */
+      function use(x) { window['log'](x); }
+      /**
+       * @param {{forEach: function(function(string)): !Promise<number>}} stream
+       * @param {function(?string)} cb
+       */
+      async function f(stream, cb) {
+        let g = null;
+        use(await stream.forEach(k => {
+          if (g) { cb(g + k); g = null; } else { g = k; }
+        }));
+        cb(g);
+      }
+      window['f'] = f;
+      """;
+
+  /** Matches `(t = 0, expr)`, as inserted by SafariSuspensionReparseWorkaround. */
+  private static boolean isSafariSuspensionReparseAssignment(Node n) {
+    return n.isComma()
+        && n.getFirstChild().isAssign()
+        && n.getFirstChild().getFirstChild().isName()
+        && n.getFirstChild().getSecondChild().isNumber()
+        && n.getFirstChild().getSecondChild().getDouble() == 0;
+  }
+
+  private static void assertSafariSuspensionReparseWorkaroundApplied(Compiler compiler) {
+    String output = compiler.toSource();
+    // The printed output assigns 0 to the temporary right before the `forEach` call (possibly
+    // after an `await`), i.e. no late pass folded the assignment away.
+    assertThat(output)
+        .containsMatch(
+            "\\(\\s*[\\w$]+\\s*=\\s*0\\s*,\\s*(await\\s+)?[\\w$]+\\.forEach\\(\\s*[\\w$]+\\s*=>");
+    Node root = compiler.getRoot().getLastChild();
+    // The `forEach` callback (the only arrow function with a parameter) is inside the inserted
+    // comma, which is in the same statement as the `await`.
+    List<Node> commas =
+        CodeSubTree.findNodesAllowEmpty(root, IntegrationTest::isSafariSuspensionReparseAssignment);
+    assertWithMessage(output).that(commas).hasSize(1);
+    Node comma = commas.get(0);
+    assertWithMessage(output)
+        .that(
+            CodeSubTree.findNodesAllowEmpty(
+                comma, n -> n.isArrowFunction() && n.getSecondChild().hasChildren()))
+        .hasSize(1);
+    Node statement = comma;
+    while (!NodeUtil.isStatement(statement)) {
+      statement = statement.getParent();
+    }
+    assertWithMessage(output)
+        .that(CodeSubTree.findNodesAllowEmpty(statement, Node::isAwait))
+        .isNotEmpty();
+    // The temporary is declared in the async function.
+    Node function = NodeUtil.getEnclosingFunction(comma);
+    assertWithMessage(output).that(function.isAsyncFunction()).isTrue();
+    String tempName = comma.getFirstChild().getFirstChild().getString();
+    assertWithMessage(output)
+        .that(
+            CodeSubTree.findNodesAllowEmpty(
+                function.getLastChild(),
+                n ->
+                    n.isName()
+                        && n.getString().equals(tempName)
+                        && NodeUtil.isNameDeclaration(n.getParent())))
+        .hasSize(1);
+  }
+
+  @Test
+  public void testSafariSuspensionReparseWorkaround_advanced() {
+    CompilerOptions options = createCompilerOptions();
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT_2017);
+    options.setDevMode(DevMode.EVERY_PASS);
+
+    Compiler compiler = compile(options, SAFARI_SUSPENSION_REPARSE_INPUT);
+
+    assertThat(compiler.getErrors()).isEmpty();
+    assertSafariSuspensionReparseWorkaroundApplied(compiler);
+  }
+
+  @Test
+  public void testSafariSuspensionReparseWorkaround_advancedWithAsyncContextInstrumentation() {
+    CompilerOptions options = createCompilerOptions();
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT_2017);
+    options.setInstrumentAsyncContext(true);
+    options.setDevMode(DevMode.EVERY_PASS);
+
+    Compiler compiler = compile(options, SAFARI_SUSPENSION_REPARSE_INPUT);
+
+    assertThat(compiler.getErrors()).isEmpty();
+    assertThat(compiler.toSource()).contains("await");
+    assertSafariSuspensionReparseWorkaroundApplied(compiler);
+  }
+
+  @Test
+  public void testSafariSuspensionReparseWorkaround_advancedWithAsyncContextPolyfill() {
+    // When the program uses AsyncContext, the polyfill (and with it the instrumentation) survives
+    // ADVANCED optimizations, so the instrumented `resume(await suspend(...))` shape is printed.
+    externs =
+        ImmutableList.<SourceFile>builder()
+            .addAll(DEFAULT_EXTERNS)
+            .add(
+                SourceFile.fromCode(
+                    "asynccontext_externs.js",
+                    """
+                    /** @const */
+                    var AsyncContext = {};
+                    /**
+                     * @constructor
+                     * @param {*=} opts
+                     */
+                    AsyncContext.Variable = function(opts) {};
+                    /** @return {*} */
+                    AsyncContext.Variable.prototype.get = function() {};
+                    /**
+                     * @param {*} value
+                     * @param {!Function} fn
+                     * @return {*}
+                     */
+                    AsyncContext.Variable.prototype.run = function(value, fn) {};
+                    """))
+            .build();
+    CompilerOptions options = createCompilerOptions();
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    // The AsyncContext polyfills are only injected for ES_UNSTABLE input.
+    options.setLanguageIn(LanguageMode.UNSTABLE);
+    options.setRewritePolyfills(true);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT_2017);
+    options.setInstrumentAsyncContext(true);
+    options.setDevMode(DevMode.EVERY_PASS);
+
+    Compiler compiler =
+        compile(
+            options,
+            """
+            const v = new AsyncContext.Variable();
+            /**
+             * @param {{forEach: function(function(string)): !Promise<number>}} stream
+             * @param {function(?string, *)} cb
+             */
+            async function f(stream, cb) {
+              let g = null;
+              cb(await stream.forEach(k => {
+                if (g) { cb(g + k, v.get()); g = null; } else { g = k; }
+              }), v.get());
+              cb(g, 0);
+            }
+            window['f'] = f;
+            window['run'] = (x, fn) => v.run(x, fn);
+            """);
+
+    assertThat(compiler.getErrors()).isEmpty();
+    String output = compiler.toSource();
+    // The AsyncContext.Variable polyfill is injected and survives.
+    assertThat(output).contains("\"AsyncContext.Variable\"");
+    // `resume(await suspend((t = 0, stream.forEach(k => ...))))`
+    assertThat(output)
+        .containsMatch(
+            "[\\w$]+\\(\\s*await\\s+[\\w$]+\\("
+                + "\\(\\s*[\\w$]+\\s*=\\s*0\\s*,\\s*[\\w$]+\\.forEach\\(\\s*[\\w$]+\\s*=>");
+    List<Node> commas =
+        CodeSubTree.findNodesAllowEmpty(
+            compiler.getRoot().getLastChild(),
+            IntegrationTest::isSafariSuspensionReparseAssignment);
+    assertWithMessage(output).that(commas).hasSize(1);
+    Node suspendCall = commas.get(0).getParent();
+    assertWithMessage(output).that(suspendCall.isCall()).isTrue();
+    assertWithMessage(output).that(suspendCall.getFirstChild().isName()).isTrue();
+    assertWithMessage(output).that(suspendCall.getParent().isAwait()).isTrue();
+    Node resumeCall = suspendCall.getParent().getParent();
+    assertWithMessage(output).that(resumeCall.isCall()).isTrue();
+    assertWithMessage(output).that(resumeCall.getFirstChild().isName()).isTrue();
+  }
+
+  @Test
+  public void testSafariSuspensionReparseWorkaround_advancedWithEsModuleOutput() {
+    CompilerOptions options = createCompilerOptions();
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT_2017);
+    options.setInstrumentAsyncContext(true);
+    options.setChunkOutputType(CompilerOptions.ChunkOutputType.ES_MODULES);
+    options.setDevMode(DevMode.EVERY_PASS);
+
+    Compiler compiler = compile(options, SAFARI_SUSPENSION_REPARSE_INPUT);
+
+    assertThat(compiler.getErrors()).isEmpty();
+    assertThat(compiler.toSource()).contains("export");
+    assertSafariSuspensionReparseWorkaroundApplied(compiler);
+  }
+
+  @Test
+  public void testSafariSuspensionReparseWorkaround_propertyRenamingOnlyMode() {
+    // This mode runs the transpilation passes (including AsyncContext instrumentation) in
+    // getOptimizations() and skips most of the normal pipeline.
+    CompilerOptions options = createCompilerOptions();
+    options.setPropertyRenamingOnlyCompilationMode(true);
+    options.setPropertyRenaming(PropertyRenamingPolicy.ALL_UNQUOTED);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT_2017);
+    options.setInstrumentAsyncContext(true);
+    // The test externs don't declare `globalThis`, which the injected runtime references, so the
+    // per-pass validity checks would fail independently of this pass.
+    options.setDevMode(DevMode.OFF);
+
+    Compiler compiler = compile(options, SAFARI_SUSPENSION_REPARSE_INPUT);
+
+    assertThat(compiler.getErrors()).isEmpty();
+    assertSafariSuspensionReparseWorkaroundApplied(compiler);
+  }
+
+  @Test
+  public void testSafariSuspensionReparseWorkaround_simple() {
+    CompilerOptions options = createCompilerOptions();
+    CompilationLevel.SIMPLE_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT_NEXT);
+    options.setInstrumentAsyncContext(true);
+    options.setDevMode(DevMode.EVERY_PASS);
+
+    Compiler compiler = compile(options, SAFARI_SUSPENSION_REPARSE_INPUT);
+
+    assertThat(compiler.getErrors()).isEmpty();
+    // Unlike ADVANCED, SIMPLE keeps the AsyncContext instrumentation (`ᵃᶜresume(await
+    // ᵃᶜsuspend(...))`), so this checks that its calls get the assignment.
+    assertThat(compiler.toSource()).contains("asyncContextStart");
+    assertSafariSuspensionReparseWorkaroundApplied(compiler);
+  }
+
+  @Test
+  public void testSafariSuspensionReparseWorkaround_browserFeaturesetYear() {
+    // Every valid year still targets browsers that may include Safari 17/18 holdouts.
+    for (int year : new int[] {2025, 2026}) {
+      CompilerOptions options = createCompilerOptions();
+      CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+      options.setBrowserFeaturesetYear(year);
+      options.setInstrumentAsyncContext(true);
+
+      Compiler compiler = compile(options, SAFARI_SUSPENSION_REPARSE_INPUT);
+
+      assertThat(compiler.getErrors()).isEmpty();
+      assertSafariSuspensionReparseWorkaroundApplied(compiler);
+    }
+  }
+
+  @Test
+  public void testSafariSuspensionReparseWorkaround_disabled() {
+    CompilerOptions options = createCompilerOptions();
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT_2017);
+    options.setInstrumentAsyncContext(true);
+    options.setSafariSuspensionReparseWorkaround(false);
+
+    Compiler compiler = compile(options, SAFARI_SUSPENSION_REPARSE_INPUT);
+
+    assertThat(compiler.getErrors()).isEmpty();
+    assertThat(compiler.toSource()).contains("await");
+    assertThat(
+            CodeSubTree.findNodesAllowEmpty(
+                compiler.getRoot().getLastChild(),
+                IntegrationTest::isSafariSuspensionReparseAssignment))
+        .isEmpty();
   }
 
   @Test

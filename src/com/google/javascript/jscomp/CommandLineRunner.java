@@ -921,6 +921,17 @@ public class CommandLineRunner extends AbstractCommandLineRunner<Compiler, Compi
     private boolean assumeForOfIteratorCloseIsNotNeeded = false;
 
     @Option(
+        name = "--safari_suspension_reparse_workaround",
+        handler = BooleanOptionHandler.class,
+        usage =
+            "Work around a Safari 17/18 bug (https://webkit.org/b/292875) that can corrupt the"
+                + " local variables of suspended async functions and generators, by inserting"
+                + " dummy assignments into some expressions. Only applies when the output contains"
+                + " native await or yield and --browser_featureset_year (if set) is below 2027,"
+                + " which currently includes every valid year.")
+    private boolean safariSuspensionReparseWorkaround = true;
+
+    @Option(
         name = "--assume_no_prototype_method_enumeration",
         handler = BooleanOptionHandler.class,
         usage =
@@ -1065,6 +1076,7 @@ public class CommandLineRunner extends AbstractCommandLineRunner<Compiler, Compi
                     "flagfile",
                     "help",
                     "json_streams",
+                    "safari_suspension_reparse_workaround",
                     "third_party",
                     "use_types_for_optimization",
                     "version"))
@@ -1979,6 +1991,7 @@ public class CommandLineRunner extends AbstractCommandLineRunner<Compiler, Compi
     options.setDynamicImportAlias(flags.dynamicImportAlias);
     options.setAssumeStaticInheritanceIsNotUsed(flags.assumeStaticInheritanceIsNotUsed);
     options.setAssumeForOfIteratorCloseIsNotNeeded(flags.assumeForOfIteratorCloseIsNotNeeded);
+    options.setSafariSuspensionReparseWorkaround(flags.safariSuspensionReparseWorkaround);
     options.setCrossChunkCodeMotionNoStubMethods(flags.assumeNoPrototypeMethodEnumeration);
 
     if (flags.chunkOutputType == ChunkOutputType.ES_MODULES) {

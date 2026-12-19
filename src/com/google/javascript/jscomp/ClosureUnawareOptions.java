@@ -79,6 +79,9 @@ class ClosureUnawareOptions {
         CompilerOptions.Es6SubclassTranspilation.SAFE_REFLECT_CONSTRUCT);
     shadowOptions.setOutputFeatureSet(original.getOutputFeatureSet());
     shadowOptions.setInstrumentAsyncContext(original.getInstrumentAsyncContext());
+    // The shadow options have no browser featureset year, so decide based on the original options.
+    shadowOptions.setSafariSuspensionReparseWorkaround(
+        original.shouldRunSafariSuspensionReparseWorkaround());
 
     // To aid rollout of @closureUnaware transpilation, ignore warnings about untranspilable
     // features for now. (Any project using @closureUnaware today (i.e. early 2026) gets zero

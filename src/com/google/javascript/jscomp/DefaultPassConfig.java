@@ -186,6 +186,9 @@ public final class DefaultPassConfig extends PassConfig {
     // Es6ConvertSuper may add this so it needs to be removed for transpile-only mode.
     passes.maybeAdd(removePropertyRenamingCalls);
 
+    // Runs after all transpilation passes (e.g. AsyncContext instrumentation) have run.
+    passes.maybeAdd(safariSuspensionReparseWorkaround);
+
     passes.assertAllOneTimePasses();
     assertValidOrderForChecks(passes);
     return passes;
@@ -203,6 +206,12 @@ public final class DefaultPassConfig extends PassConfig {
 
     if (options.shouldWrapGoogModulesForWhitespaceOnly()) {
       passes.maybeAdd(whitespaceWrapGoogModules);
+    }
+
+    // If transpilation is needed, Compiler runs getTranspileOnlyPasses() after these passes, which
+    // ends with this pass.
+    if (!options.needsTranspilationFrom(options.getLanguageIn().toFeatureSet())) {
+      passes.maybeAdd(safariSuspensionReparseWorkaround);
     }
     return passes;
   }
@@ -497,6 +506,10 @@ public final class DefaultPassConfig extends PassConfig {
       passes.maybeAdd(closureOptimizePrimitives);
       // If side-effects were protected, remove the protection now.
       passes.maybeAdd(stripSideEffectProtection);
+      // The transpilation passes above (including AsyncContext instrumentation) run in this mode,
+      // so this needs to run after them. The finalizations in this mode only rename properties and
+      // rescope globals, which don't affect the inserted assignments.
+      passes.maybeAdd(safariSuspensionReparseWorkaround);
       return passes;
     }
 
@@ -674,6 +687,14 @@ public final class DefaultPassConfig extends PassConfig {
 
     // This pass works best after collapseVariableDeclarations.
     passes.maybeAdd(denormalize);
+
+    // This must run after all passes that may move, inline, fold or remove code (in particular
+    // after variable coalescing, denormalization and all peephole passes that can drop assignments
+    // whose values are unused), so that nothing undoes the assignments it inserts. The passes that
+    // follow only rename symbols, apply syntax-preserving late peephole folds that keep side
+    // effects, or perform validity checks. It runs before variable renaming so that the temporary
+    // it declares gets a short name.
+    passes.maybeAdd(safariSuspensionReparseWorkaround);
 
     passes.maybeAdd(createEmptyPass(PassNames.BEFORE_VARIABLE_RENAMING));
 
@@ -2541,6 +2562,14 @@ public final class DefaultPassConfig extends PassConfig {
       PassFactory.builder()
           .setName("invertContextualRenaming")
           .setInternalFactory(MakeDeclaredNamesUnique::getContextualRenameInverter)
+          .build();
+
+  /** Works around a Safari 17/18 bug that can corrupt suspended async functions and generators. */
+  private final PassFactory safariSuspensionReparseWorkaround =
+      PassFactory.builder()
+          .setName("safariSuspensionReparseWorkaround")
+          .setCondition(CompilerOptions::shouldRunSafariSuspensionReparseWorkaround)
+          .setInternalFactory(SafariSuspensionReparseWorkaround::new)
           .build();
 
   /** Renames properties. */

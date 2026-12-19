@@ -1305,6 +1305,60 @@ public class CompilerOptions {
     return assumeForOfIteratorCloseIsNotNeeded;
   }
 
+  /**
+   * Whether to work around a Safari 17/18 JavaScriptCore bug (https://webkit.org/b/292875) that can
+   * corrupt the local variables of a suspended async function or generator, by inserting dummy
+   * assignments into some expressions.
+   *
+   * <p>Even when {@code true}, the workaround is skipped if the output can't contain native {@code
+   * await} or {@code yield}, or if the browser featureset year excludes the affected Safari
+   * versions.
+   */
+  private boolean safariSuspensionReparseWorkaround = true;
+
+  public void setSafariSuspensionReparseWorkaround(boolean x) {
+    this.safariSuspensionReparseWorkaround = x;
+  }
+
+  public boolean getSafariSuspensionReparseWorkaround() {
+    return safariSuspensionReparseWorkaround;
+  }
+
+  /**
+   * The first browser featureset year for which the Safari suspension re-parse workaround
+   * (https://webkit.org/b/292875) is skipped.
+   *
+   * <p>A featureset year targets the stable browser releases that were current on January 1 of that
+   * year: 2025 means Safari 18.2 (affected), and 2026 means Safari 26.2 (fixed in Safari 26.0).
+   * However, we keep the workaround on as long as any browser still in use for a target year could
+   * break, and Safari 17/18 holdouts (e.g. on iOS 18) are still in use for 2026 targets. So the
+   * threshold is 2027. Since 2026 is currently the highest valid featureset year, the workaround
+   * effectively runs for every valid year until a 2027 year is added.
+   */
+  static final int FIRST_BROWSER_FEATURESET_YEAR_WITHOUT_SAFARI_SUSPENSION_REPARSE_BUG = 2027;
+
+  /**
+   * Whether the Safari suspension re-parse workaround should run: it is enabled, native {@code
+   * await} or {@code yield} can appear in the output, and the targeted browsers may include Safari
+   * 17 or 18.
+   */
+  boolean shouldRunSafariSuspensionReparseWorkaround() {
+    if (!safariSuspensionReparseWorkaround) {
+      return false;
+    }
+    FeatureSet outputFeatures = getOutputFeatureSet();
+    if (!outputFeatures.has(FeatureSet.Feature.ASYNC_FUNCTIONS)
+        && !outputFeatures.has(FeatureSet.Feature.GENERATORS)) {
+      // All suspension points are transpiled away.
+      return false;
+    }
+    // Without a featureset year (e.g. with an explicit language_out), we don't know whether Safari
+    // 17 or 18 is targeted, so we conservatively apply the workaround.
+    return browserFeaturesetYear == null
+        || browserFeaturesetYear.getYear()
+            < FIRST_BROWSER_FEATURESET_YEAR_WITHOUT_SAFARI_SUSPENSION_REPARSE_BUG;
+  }
+
   /** Handler for compiler warnings and errors. */
   private transient @Nullable ErrorHandler errorHandler;
 
@@ -3588,6 +3642,7 @@ public class CompilerOptions {
         .add("rewriteModulesBeforeTypechecking", rewriteModulesBeforeTypechecking)
         .add("rewritePolyfills", rewritePolyfills)
         .add("runtimeLibraryMode", runtimeLibraryMode)
+        .add("safariSuspensionReparseWorkaround", safariSuspensionReparseWorkaround)
         .add("skipNonTranspilationPasses", skipNonTranspilationPasses)
         .add("smartNameRemoval", smartNameRemoval)
         .add("sourceMapDetailLevel", sourceMapDetailLevel)
