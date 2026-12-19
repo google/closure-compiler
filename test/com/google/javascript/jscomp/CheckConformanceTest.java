@@ -2947,6 +2947,49 @@ public final class CheckConformanceTest extends CompilerTestCase {
   }
 
   @Test
+  public void testCustomBanUnknownThis_castAllowedWithTypeInferenceOnly() {
+    ConformanceConfig config =
+        ConformanceConfig.newBuilder()
+            .addRequirement(
+                Requirement.newBuilder()
+                    .setType(Requirement.Type.CUSTOM)
+                    .setJavaClass("com.google.javascript.jscomp.ConformanceRules$BanUnknownThis")
+                    .setErrorMessage("BanUnknownThis Message"))
+            .build();
+
+    CompilerOptions options = new CompilerOptions();
+    options.setCheckTypes(false);
+    options.setInferTypes(true);
+    options.setConformanceConfigs(ImmutableList.of(config));
+
+    Compiler castedCompiler = new Compiler();
+    Result castedResult =
+        castedCompiler.compile(
+            ImmutableList.of(),
+            ImmutableList.of(
+                SourceFile.fromCode(
+                    "input.js", "function f() { return /** @type {?} */ (this); }")),
+            options);
+    assertThat(castedResult.success).isTrue();
+    assertThat(castedCompiler.hasTypeInferenceRun()).isTrue();
+    assertThat(castedCompiler.hasTypeCheckingRun()).isFalse();
+    assertThat(castedResult.warnings).isEmpty();
+
+    Compiler uncastCompiler = new Compiler();
+    Result uncastResult =
+        uncastCompiler.compile(
+            ImmutableList.of(),
+            ImmutableList.of(SourceFile.fromCode("input.js", "function f() { return this; }")),
+            options);
+    assertThat(uncastResult.success).isTrue();
+    assertThat(uncastCompiler.hasTypeInferenceRun()).isTrue();
+    assertThat(uncastCompiler.hasTypeCheckingRun()).isFalse();
+    assertThat(uncastResult.warnings).hasSize(1);
+    assertThat(uncastResult.warnings.get(0).type())
+        .isEqualTo(CheckConformance.CONFORMANCE_VIOLATION);
+  }
+
+  @Test
   public void testCustomBanUnknownThis_allowsClosurePrimitiveAssert() {
     configuration =
         """
@@ -3095,6 +3138,72 @@ public final class CheckConformanceTest extends CompilerTestCase {
           }
         }
         """);
+  }
+
+  @Test
+  public void testBanUnknownDirectThisPropsReferences_castAllowedWithTypeInferenceOnly() {
+    ConformanceConfig config =
+        ConformanceConfig.newBuilder()
+            .addRequirement(
+                Requirement.newBuilder()
+                    .setType(Requirement.Type.CUSTOM)
+                    .setJavaClass(
+                        "com.google.javascript.jscomp.ConformanceRules$BanUnknownDirectThisPropsReferences")
+                    .setErrorMessage("My rule message"))
+            .build();
+
+    CompilerOptions options = new CompilerOptions();
+    options.setCheckTypes(false);
+    options.setInferTypes(true);
+    options.setConformanceConfigs(ImmutableList.of(config));
+
+    Compiler castedCompiler = new Compiler();
+    Result castedResult =
+        castedCompiler.compile(
+            ImmutableList.of(),
+            ImmutableList.of(
+                SourceFile.fromCode(
+                    "input.js",
+                    """
+                    class F {
+                      constructor() {
+                        this.prop;
+                      }
+                      method() {
+                        return /** @type {!Array<string>} */ (this.prop);
+                      }
+                    }
+                    """)),
+            options);
+    assertThat(castedResult.success).isTrue();
+    assertThat(castedCompiler.hasTypeInferenceRun()).isTrue();
+    assertThat(castedCompiler.hasTypeCheckingRun()).isFalse();
+    assertThat(castedResult.warnings).isEmpty();
+
+    Compiler uncastCompiler = new Compiler();
+    Result uncastResult =
+        uncastCompiler.compile(
+            ImmutableList.of(),
+            ImmutableList.of(
+                SourceFile.fromCode(
+                    "input.js",
+                    """
+                    class F {
+                      constructor() {
+                        this.prop;
+                      }
+                      method() {
+                        return this.prop;
+                      }
+                    }
+                    """)),
+            options);
+    assertThat(uncastResult.success).isTrue();
+    assertThat(uncastCompiler.hasTypeInferenceRun()).isTrue();
+    assertThat(uncastCompiler.hasTypeCheckingRun()).isFalse();
+    assertThat(uncastResult.warnings).hasSize(1);
+    assertThat(uncastResult.warnings.get(0).type())
+        .isEqualTo(CheckConformance.CONFORMANCE_VIOLATION);
   }
 
   @Test

@@ -519,6 +519,7 @@ public final class TypeCheck implements NodeTraversal.Callback, CompilerPass {
     this.topScope =
         new TypeInferencePass(compiler, reverseInterpreter, scopeCreator)
             .inferAllScopes(jsRoot.getParent());
+    compiler.setTypeInferenceHasRun(true);
 
     this.process(externsRoot, jsRoot);
 

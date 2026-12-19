@@ -113,7 +113,9 @@ class ExpressionDecomposer {
     this.scope = scope;
     this.enabledWorkarounds = enabledWorkarounds;
     this.unknownType =
-        compiler.hasTypeCheckingRun() && !compiler.hasOptimizationColors()
+        (compiler.hasTypeCheckingRun() || compiler.hasTypeInferenceRun())
+                && !compiler.hasOptimizationColors()
+                && compiler.getJsTypeRegistryState() != AbstractCompiler.JsTypeRegistryState.CLEARED
             ? compiler.getTypeRegistry().getNativeType(JSTypeNative.UNKNOWN_TYPE)
             : null;
   }

@@ -50,6 +50,9 @@ message JSCompilerStateProto {
   // JSCompilerState fields
   repeated ConformanceViolationsProto conformance_violations = 24;
   repeated ViolationProto unattributed_conformance_violations = 25;
+
+  // CompilerState field added alongside type_checking_has_run.
+  bool type_inference_has_run = 26;
 }
 
 enum FeatureProto {

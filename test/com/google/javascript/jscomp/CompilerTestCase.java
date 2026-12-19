@@ -1318,11 +1318,14 @@ public abstract class CompilerTestCase {
       // changes.
       if (normalizeEnabled) {
         boolean hasTypecheckingRun = compiler.hasTypeCheckingRun();
+        boolean hasTypeInferenceRun = compiler.hasTypeInferenceRun();
         // we don't run type inference over the clone of the AST, so need to mark that in the
         // compiler or Normalize will crash due to lack of inferred types on the clone AST nodes.
         compiler.setTypeCheckingHasRun(false);
+        compiler.setTypeInferenceHasRun(false);
         normalizeActualCode(compiler, externsRootClone, mainRootClone);
         compiler.setTypeCheckingHasRun(hasTypecheckingRun);
+        compiler.setTypeInferenceHasRun(hasTypeInferenceRun);
       }
 
       if (checkAstChangeMarking || !allowExternsChanges) {

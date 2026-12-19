@@ -150,6 +150,12 @@ public abstract class AbstractCompiler implements SourceExcerptProvider, Compile
   /** Returns whether the typechecking passes have run */
   public abstract boolean hasTypeCheckingRun();
 
+  /** Sets whether the type inference pass has run. */
+  abstract void setTypeInferenceHasRun(boolean hasRun);
+
+  /** Returns whether the type inference pass has run. */
+  public abstract boolean hasTypeInferenceRun();
+
   /** Whether the AST has been annotated with optimization colors. */
   public abstract boolean hasOptimizationColors();
 
@@ -590,8 +596,8 @@ public abstract class AbstractCompiler implements SourceExcerptProvider, Compile
    *
    * <ul>
    *   <li>optimization {@code Color}s when {@link #hasOptimizationColors()} is true,
-   *   <li>{@code JSType}s when {@link #hasTypeCheckingRun()} is true and types have not yet been
-   *       converted to colors, or
+   *   <li>{@code JSType}s when {@link #hasTypeCheckingRun()} or {@link #hasTypeInferenceRun()} is
+   *       true and types have not yet been cleared or converted to colors, or
    *   <li>untyped nodes otherwise.
    * </ul>
    */

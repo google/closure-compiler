@@ -263,6 +263,8 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
 
   private boolean typeCheckingHasRun = false;
 
+  private boolean typeInferenceHasRun = false;
+
   // This error reporter gets the messages from the current Rhino parser or TypeRegistry.
   private final ErrorReporter oldErrorReporter = RhinoErrorReporter.forOldRhino(this);
 
@@ -713,6 +715,7 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
     this.externProperties = astData.getExternProperties();
     this.colorRegistry = astData.getColorRegistry().orNull();
     this.setTypeCheckingHasRun(deserializeTypes);
+    this.setTypeInferenceHasRun(deserializeTypes);
 
     for (String library : astData.getRuntimeLibraries()) {
       this.runtimeJsLibManager.ensureLibraryInjected(library, false);
@@ -1463,7 +1466,8 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
   public AstFactory createAstFactory() {
     if (hasOptimizationColors()) {
       return AstFactory.createFactoryWithColors(stage, getColorRegistry(), runtimeJsLibManager);
-    } else if (hasTypeCheckingRun()) {
+    } else if ((hasTypeCheckingRun() || hasTypeInferenceRun())
+        && getJsTypeRegistryState() != JsTypeRegistryState.CLEARED) {
       return AstFactory.createFactoryWithTypes(stage, getTypeRegistry(), runtimeJsLibManager);
     }
     return AstFactory.createFactoryWithoutTypes(stage, runtimeJsLibManager);
@@ -1900,7 +1904,8 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
         jsTypeRegistryState);
     checkState(options != null, "initOptions() must be called before initJsTypeRegistry()");
     checkState(
-        !this.hasTypeCheckingRun(), "Cannot initialize JsTypeRegistry after type checking has run");
+        !this.hasTypeCheckingRun() && !this.hasTypeInferenceRun(),
+        "Cannot initialize JsTypeRegistry after type checking has run");
     // TODO(b/585633199) - assert that these are null.
     if (typeRegistry == null) {
       typeRegistry = new JSTypeRegistry(oldErrorReporter, forwardDeclaredTypes);
@@ -1929,7 +1934,7 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
         objectName,
         jsTypeRegistryState);
     checkState(
-        !this.hasTypeCheckingRun(),
+        !this.hasTypeCheckingRun() && !this.hasTypeInferenceRun(),
         "Attempted to re-initialize %s after it had been cleared",
         objectName);
     checkState(
@@ -1973,6 +1978,16 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
   @Override
   public boolean hasTypeCheckingRun() {
     return this.typeCheckingHasRun;
+  }
+
+  @Override
+  void setTypeInferenceHasRun(boolean hasRun) {
+    this.typeInferenceHasRun = hasRun;
+  }
+
+  @Override
+  public boolean hasTypeInferenceRun() {
+    return this.typeInferenceHasRun;
   }
 
   @Override
@@ -4194,7 +4209,7 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
       return typedAstSupplier.get();
     }
     checkState(
-        !hasTypeCheckingRun(),
+        !hasTypeCheckingRun() && !hasTypeInferenceRun(),
         "runtime library injected after type checking but before optimization colors");
     String originalCode =
         ResourceLoader.loadTextResource(Compiler.class, "js/" + resourceName + ".js");
@@ -4352,6 +4367,7 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
     }
     builder
         .setTypeCheckingHasRun(typeCheckingHasRun)
+        .setTypeInferenceHasRun(typeInferenceHasRun)
         .setHasRegExpGlobalReferences(hasRegExpGlobalReferences)
         .setLifeCycleStage(toProto(getLifeCycleStage()))
         .setMergedPrecompiledLibraries(options.getMergedPrecompiledLibraries());
@@ -4423,6 +4439,7 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
   protected void restoreFromState(JSCompilerStateProto compilerState) {
     allowableFeatures = fromProto(compilerState.getAllowableFeaturesList());
     typeCheckingHasRun = compilerState.getTypeCheckingHasRun();
+    typeInferenceHasRun = compilerState.getTypeInferenceHasRun() || typeCheckingHasRun;
     // The JSTypeRegistry is not present when restoring from saved compiler state.
     jsTypeRegistryState = JsTypeRegistryState.CLEARED;
     scriptNodeByFilename.clear();

@@ -4153,4 +4153,195 @@ public final class CompilerTest {
     assertThat(customCompiler.getJsRoot().getFirstChild().getScriptJsDocTags()).isNull();
     assertThat(customCompiler.toSource()).contains("$inject");
   }
+
+  @Test
+  public void testCompile_checkTypesSetsBothTypeInferenceAndTypeCheckingFlags() throws Exception {
+    CompilerOptions options = new CompilerOptions();
+    CompilationLevel.SIMPLE_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    options.setCheckTypes(true);
+
+    ImmutableList<SourceFile> inputs =
+        ImmutableList.of(SourceFile.fromCode("input.js", "const x = 1; console.log(x);"));
+
+    Compiler singleStage = new Compiler();
+    Result result = singleStage.compile(ImmutableList.of(), inputs, options);
+    assertThat(result.success).isTrue();
+    assertThat(singleStage.hasTypeInferenceRun()).isTrue();
+    assertThat(singleStage.hasTypeCheckingRun()).isTrue();
+    assertThat(singleStage.hasOptimizationColors()).isTrue();
+
+    Compiler stage1 = new Compiler();
+    stage1.init(ImmutableList.of(), inputs, options);
+    stage1.parse();
+    stage1.check();
+    assertThat(stage1.hasTypeInferenceRun()).isTrue();
+    assertThat(stage1.hasTypeCheckingRun()).isTrue();
+
+    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+    stage1.saveState(baos);
+    baos.close();
+
+    Compiler stage2 = new Compiler();
+    stage2.init(ImmutableList.of(), inputs, options);
+    restoreCompilerState(stage2, baos.toByteArray());
+    assertThat(stage2.hasTypeInferenceRun()).isTrue();
+    assertThat(stage2.hasTypeCheckingRun()).isTrue();
+    assertThat(stage2.hasOptimizationColors()).isTrue();
+  }
+
+  @Test
+  public void testCompile_inferTypesWithoutCheckTypesSkipsOptimizationColorsAndTranspilesGetter() {
+    CompilerOptions options = new CompilerOptions();
+    CompilationLevel.SIMPLE_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT5);
+    options.setCheckTypes(false);
+    options.setInferTypes(true);
+
+    ImmutableList<SourceFile> inputs =
+        ImmutableList.of(
+            SourceFile.fromCode(
+                "input.js",
+                """
+                class DomModule {
+                  static get observedAttributes() {
+                    return ['id'];
+                  }
+                }
+                class Base {}
+                class Sub extends Base {}
+                const power = 2 ** 3;
+                console.log(DomModule.observedAttributes, new Sub(), power);
+                """));
+
+    Compiler compiler = new Compiler();
+    Result result = compiler.compile(ImmutableList.of(), inputs, options);
+
+    assertThat(result.success).isTrue();
+    assertThat(result.errors).isEmpty();
+    assertThat(result.warnings).isEmpty();
+    assertThat(compiler.hasTypeInferenceRun()).isTrue();
+    assertThat(compiler.hasTypeCheckingRun()).isFalse();
+    assertThat(compiler.hasOptimizationColors()).isFalse();
+    assertThat(compiler.toSource()).contains("$jscomp.inherits");
+  }
+
+  @Test
+  public void testSaveRestoreOptimize_inferTypesWithoutCheckTypesPreservesStateAndTranspiles()
+      throws Exception {
+    CompilerOptions options = new CompilerOptions();
+    CompilationLevel.SIMPLE_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT5);
+    options.setCheckTypes(false);
+    options.setInferTypes(true);
+
+    ImmutableList<SourceFile> inputs =
+        ImmutableList.of(
+            SourceFile.fromCode(
+                "input.js",
+                """
+                class DomModule {
+                  static get observedAttributes() {
+                    return ['id'];
+                  }
+                }
+                class Base {}
+                class Sub extends Base {}
+                const power = 2 ** 3;
+                console.log(DomModule.observedAttributes, new Sub(), power);
+                """));
+
+    Compiler stage1 = new Compiler();
+    stage1.init(ImmutableList.of(), inputs, options);
+    stage1.parse();
+    stage1.check();
+
+    assertThat(stage1.getErrors()).isEmpty();
+    assertThat(stage1.hasTypeInferenceRun()).isTrue();
+    assertThat(stage1.hasTypeCheckingRun()).isFalse();
+
+    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+    stage1.saveState(baos);
+    baos.close();
+
+    Compiler stage2 = new Compiler();
+    stage2.init(ImmutableList.of(), inputs, options);
+    restoreCompilerState(stage2, baos.toByteArray());
+
+    assertThat(stage2.hasTypeInferenceRun()).isTrue();
+    assertThat(stage2.hasTypeCheckingRun()).isFalse();
+    assertThat(stage2.hasOptimizationColors()).isFalse();
+
+    stage2.performTranspilationAndOptimizations(SegmentOfCompilationToRun.OPTIMIZATIONS);
+    assertThat(stage2.getErrors()).isEmpty();
+    assertThat(stage2.toSource()).contains("$jscomp.inherits");
+  }
+
+  @Test
+  public void testCreateAstFactory_typeInferenceWithoutTypeChecking() {
+    CompilerOptions options = new CompilerOptions();
+    options.setCheckTypes(false);
+    options.setInferTypes(true);
+
+    Compiler compiler = new Compiler();
+    compiler.init(
+        ImmutableList.of(),
+        ImmutableList.of(SourceFile.fromCode("input.js", "const x = 1;")),
+        options);
+    compiler.parse();
+    compiler.check();
+
+    assertThat(compiler.hasTypeInferenceRun()).isTrue();
+    assertThat(compiler.hasTypeCheckingRun()).isFalse();
+    assertThat(compiler.hasOptimizationColors()).isFalse();
+
+    Node typedNumber = compiler.createAstFactory().createNumber(1);
+    assertThat(typedNumber.getJSType()).isNotNull();
+    assertThat(typedNumber.hasColor()).isFalse();
+
+    compiler.clearJSTypeRegistry();
+    Node untypedNumber = compiler.createAstFactory().createNumber(1);
+    assertThat(untypedNumber.getJSType()).isNull();
+    assertThat(untypedNumber.hasColor()).isFalse();
+  }
+
+  @Test
+  public void testRestoreState_typeCheckingImpliesTypeInferenceForLegacySavedState()
+      throws Exception {
+    CompilerOptions options = new CompilerOptions();
+    options.setCheckTypes(true);
+
+    ImmutableList<SourceFile> inputs =
+        ImmutableList.of(SourceFile.fromCode("input.js", "const x = 1;"));
+
+    Compiler stage1 = new Compiler();
+    stage1.init(ImmutableList.of(), inputs, options);
+    stage1.parse();
+    stage1.check();
+    // Simulate a saved state produced before type_inference_has_run existed.
+    stage1.setTypeInferenceHasRun(false);
+
+    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+    stage1.saveState(baos);
+    baos.close();
+
+    Compiler stage2 = new Compiler();
+    stage2.init(ImmutableList.of(), inputs, options);
+    restoreCompilerState(stage2, baos.toByteArray());
+
+    assertThat(stage2.hasTypeCheckingRun()).isTrue();
+    assertThat(stage2.hasTypeInferenceRun()).isTrue();
+  }
+
+  @Test
+  public void testInitJsTypeRegistry_throwsAfterTypeInferenceHasRun() {
+    Compiler compiler = new Compiler();
+    compiler.initOptions(new CompilerOptions());
+    compiler.setTypeInferenceHasRun(true);
+
+    IllegalStateException ex =
+        assertThrows(IllegalStateException.class, compiler::initJsTypeRegistry);
+    assertThat(ex)
+        .hasMessageThat()
+        .contains("Cannot initialize JsTypeRegistry after type checking has run");
+  }
 }

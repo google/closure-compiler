@@ -213,7 +213,7 @@ public final class Es7RewriteExponentialOperator implements NodeTraversal.Callba
   // Report an error if the `**` getting transpiled to `Math.pow()`is of BIGINT type
   private boolean checkOperatorType(Node operator) {
     checkArgument(operator.isExponent() || operator.isAssignExponent(), operator);
-    if (compiler.hasTypeCheckingRun()) {
+    if (compiler.hasOptimizationColors()) {
       if (operator.getColor().equals(StandardColors.BIGINT)) {
         compiler.report(JSError.make(operator, TRANSPILE_EXPONENT_USING_BIGINT));
         return false;

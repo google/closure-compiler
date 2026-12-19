@@ -1860,8 +1860,8 @@ public final class DefaultPassConfig extends PassConfig {
                         compiler,
                         compiler.getReverseAbstractInterpreter(),
                         (TypedScopeCreator) compiler.getTypedScopeCreator());
-                compiler.setTypeCheckingHasRun(true);
                 compiler.setTopScope(inferencePass.inferAllScopes(globalRoot));
+                compiler.setTypeInferenceHasRun(true);
               }))
           .build();
 
@@ -1890,6 +1890,7 @@ public final class DefaultPassConfig extends PassConfig {
                             !options.disables(
                                 DiagnosticGroup.forType(TypeCheck.INEXISTENT_PROPERTY)));
                 check.process(externs, root);
+                compiler.setTypeCheckingHasRun(true);
                 compiler.getErrorManager().setTypedPercent(check.getTypedPercent());
               })
           .build();

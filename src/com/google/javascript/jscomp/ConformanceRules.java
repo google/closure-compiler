@@ -522,6 +522,7 @@ public final class ConformanceRules {
     protected boolean isTypeImmediatelyTightened(Node n) {
       return isAssertionCall(n.getParent())
           || n.getParent().isTypeOf()
+          || n.getParent().isCast()
           || /* casted node */ n.getJSTypeBeforeCast() != null;
     }
 
