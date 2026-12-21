@@ -28689,6 +28689,45 @@ It's possible that a local variable called 'service' is shadowing the intended g
         .run();
   }
 
+  @Test
+  public void testSwitchConstructorStaticPropertyAccessNotUnknown() {
+    TypeCheckResult result =
+        parseAndTypeCheckWithScope(
+            compiler,
+            DEFAULT_EXTERNS,
+            ImmutableList.of(
+                SourceFile.fromCode(
+                    "testcode",
+                    """
+                    class Base {}
+                    class Sub extends Base {}
+                    /** @const */
+                    Sub.PROP = 1;
+                    /** @param {!Base} x @return {number|undefined} */
+                    function f(x) {
+                      const LocalSub = Sub;
+                      switch (x.constructor) {
+                        case LocalSub:
+                          return LocalSub.PROP;
+                      }
+                    }
+                    """)),
+            /* reportUnknownTypes= */ true);
+    assertThat(compiler.getErrors()).isEmpty();
+    assertThat(compiler.getWarnings()).isEmpty();
+
+    Node fnBody = result.root.getLastChild().getLastChild();
+    Node switchNode = fnBody.getSecondChild();
+    Node xConstructor = switchNode.getFirstChild();
+    Node localSubProp =
+        switchNode.getSecondChild().getOnlyChild().getSecondChild().getOnlyChild().getOnlyChild();
+    assertNode(xConstructor).hasJSTypeThat().toStringIsEqualTo("(typeof Base)");
+    assertNode(localSubProp.getFirstChild())
+        .hasJSTypeThat()
+        .isEqualTo(getNativeType(JSTypeNative.LEAST_FUNCTION_TYPE));
+    assertNode(localSubProp).hasJSTypeThat().isEqualTo(getNativeNoType());
+  }
+
   private void testClosureTypes(String js, @Nullable String description) {
     testClosureTypesMultipleWarnings(
         js, description == null ? null : ImmutableList.of(description.trim()));
