@@ -675,4 +675,43 @@ public class TemplatizedTypeTest extends BaseJSTypeTestCase {
     assertThat(elemType.getJSDocInfo()).isNotNull();
     assertThat(elemType.getJSDocInfo().isDeprecated()).isTrue();
   }
+
+  @Test
+  public void testProxyObjectTypeGetPropertyTypeOnTemplatizedReferent() {
+    TemplateType templateT = registry.createTemplateType("T");
+    ObjectType rawBox;
+    try (JSTypeResolver.Closer closer = registry.getResolver().openForDefinition()) {
+      FunctionType boxCtor =
+          registry.createConstructorType(
+              "Box", null, null, null, ImmutableList.of(templateT), false);
+      rawBox = boxCtor.getInstanceType();
+      assertThat(rawBox.defineDeclaredProperty("value", templateT, null)).isTrue();
+    }
+
+    TemplatizedType boxOfNumber = registry.createTemplatizedType(rawBox, NUMBER_TYPE);
+    assertType(boxOfNumber.getPropertyType("value")).isEqualTo(NUMBER_TYPE);
+
+    ProxyObjectType proxy = new ProxyObjectType(registry, boxOfNumber);
+    // TODO(b/594760285): ProxyObjectType.getPropertyType should delegate to referencedObjType so
+    // TemplatizedType instantiates T to number instead of returning the uninstantiated template.
+    assertType(proxy.getPropertyType("value")).isEqualTo(templateT);
+
+    // FunctionType referent: lazily defined `call` signature should also delegate through proxy.
+    FunctionType fn = registry.createFunctionType(NUMBER_TYPE, STRING_TYPE);
+    ProxyObjectType fnProxy = new ProxyObjectType(registry, fn);
+    // TODO(b/594760285): ProxyObjectType.getPropertyType should delegate to FunctionType so lazy
+    // `call` property synthesis runs through the proxy (returning `function(?, string): number`).
+    assertType(fnProxy.getPropertyType("call")).isEqualTo(UNKNOWN_TYPE);
+
+    // Non-object and special referents preserve ObjectType.getPropertyType fallback semantics.
+    ProxyObjectType unionProxy =
+        new ProxyObjectType(registry, registry.createUnionType(STRING_TYPE, NUMBER_TYPE));
+    assertType(unionProxy.getPropertyType("missing")).isEqualTo(UNKNOWN_TYPE);
+
+    ProxyObjectType noTypeProxy = new ProxyObjectType(registry, NO_TYPE);
+    assertType(noTypeProxy.getPropertyType("missing")).isEqualTo(NO_TYPE);
+
+    ProxyObjectType checkedUnknownProxy = new ProxyObjectType(registry, CHECKED_UNKNOWN_TYPE);
+    assertType(checkedUnknownProxy.getPropertyType("missing")).isEqualTo(CHECKED_UNKNOWN_TYPE);
+  }
 }
