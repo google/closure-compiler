@@ -33,7 +33,6 @@ import com.google.javascript.jscomp.serialization.SourceFileProto.FileOnDisk;
 import com.google.javascript.jscomp.serialization.SourceFileProto.ZipEntryOnDisk;
 import com.google.javascript.rhino.StaticSourceFile;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -46,9 +45,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Enumeration;
 import java.util.List;
 import java.util.function.Supplier;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
 import org.jspecify.annotations.Nullable;
 
@@ -520,9 +521,28 @@ public final class SourceFile implements StaticSourceFile {
   public static List<SourceFile> fromZipFile(String zipName, Charset inputCharset)
       throws IOException {
     validateCharset(inputCharset);
-    try (InputStream input = new FileInputStream(zipName)) {
-      return fromZipInput(zipName, input, inputCharset);
+    final String absoluteZipPath = new File(zipName).getAbsolutePath();
+    List<SourceFile> sourceFiles = new ArrayList<>();
+
+    // Use ZipFile instead of ZipInputStream so truncated, corrupt, or non-ZIP files fail fast with
+    // ZipException rather than silently returning an empty list when getNextEntry() returns null.
+    try (ZipFile zipFile = new ZipFile(zipName, inputCharset)) {
+      Enumeration<? extends ZipEntry> entries = zipFile.entries();
+      while (entries.hasMoreElements()) {
+        ZipEntry zipEntry = entries.nextElement();
+        String entryName = zipEntry.getName();
+        if (!entryName.endsWith(".js")) { // Only accept js files
+          continue;
+        }
+        sourceFiles.add(
+            builder()
+                .withCharset(inputCharset)
+                .withOriginalPath(zipName + BANG_SLASH + entryName)
+                .withZipEntryPath(absoluteZipPath, entryName)
+                .build());
+      }
     }
+    return sourceFiles;
   }
 
   public static List<SourceFile> fromZipInput(

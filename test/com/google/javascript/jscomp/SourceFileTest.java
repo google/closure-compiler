@@ -41,6 +41,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.function.Function;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
 import java.util.zip.ZipOutputStream;
 import org.junit.Rule;
 import org.junit.Test;
@@ -299,6 +300,47 @@ public final class SourceFileTest {
     SourceFile sourceFile = Iterables.getOnlyElement(sourceFiles);
     assertThat(sourceFile.getName()).isEqualTo(jsZipPath + "!/foo.js");
     assertThat(sourceFile.getCode()).isEqualTo(expectedContent);
+  }
+
+  @Test
+  public void testSourceFileFromZipFileIgnoresNonJsEntries() throws IOException {
+    String expectedContent = "// <program goes here>";
+    Path jsZipPath = folder.newFile("mixed.js.zip").toPath();
+    try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(jsZipPath.toFile()))) {
+      zos.putNextEntry(new ZipEntry("dir/"));
+      zos.closeEntry();
+      zos.putNextEntry(new ZipEntry("README.txt"));
+      zos.write("not js".getBytes(UTF_8));
+      zos.closeEntry();
+      zos.putNextEntry(new ZipEntry("dir/foo.js"));
+      zos.write(expectedContent.getBytes(UTF_8));
+      zos.closeEntry();
+    }
+
+    List<SourceFile> sourceFiles = SourceFile.fromZipFile(jsZipPath.toString(), UTF_8);
+    SourceFile sourceFile = Iterables.getOnlyElement(sourceFiles);
+    assertThat(sourceFile.getName()).isEqualTo(jsZipPath + "!/dir/foo.js");
+    assertThat(sourceFile.getCode()).isEqualTo(expectedContent);
+  }
+
+  @Test
+  public void testSourceFileFromZipFileRejectsCorruptArchives() throws IOException {
+    Path truncatedZip = folder.newFile("truncated.js.zip").toPath();
+    Files.write(truncatedZip, new byte[] {'P', 'K', 0x03, 0x04, 'c', 'o', 'r', 'r', 'u', 'p', 't'});
+    assertThrows(ZipException.class, () -> SourceFile.fromZipFile(truncatedZip.toString(), UTF_8));
+
+    Path nonZip = folder.newFile("not_a_zip.js.zip").toPath();
+    Files.writeString(nonZip, "not a zip file", UTF_8);
+    assertThrows(ZipException.class, () -> SourceFile.fromZipFile(nonZip.toString(), UTF_8));
+
+    Path emptyFile = folder.newFile("empty_bytes.js.zip").toPath();
+    assertThrows(ZipException.class, () -> SourceFile.fromZipFile(emptyFile.toString(), UTF_8));
+
+    Path validEmptyZip = folder.newFile("valid_empty.js.zip").toPath();
+    try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(validEmptyZip.toFile()))) {
+      // Valid empty archive with central directory and EOCD record.
+    }
+    assertThat(SourceFile.fromZipFile(validEmptyZip.toString(), UTF_8)).isEmpty();
   }
 
   @Test
