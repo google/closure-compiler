@@ -1547,11 +1547,12 @@ public final class DevirtualizeMethodsTest extends CompilerTestCase {
               return JSCompiler_StaticMethods_$m(JSCompiler_StaticMethods_m$self);
             };
             class Foo {}
-            var JSCompiler_StaticMethods_$m$ = function(JSCompiler_StaticMethods_$m$$self) {
+            var JSCompiler_StaticMethods_$m$jscomp$1 =
+                function(JSCompiler_StaticMethods_$m$jscomp$1$self) {
               return 2;
             };
             var JSCompiler_StaticMethods_qux = function(JSCompiler_StaticMethods_qux$self) {
-              return JSCompiler_StaticMethods_$m$(JSCompiler_StaticMethods_qux$self);
+              return JSCompiler_StaticMethods_$m$jscomp$1(JSCompiler_StaticMethods_qux$self);
             };
             class Baz {}
             JSCompiler_StaticMethods_m(new Foo());
@@ -1650,8 +1651,8 @@ public final class DevirtualizeMethodsTest extends CompilerTestCase {
               make() {
                 JSCompiler_StaticMethods_$m(this);
                 return class Inner {
-                  #m() { return 2; }
-                  has(o) { return #m in o; }
+                  #m$jscomp$1() { return 2; }
+                  has(o) { return #m$jscomp$1 in o; }
                 };
               }
             }
@@ -1697,14 +1698,26 @@ public final class DevirtualizeMethodsTest extends CompilerTestCase {
   @Test
   public void testNoRewrite_nestedClassExtendsEnclosingPrivateFieldWithSameNameMethod() {
     // `Outer.#m` in the `extends` clause of `Inner` is a field of `Outer`, and `Inner.#m()` is a
-    // different member that is never called, so neither is rewritten.
-    testSame(
+    // different member that is never called, so neither is rewritten. Normalization gives the
+    // `#m` of `Inner` a unique name.
+    test(
         srcs(
             """
             class Outer {
               static #m = class {};
               static Inner = class extends Outer.#m {
                 #m() {}
+                constructor() { super(); }
+              };
+            }
+            new Outer.Inner();
+            """),
+        expected(
+            """
+            class Outer {
+              static #m = class {};
+              static Inner = class extends Outer.#m {
+                #m$jscomp$1() {}
                 constructor() { super(); }
               };
             }
@@ -1820,8 +1833,8 @@ public final class DevirtualizeMethodsTest extends CompilerTestCase {
             class Outer {
               make() {
                 return class Inner extends JSCompiler_StaticMethods_$m(this) {
-                  #m() { return 2; }
-                  get() { return this.#m(); }
+                  #m$jscomp$1() { return 2; }
+                  get() { return this.#m$jscomp$1(); }
                 };
               }
             }

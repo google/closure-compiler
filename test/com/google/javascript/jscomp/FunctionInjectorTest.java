@@ -1598,7 +1598,6 @@ public final class FunctionInjectorTest {
 
   @Test
   public void testInlineBlockWithPrivateClassElements() {
-    // Current behavior: InlineRenamer does not rename private class elements when cloning a class.
     helperInlineReferenceToFunction(
         """
         function make() {
@@ -1620,8 +1619,8 @@ public final class FunctionInjectorTest {
         }
         {
           class C$jscomp$inline_0 {
-            #x = 1;
-            get() { return this.#x; }
+            #x$jscomp$inline_1 = 1;
+            get() { return this.#x$jscomp$inline_1; }
           }
           new C$jscomp$inline_0().get();
         }
@@ -1632,8 +1631,6 @@ public final class FunctionInjectorTest {
 
   @Test
   public void testInlineDirectWithPrivateClassElements() {
-    // Current behavior: direct-return inlining (`inlineReturnValue`) clones the class expression
-    // without renaming its private class elements.
     helperInlineReferenceToFunction(
         """
         function make() {
@@ -1652,8 +1649,8 @@ public final class FunctionInjectorTest {
           };
         }
         const C = class {
-          #x = 1;
-          get() { return this.#x; }
+          #x$jscomp$inline_0 = 1;
+          get() { return this.#x$jscomp$inline_0; }
         };
         """,
         "make",

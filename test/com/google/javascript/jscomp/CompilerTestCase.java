@@ -639,6 +639,11 @@ public abstract class CompilerTestCase {
     this.normalizeExpectedOutputEnabled = true;
   }
 
+  protected final void disableNormalizeExpectedOutput() {
+    checkState(this.setUpRan, "Attempted to configure before running setUp().");
+    this.normalizeExpectedOutputEnabled = false;
+  }
+
   /**
    * Perform AST transpilation before running the test pass and also on the expected output.
    *

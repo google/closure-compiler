@@ -1688,7 +1688,6 @@ public final class MakeDeclaredNamesUniqueTest extends CompilerTestCase {
 
     testSame("const x = 1; function foo() { const y = 2; }");
   }
-
   private static void assertConstantNameFlag(Node root, String name, boolean expectedConst) {
     List<Node> matches = new ArrayList<>();
     collectNameNodes(root, name, matches);
@@ -1705,5 +1704,324 @@ public final class MakeDeclaredNamesUniqueTest extends CompilerTestCase {
     for (Node c = n.getFirstChild(); c != null; c = c.getNext()) {
       collectNameNodes(c, name, out);
     }
+  }
+
+  @Test
+  public void testPrivateNamesDisambiguatedPerClass() {
+    this.useDefaultRenamer = true;
+    test(
+        """
+        class Foo {
+          #x = 1;
+          #m() { return this.#x; }
+          callFoo() { return this.#m(); }
+        }
+        class Other {
+          #x = 2;
+          #m() { return this.#x; }
+          callOther() { return this.#m(); }
+        }
+        """,
+        """
+        class Foo {
+          #x = 1;
+          #m() { return this.#x; }
+          callFoo() { return this.#m(); }
+        }
+        class Other {
+          #x$jscomp$1 = 2;
+          #m$jscomp$1() { return this.#x$jscomp$1; }
+          callOther() { return this.#m$jscomp$1(); }
+        }
+        """);
+  }
+
+  @Test
+  public void testPrivateNamesInOptionalChainsDisambiguatedPerClass() {
+    this.useDefaultRenamer = true;
+    test(
+        """
+        class Foo {
+          #x = 1;
+          readFoo(o) { return o?.#x; }
+        }
+        class Other {
+          #x = 2;
+          readOther(p) { return p?.#x; }
+        }
+        """,
+        """
+        class Foo {
+          #x = 1;
+          readFoo(o) { return o?.#x; }
+        }
+        class Other {
+          #x$jscomp$1 = 2;
+          readOther(p) { return p?.#x$jscomp$1; }
+        }
+        """);
+  }
+
+  @Test
+  public void testPrivateAccessorsDisambiguatedFromPrivateFields() {
+    this.useDefaultRenamer = true;
+    test(
+        """
+        class Foo {
+          get #x() { return 1; }
+          set #x(v) {}
+          readFoo() { return this.#x; }
+        }
+        class Other {
+          #x = 3;
+          readOther() { return this.#x; }
+        }
+        class Third {
+          get #x() { return 4; }
+          set #x(w) {}
+          readThird() { return this.#x; }
+        }
+        """,
+        """
+        class Foo {
+          get #x() { return 1; }
+          set #x(v) {}
+          readFoo() { return this.#x; }
+        }
+        class Other {
+          #x$jscomp$1 = 3;
+          readOther() { return this.#x$jscomp$1; }
+        }
+        class Third {
+          get #x$jscomp$2() { return 4; }
+          set #x$jscomp$2(w) {}
+          readThird() { return this.#x$jscomp$2; }
+        }
+        """);
+  }
+
+  @Test
+  public void testPrivateNameInSingleClassIsNotRenamed() {
+    this.useDefaultRenamer = true;
+    testSame(
+        """
+        class Foo {
+          get #x() { return 1; }
+          set #x(v) {}
+          m(o) { return #x in o ? this.#x : 0; }
+        }
+        """);
+  }
+
+  @Test
+  public void testStaticPrivateMembersDisambiguatedPerClass() {
+    this.useDefaultRenamer = true;
+    test(
+        """
+        class Foo {
+          static #s = 1;
+          static #m() { return Foo.#s; }
+          static get #g() { return 2; }
+          static set #g(v) {}
+          static runFoo(o) {
+            Foo.#g = 3;
+            return (#m in o ? Foo.#m() : 0) + Foo.#g;
+          }
+        }
+        class Other {
+          static #s = 4;
+          static #m() { return Other.#s; }
+          static get #g() { return 5; }
+          static set #g(w) {}
+          static runOther(p) {
+            Other.#g = 6;
+            return (#m in p ? Other.#m() : 0) + Other.#g;
+          }
+        }
+        """,
+        """
+        class Foo {
+          static #s = 1;
+          static #m() { return Foo.#s; }
+          static get #g() { return 2; }
+          static set #g(v) {}
+          static runFoo(o) {
+            Foo.#g = 3;
+            return (#m in o ? Foo.#m() : 0) + Foo.#g;
+          }
+        }
+        class Other {
+          static #s$jscomp$1 = 4;
+          static #m$jscomp$1() { return Other.#s$jscomp$1; }
+          static get #g$jscomp$1() { return 5; }
+          static set #g$jscomp$1(w) {}
+          static runOther(p) {
+            Other.#g$jscomp$1 = 6;
+            return (#m$jscomp$1 in p ? Other.#m$jscomp$1() : 0) + Other.#g$jscomp$1;
+          }
+        }
+        """);
+  }
+
+  @Test
+  public void testPrivateNameInExtendsClauseRefersToOuterClass() {
+    this.useDefaultRenamer = true;
+    // `First` claims `#x` so `Outer` is renamed to `#x$jscomp$1` and `Inner` to `#x$jscomp$2`.
+    // The `extends` clause of `Inner` is outside `Inner`'s body, so `o.#x` resolves to `Outer`.
+    test(
+        """
+        class First {
+          #x = 0;
+        }
+        class Outer {
+          #x = 1;
+          make(o, mixin) {
+            return class Inner extends mixin(o.#x) {
+              #x = 2;
+              read() { return this.#x; }
+            };
+          }
+        }
+        """,
+        """
+        class First {
+          #x = 0;
+        }
+        class Outer {
+          #x$jscomp$1 = 1;
+          make(o, mixin) {
+            return class Inner extends mixin(o.#x$jscomp$1) {
+              #x$jscomp$2 = 2;
+              read() { return this.#x$jscomp$2; }
+            };
+          }
+        }
+        """);
+  }
+
+  @Test
+  public void testPrivateNamesInNestedClassShadowingAndBrandChecks() {
+    this.useDefaultRenamer = true;
+    test(
+        """
+        class Outer {
+          #x = 1;
+          #outerOnly = 2;
+          make(o) {
+            return class Inner {
+              #x = 3;
+              read(p) {
+                return (#x in p ? p.#x : 0) + o.#outerOnly;
+              }
+            };
+          }
+          hasOuter(q) { return #x in q; }
+        }
+        """,
+        """
+        class Outer {
+          #x = 1;
+          #outerOnly = 2;
+          make(o) {
+            return class Inner {
+              #x$jscomp$1 = 3;
+              read(p) {
+                return (#x$jscomp$1 in p ? p.#x$jscomp$1 : 0) + o.#outerOnly;
+              }
+            };
+          }
+          hasOuter(q) { return #x in q; }
+        }
+        """);
+  }
+
+  @Test
+  public void testPrivateNameOfEnclosingClassUsedInNestedClass() {
+    this.useDefaultRenamer = true;
+    test(
+        """
+        class First {
+          #x = 0;
+        }
+        class Outer {
+          #x = 1;
+          make(o) {
+            return class Inner {
+              #y = 2;
+              read() {
+                return o.#x + this.#y;
+              }
+            };
+          }
+        }
+        """,
+        """
+        class First {
+          #x = 0;
+        }
+        class Outer {
+          #x$jscomp$1 = 1;
+          make(o) {
+            return class Inner {
+              #y = 2;
+              read() {
+                return o.#x$jscomp$1 + this.#y;
+              }
+            };
+          }
+        }
+        """);
+  }
+
+  @Test
+  public void testPrivateNamesWithInlineRenamer() {
+    this.useDefaultRenamer = false;
+    test(
+        """
+        function f() {
+          class C {
+            #x = 1;
+            #_exportedStyle = 2;
+            get #g() { return this.#x; }
+            set #g(v) { this.#x = v; }
+            read(o) { return (#x in o ? o.#x : 0) + this.#_exportedStyle + this.#g; }
+          }
+          return C;
+        }
+        """,
+        """
+        function f$jscomp$unique_0() {
+          class C$jscomp$unique_1 {
+            #x$jscomp$unique_2 = 1;
+            #_exportedStyle$jscomp$unique_3 = 2;
+            get #g$jscomp$unique_4() { return this.#x$jscomp$unique_2; }
+            set #g$jscomp$unique_4(v$jscomp$unique_5) { this.#x$jscomp$unique_2 = v$jscomp$unique_5; }
+            read(o$jscomp$unique_6) {
+              return (#x$jscomp$unique_2 in o$jscomp$unique_6
+                  ? o$jscomp$unique_6.#x$jscomp$unique_2 : 0)
+                  + this.#_exportedStyle$jscomp$unique_3
+                  + this.#g$jscomp$unique_4;
+            }
+          }
+          return C$jscomp$unique_1;
+        }
+        """);
+  }
+
+  @Test
+  public void assertOnChange_throwsOnCollidingPrivateNames() {
+    this.useDefaultRenamer = true;
+    this.assertOnChange = true;
+
+    Exception e =
+        assertThrows(
+            RuntimeException.class,
+            () ->
+                testNoWarning(
+                    """
+                    class A { #x = 1; }
+                    class B { #x = 2; }
+                    """));
+    assertThat(e).hasMessageThat().contains("#x$jscomp$1");
   }
 }

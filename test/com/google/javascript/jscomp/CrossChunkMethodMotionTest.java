@@ -338,8 +338,9 @@ public final class CrossChunkMethodMotionTest extends CompilerTestCase {
   public void doNotMovePrivateClassMethod() {
     // Expected behavior: `CrossChunkMethodMotion` leaves this code unchanged. A private method can
     // be defined only inside the body of its class, so `#m` of `Foo` can't be moved out of `Foo`,
-    // although the name `#m` is used only in the second chunk.
-    Sources srcs =
+    // although the name `#m` is used only in the second chunk. Normalization gives the `#m` of
+    // `Bar` a unique name.
+    test(
         srcs(
             JSChunkGraphBuilder.forChain()
                 .addChunk(
@@ -358,8 +359,24 @@ public final class CrossChunkMethodMotionTest extends CompilerTestCase {
                     }
                     (new Bar).run();
                     """)
-                .build());
-    testSame(srcs);
+                .build()),
+        expected(
+            JSChunkGraphBuilder.forChain()
+                .addChunk(
+                    """
+                    class Foo {
+                      #m() {}
+                    }
+                    """)
+                .addChunk(
+                    """
+                    class Bar {
+                      #m$jscomp$1() {}
+                      run() { this.#m$jscomp$1(); }
+                    }
+                    (new Bar).run();
+                    """)
+                .build()));
   }
 
   @Test

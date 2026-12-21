@@ -274,14 +274,14 @@ public final class RewriteClassMembersTest extends CompilerTestCase {
           constructor() {
             const PRIVATE$7 = Object.create(null);
             PRIVATE_MAP$5.set(this, PRIVATE$7);
-            PRIVATE$7.field = void 0;
-            PRIVATE$7.field_initialized = 1;
+            PRIVATE$7.field$jscomp$1 = void 0;
+            PRIVATE$7.field_initialized$jscomp$1 = 1;
           }
           static STATIC_INIT$9() {
             const PRIVATE$8 = Object.create(null);
             STATIC_PRIVATE_MAP$6.set(Bar, PRIVATE$8);
-            PRIVATE$8.static_field = void 0;
-            PRIVATE$8.static_field_initialized = 2;
+            PRIVATE$8.static_field$jscomp$1 = void 0;
+            PRIVATE$8.static_field_initialized$jscomp$1 = 2;
           }
         }
         Bar.STATIC_INIT$9();
@@ -3022,7 +3022,7 @@ public final class RewriteClassMembersTest extends CompilerTestCase {
           method() {
             const PRIVATE_MAP$0 = new $jscomp.PrivateMap();
             const PRIVATE_PROTO$1 = Object.create(null, {
-              foo: {
+              foo$jscomp$1: {
                 value: function() {
                   return 2;
                 }
@@ -3034,7 +3034,8 @@ public final class RewriteClassMembersTest extends CompilerTestCase {
                 PRIVATE_MAP$0.set(this, PRIVATE$2);
               }
               use(outer) {
-                return PRIVATE_MAP$0.get(outer).foo.call(outer) + PRIVATE_MAP$0.get(this).foo.call(this);
+                return PRIVATE_MAP$0.get(outer).foo$jscomp$1.call(outer)
+                    + PRIVATE_MAP$0.get(this).foo$jscomp$1.call(this);
               }
             }
             return new Inner();
@@ -6612,15 +6613,10 @@ public final class RewriteClassMembersTest extends CompilerTestCase {
   }
 
   @Test
-  public void testPrivateNameInHeritageClause_knownBug() {
-    // Expected behavior: `o.#x` in the `extends` clause of `Sub` is lowered to a read of `Outer`'s
-    // private map. The `extends` clause is outside the body of `Sub`, so `#x` there refers to
-    // `Outer`'s `#x`, not `Sub`'s.
-    //
-    // TODO(b/236744850): `#x` in an `extends` clause refers to `Sub`'s `#x`.
-    // Current behavior: `o.#x` is lowered to a read of `Sub`'s private map.
-    // Why it's a bug: natively `Sub.read(new Outer())` returns 1 and `Sub.read(new Sub())` throws a
-    //   TypeError; the compiled code throws a TypeError for the first and returns 2 for the second.
+  public void testPrivateNameInHeritageClause() {
+    // `o.#x` in the `extends` clause of `Sub` is outside the body of `Sub`, so `#x` there refers to
+    // `Outer`'s `#x`, not `Sub`'s. `MakeDeclaredNamesUnique` renames `Sub`'s `#x` to
+    // `#x$jscomp$1`, so `o.#x` lowers to a read of `Outer`'s private map (`PRIVATE_MAP$3`).
     test(
         """
         class Outer {
@@ -6633,11 +6629,11 @@ public final class RewriteClassMembersTest extends CompilerTestCase {
         }
         """,
         """
-        const PRIVATE_MAP$5 = new $jscomp.PrivateMap();
+        const PRIVATE_MAP$3 = new $jscomp.PrivateMap();
         class Outer {
           constructor() {
             const PRIVATE$6 = Object.create(null);
-            PRIVATE_MAP$5.set(this, PRIVATE$6);
+            PRIVATE_MAP$3.set(this, PRIVATE$6);
             PRIVATE$6.x = 1;
           }
           makeSub() {
@@ -6650,13 +6646,13 @@ public final class RewriteClassMembersTest extends CompilerTestCase {
                 };
                 return CLASS_DECL$2;
               })();
-              const PRIVATE_MAP$3 = new $jscomp.PrivateMap();
+              const PRIVATE_MAP$4 = new $jscomp.PrivateMap();
               const CLASS_DECL$1 = class extends CLASS_EXTENDS$0 {
                 constructor() {
                   super(...arguments);
-                  const PRIVATE$4 = Object.create(null);
-                  PRIVATE_MAP$3.set(this, PRIVATE$4);
-                  PRIVATE$4.x = 2;
+                  const PRIVATE$5 = Object.create(null);
+                  PRIVATE_MAP$4.set(this, PRIVATE$5);
+                  PRIVATE$5.x$jscomp$1 = 2;
                 }
               };
               return CLASS_DECL$1;

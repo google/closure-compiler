@@ -24,6 +24,7 @@ import com.google.common.collect.HashMultiset;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Multiset;
 import com.google.errorprone.annotations.CanIgnoreReturnValue;
+import com.google.javascript.jscomp.AccessorSummary.PropertyAccessKind;
 import com.google.javascript.jscomp.NodeTraversal.ScopedCallback;
 import com.google.javascript.rhino.JSDocInfo;
 import com.google.javascript.rhino.Node;
@@ -39,8 +40,8 @@ import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Find all Functions, VARs, and Exception names and make them unique. Specifically, it will not
- * modify object properties.
+ * Find all Functions, VARs, Exception names, and private class element names and make them unique.
+ * Specifically, it will not modify public object properties.
  */
 class MakeDeclaredNamesUnique extends NodeTraversal.AbstractScopedCallback {
 
@@ -55,6 +56,7 @@ class MakeDeclaredNamesUnique extends NodeTraversal.AbstractScopedCallback {
   private final Renamer rootRenamer;
   private final boolean markChanges;
   private final boolean assertOnChange;
+  private @Nullable Map<String, PropertyAccessKind> addedPrivateAccessors = null;
 
   private MakeDeclaredNamesUnique(Renamer renamer, boolean markChanges, boolean assertOnChange) {
     this.rootRenamer = renamer;
@@ -140,13 +142,74 @@ class MakeDeclaredNamesUnique extends NodeTraversal.AbstractScopedCallback {
     if (!t.inGlobalScope()) {
       renamerStack.pop();
     }
+    if ((t.inGlobalScope() || renamerStack.isEmpty()) && addedPrivateAccessors != null) {
+      AbstractCompiler compiler = t.getCompiler();
+      AccessorSummary summary = checkNotNull(compiler.getAccessorSummary());
+      Map<String, PropertyAccessKind> accessors = new LinkedHashMap<>(summary.getAccessors());
+      boolean changed = false;
+      for (Map.Entry<String, PropertyAccessKind> entry : addedPrivateAccessors.entrySet()) {
+        PropertyAccessKind existing = summary.getKind(entry.getKey());
+        PropertyAccessKind updated = existing.unionWith(entry.getValue());
+        if (updated != existing) {
+          accessors.put(entry.getKey(), updated);
+          changed = true;
+        }
+      }
+      if (changed) {
+        compiler.setAccessorSummary(AccessorSummary.create(accessors));
+      }
+      addedPrivateAccessors = null;
+    }
   }
 
   @Override
   public void visit(NodeTraversal t, Node n, Node parent) {
     switch (n.getToken()) {
-      case NAME, IMPORT_STAR -> visitNameOrImportStar(t, n, parent);
+      case NAME -> {
+        if (n.isPrivateIdentifier()) {
+          visitPrivateIdentifier(t, n);
+        } else {
+          visitNameOrImportStar(t, n, parent);
+        }
+      }
+      case IMPORT_STAR -> visitNameOrImportStar(t, n, parent);
+      case GETPROP,
+          OPTCHAIN_GETPROP,
+          MEMBER_FIELD_DEF,
+          MEMBER_FUNCTION_DEF,
+          GETTER_DEF,
+          SETTER_DEF -> {
+        if (n.isPrivateIdentifier()) {
+          visitPrivateIdentifier(t, n);
+        }
+      }
       default -> {}
+    }
+  }
+
+  private void visitPrivateIdentifier(NodeTraversal t, Node n) {
+    String newName = getReplacementName(n.getString());
+    if (newName == null) {
+      return;
+    }
+    if (assertOnChange) {
+      throw new IllegalStateException(
+          "Unexpected renaming in MakeDeclaredNamesUnique. new name: " + newName + " for " + n);
+    }
+    n.setString(newName);
+    if (n.isGetterDef() || n.isSetterDef()) {
+      AbstractCompiler compiler = t.getCompiler();
+      if (compiler.getAccessorSummary() != null) {
+        PropertyAccessKind added =
+            n.isGetterDef() ? PropertyAccessKind.GETTER_ONLY : PropertyAccessKind.SETTER_ONLY;
+        if (addedPrivateAccessors == null) {
+          addedPrivateAccessors = new LinkedHashMap<>();
+        }
+        addedPrivateAccessors.merge(newName, added, PropertyAccessKind::unionWith);
+      }
+    }
+    if (markChanges) {
+      t.reportCodeChange();
     }
   }
 
@@ -206,6 +269,17 @@ class MakeDeclaredNamesUnique extends NodeTraversal.AbstractScopedCallback {
     for (Var v : t.getScope().getVarIterable()) {
       renamerStack.peek().addDeclaredName(v.getName(), false);
     }
+    // TODO(b/236744850): Support inverting `#private` renames during denormalization
+    // (`ContextualRenameInverter`) in a follow-up CL so non-renaming builds don't keep `$jscomp$`
+    // suffixes on private names longer than necessary.
+    if (n.isClass() && !t.getCompiler().getLifeCycleStage().isNormalizedObfuscated()) {
+      Node classMembers = NodeUtil.getClassMembers(n);
+      for (Node member = classMembers.getFirstChild(); member != null; member = member.getNext()) {
+        if (member.isPrivateIdentifier()) {
+          renamerStack.peek().addDeclaredName(member.getString(), /* hoisted= */ false);
+        }
+      }
+    }
   }
 
   /** Declared names renaming policy interface. */
@@ -241,7 +315,13 @@ class MakeDeclaredNamesUnique extends NodeTraversal.AbstractScopedCallback {
     Renamer getHoistRenamer();
   }
 
-  /** Inverts the transformation by {@link ContextualRenamer}, when possible. */
+  /**
+   * Inverts the transformation by {@link ContextualRenamer}, when possible.
+   *
+   * <p>TODO(b/236744850): Also invert renamed `#private` identifiers when safe so
+   * `SIMPLE_OPTIMIZATIONS` and `transpileOnly` do not retain `$jscomp$N` suffixes on native private
+   * elements.
+   */
   static class ContextualRenameInverter implements ScopedCallback, CompilerPass {
     private final AbstractCompiler compiler;
 
@@ -819,7 +899,8 @@ class MakeDeclaredNamesUnique extends NodeTraversal.AbstractScopedCallback {
    * Rename every declared name to be unique. Typically, this would be used when injecting code to
    * ensure that names do not conflict with existing names.
    *
-   * <p>Used by the FunctionInjector
+   * <p>Used by the FunctionInjector (for both {@code InliningMode.BLOCK} and {@code
+   * InliningMode.DIRECT} when cloning classes with private members).
    *
    * @see FunctionInjector
    */
@@ -873,7 +954,9 @@ class MakeDeclaredNamesUnique extends NodeTraversal.AbstractScopedCallback {
         name = name.substring(0, name.lastIndexOf(ContextualRenamer.UNIQUE_ID_SEPARATOR));
       }
 
-      if (convention.isExported(name)) {
+      // Private names can never be exported, and prefixing "JSCompiler_" would break the leading
+      // '#' syntax under any custom CodingConvention that treats them as exported.
+      if (!Node.isPrivateName(name) && convention.isExported(name)) {
         // The google internal coding convention includes a naming convention
         // to export names starting with "_".  Simply strip "_" those to avoid
         // exporting names.

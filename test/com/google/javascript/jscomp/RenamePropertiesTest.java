@@ -1114,6 +1114,10 @@ public final class RenamePropertiesTest extends CompilerTestCase {
 
   @Test
   public void testPrivateClassMembersAcrossClassesAndNested() {
+    // `RenameProperties` intentionally reuses `#a`, `#b`, ... across unrelated classes while
+    // setting `NORMALIZED_OBFUSCATED`, so expected output must not be re-normalized as
+    // non-obfuscated.
+    disableNormalizeExpectedOutput();
     // Unrelated classes and subclasses reuse `#a` independently, while nested classes reserve
     // enclosing classes' `#` names so outer private accesses (`o.#a`) are never shadowed.
     String js =

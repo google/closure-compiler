@@ -1302,21 +1302,32 @@ public final class DisambiguatePropertiesTest extends CompilerTestCase {
 
   @Test
   public void privateNamesAreNotDisambiguated() {
-    // Expected behavior: `DisambiguateProperties` leaves this code unchanged. A private name is
-    // scoped to the body of its class, so `Foo`'s `#x` and `Other`'s `#x` are already distinct,
-    // and there is nothing to disambiguate.
-    String js =
-        """
-        class Foo {
-          #x = 1;
-          #m() { return this.#x; }
-        }
-        class Other {
-          #x = 2;
-          #m() { return this.#x; }
-        }
-        """;
-    testSame(js);
+    // Colliding private names are disambiguated syntactically by `Normalize`
+    // (`MakeDeclaredNamesUnique`), while `DisambiguateProperties` itself does not rename private
+    // identifiers based on types.
+    test(
+        srcs(
+            """
+            class Foo {
+              #x = 1;
+              #m() { return this.#x; }
+            }
+            class Other {
+              #x = 2;
+              #m() { return this.#x; }
+            }
+            """),
+        expected(
+            """
+            class Foo {
+              #x = 1;
+              #m() { return this.#x; }
+            }
+            class Other {
+              #x$jscomp$1 = 2;
+              #m$jscomp$1() { return this.#x$jscomp$1; }
+            }
+            """));
   }
 
   private static final class SilenceNoiseGuard extends WarningsGuard {

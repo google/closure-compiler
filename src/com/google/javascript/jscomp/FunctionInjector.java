@@ -22,10 +22,12 @@ import static com.google.common.base.Preconditions.checkState;
 import com.google.common.base.Preconditions;
 import com.google.common.base.Predicate;
 import com.google.common.base.Predicates;
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import com.google.errorprone.annotations.CanIgnoreReturnValue;
 import com.google.javascript.jscomp.FunctionArgumentInjector.ParamArgPair;
+import com.google.javascript.rhino.IR;
 import com.google.javascript.rhino.Node;
 import com.google.javascript.rhino.Token;
 import com.google.javascript.rhino.jstype.JSType;
@@ -379,6 +381,28 @@ class FunctionInjector {
 
       // Clone the return node first.
       Node safeReturnNode = returnNode.cloneTree();
+      if (containsClassWithPrivateMembers(safeReturnNode)) {
+        // Direct-return inlining does not go through `FunctionToBlockMutator.makeLocalNamesUnique`,
+        // so rename private members (and locals) in cloned class expressions to preserve the
+        // `MakeDeclaredNamesUnique` invariant across multiple call sites.
+        Node tempFn = IR.function(IR.name(""), IR.paramList(), IR.block(safeReturnNode));
+        NodeTraversal.traverseScopeRoots(
+            compiler,
+            ImmutableList.of(tempFn),
+            MakeDeclaredNamesUnique.builder()
+                .withRenamer(
+                    new MakeDeclaredNamesUnique.InlineRenamer(
+                        compiler.getCodingConvention(),
+                        safeNameIdSupplier,
+                        "inline_",
+                        /* removeConstness= */ false,
+                        /* hoistingTargetScope= */ true,
+                        /* parent= */ null))
+                .withMarkChanges(false)
+                .build(),
+            /* traverseNested= */ true);
+        safeReturnNode.detach();
+      }
       Node inlineResult =
           functionArgumentInjector.inject(null, safeReturnNode, null, paramReplacements);
       checkArgument(safeReturnNode == inlineResult);
@@ -402,6 +426,25 @@ class FunctionInjector {
     callNode.replaceWith(newExpression);
     NodeUtil.markFunctionsDeleted(callNode, compiler);
     return newExpression;
+  }
+
+  private static boolean containsClassWithPrivateMembers(Node root) {
+    return NodeUtil.has(
+        root,
+        n -> {
+          if (!n.isClass()) {
+            return false;
+          }
+          for (Node member = NodeUtil.getClassMembers(n).getFirstChild();
+              member != null;
+              member = member.getNext()) {
+            if (member.isPrivateIdentifier()) {
+              return true;
+            }
+          }
+          return false;
+        },
+        Predicates.alwaysTrue());
   }
 
   /** Supported call site types. */
