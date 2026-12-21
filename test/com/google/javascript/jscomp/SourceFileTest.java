@@ -448,6 +448,162 @@ public final class SourceFileTest {
   }
 
   @Test
+  public void testGetRegion_multilineWithTrailingNewline() {
+    SourceFile sourceFile =
+        SourceFile.fromCode("file.js", "line1\nline2\nline3\nline4\nline5\nline6\nline7\n");
+
+    Region r1 = sourceFile.getRegion(1);
+    assertThat(r1.getBeginningLineNumber()).isEqualTo(1);
+    assertThat(r1.getEndingLineNumber()).isEqualTo(6);
+    assertThat(r1.getSourceExcerpt()).isEqualTo("line1\nline2\nline3\nline4\nline5\n");
+
+    Region r3 = sourceFile.getRegion(3);
+    assertThat(r3.getBeginningLineNumber()).isEqualTo(1);
+    assertThat(r3.getEndingLineNumber()).isEqualTo(6);
+    assertThat(r3.getSourceExcerpt()).isEqualTo("line1\nline2\nline3\nline4\nline5\n");
+
+    Region r4 = sourceFile.getRegion(4);
+    assertThat(r4.getBeginningLineNumber()).isEqualTo(2);
+    assertThat(r4.getEndingLineNumber()).isEqualTo(7);
+    assertThat(r4.getSourceExcerpt()).isEqualTo("line2\nline3\nline4\nline5\nline6\n");
+
+    Region r5 = sourceFile.getRegion(5);
+    assertThat(r5.getBeginningLineNumber()).isEqualTo(3);
+    assertThat(r5.getEndingLineNumber()).isEqualTo(8);
+    assertThat(r5.getSourceExcerpt()).isEqualTo("line3\nline4\nline5\nline6\nline7\n");
+
+    Region r6 = sourceFile.getRegion(6);
+    assertThat(r6.getBeginningLineNumber()).isEqualTo(4);
+    assertThat(r6.getEndingLineNumber()).isEqualTo(8);
+    assertThat(r6.getSourceExcerpt()).isEqualTo("line4\nline5\nline6\nline7");
+
+    Region r7 = sourceFile.getRegion(7);
+    assertThat(r7.getBeginningLineNumber()).isEqualTo(5);
+    assertThat(r7.getEndingLineNumber()).isEqualTo(8);
+    assertThat(r7.getSourceExcerpt()).isEqualTo("line5\nline6\nline7");
+
+    assertThat(sourceFile.getRegion(8)).isNull();
+    assertThat(sourceFile.getRegion(100)).isNull();
+  }
+
+  @Test
+  public void testGetRegion_multilineWithoutTrailingNewline() {
+    SourceFile sourceFile =
+        SourceFile.fromCode("file.js", "line1\nline2\nline3\nline4\nline5\nline6");
+
+    Region r1 = sourceFile.getRegion(1);
+    assertThat(r1.getBeginningLineNumber()).isEqualTo(1);
+    assertThat(r1.getEndingLineNumber()).isEqualTo(6);
+    assertThat(r1.getSourceExcerpt()).isEqualTo("line1\nline2\nline3\nline4\nline5\n");
+
+    Region r4 = sourceFile.getRegion(4);
+    assertThat(r4.getBeginningLineNumber()).isEqualTo(2);
+    assertThat(r4.getEndingLineNumber()).isEqualTo(6);
+    assertThat(r4.getSourceExcerpt()).isEqualTo("line2\nline3\nline4\nline5\nline6");
+
+    Region r5 = sourceFile.getRegion(5);
+    assertThat(r5.getBeginningLineNumber()).isEqualTo(3);
+    assertThat(r5.getEndingLineNumber()).isEqualTo(6);
+    assertThat(r5.getSourceExcerpt()).isEqualTo("line3\nline4\nline5\nline6");
+
+    assertThat(sourceFile.getRegion(6)).isNull();
+
+    SourceFile shortFile = SourceFile.fromCode("short.js", "a\nb\nc");
+    Region shortR1 = shortFile.getRegion(1);
+    assertThat(shortR1.getBeginningLineNumber()).isEqualTo(1);
+    assertThat(shortR1.getEndingLineNumber()).isEqualTo(3);
+    assertThat(shortR1.getSourceExcerpt()).isEqualTo("a\nb\nc");
+    assertThat(shortFile.getRegion(2).getSourceExcerpt()).isEqualTo("a\nb\nc");
+    assertThat(shortFile.getRegion(3)).isNull();
+  }
+
+  @Test
+  public void testGetRegion_singleLineAndEmptyFile() {
+    SourceFile singleNoNewline = SourceFile.fromCode("single.js", "only line");
+    assertThat(singleNoNewline.getRegion(1)).isNull();
+    Region singleZero = singleNoNewline.getRegion(0);
+    assertThat(singleZero.getBeginningLineNumber()).isEqualTo(1);
+    assertThat(singleZero.getEndingLineNumber()).isEqualTo(1);
+    assertThat(singleZero.getSourceExcerpt()).isEqualTo("only line");
+
+    SourceFile singleWithNewline = SourceFile.fromCode("single_nl.js", "only line\n");
+    Region singleNl = singleWithNewline.getRegion(1);
+    assertThat(singleNl.getBeginningLineNumber()).isEqualTo(1);
+    assertThat(singleNl.getEndingLineNumber()).isEqualTo(2);
+    assertThat(singleNl.getSourceExcerpt()).isEqualTo("only line");
+    assertThat(singleWithNewline.getRegion(2)).isNull();
+
+    SourceFile empty = SourceFile.fromCode("empty.js", "");
+    assertThat(empty.getRegion(1)).isNull();
+    assertThat(empty.getRegion(5)).isNull();
+  }
+
+  @Test
+  public void testGetRegion_splitsOnlyOnLineFeed() {
+    SourceFile crlfFile = SourceFile.fromCode("crlf.js", "a\r\nb\r\nc\r\nd\r\ne\r\nf\r\n");
+    Region crlfMid = crlfFile.getRegion(4);
+    assertThat(crlfMid.getBeginningLineNumber()).isEqualTo(2);
+    assertThat(crlfMid.getEndingLineNumber()).isEqualTo(7);
+    assertThat(crlfMid.getSourceExcerpt()).isEqualTo("b\r\nc\r\nd\r\ne\r\nf\r\n");
+
+    Region crlfEnd = crlfFile.getRegion(6);
+    assertThat(crlfEnd.getBeginningLineNumber()).isEqualTo(4);
+    assertThat(crlfEnd.getEndingLineNumber()).isEqualTo(7);
+    assertThat(crlfEnd.getSourceExcerpt()).isEqualTo("d\r\ne\r\nf\r");
+
+    // Lone CR, U+2028, and U+2029 are line terminators for getLineOffset(), but getRegion() counts
+    // only '\n'.
+    SourceFile mixedFile = SourceFile.fromCode("mixed.js", "a\rb\nc\u2028d\u2029e\nf\n");
+    Region mixedR1 = mixedFile.getRegion(1);
+    assertThat(mixedR1.getBeginningLineNumber()).isEqualTo(1);
+    assertThat(mixedR1.getEndingLineNumber()).isEqualTo(4);
+    assertThat(mixedR1.getSourceExcerpt()).isEqualTo("a\rb\nc\u2028d\u2029e\nf");
+    assertThat(mixedFile.getRegion(3).getSourceExcerpt()).isEqualTo("a\rb\nc\u2028d\u2029e\nf");
+    assertThat(mixedFile.getRegion(4)).isNull();
+  }
+
+  @Test
+  public void testGetRegion_nonAsciiAndSurrogatePairs() {
+    SourceFile sourceFile =
+        SourceFile.fromCode("unicode.js", "\u00e9\n\uD83D\uDE00x\n\u3042\nline4\nline5\nline6\n");
+
+    Region region = sourceFile.getRegion(4);
+    assertThat(region.getBeginningLineNumber()).isEqualTo(2);
+    assertThat(region.getEndingLineNumber()).isEqualTo(7);
+    assertThat(region.getSourceExcerpt()).isEqualTo("\uD83D\uDE00x\n\u3042\nline4\nline5\nline6\n");
+  }
+
+  @Test
+  public void testGetRegion_rebuildsAfterCodeReset() throws IOException {
+    SourceFile preloaded = SourceFile.fromCode("reset.js", "a\nb\nc\nd\ne\nf\ng\n");
+    assertThat(preloaded.getRegion(2).getSourceExcerpt()).isEqualTo("a\nb\nc\nd\ne\n");
+    preloaded.setCodeDeprecated("x\ny\nz\n");
+    Region updatedPreloaded = preloaded.getRegion(2);
+    assertThat(updatedPreloaded.getBeginningLineNumber()).isEqualTo(1);
+    assertThat(updatedPreloaded.getEndingLineNumber()).isEqualTo(4);
+    assertThat(updatedPreloaded.getSourceExcerpt()).isEqualTo("x\ny\nz");
+
+    Path diskPath = folder.newFile("region_disk.js").toPath();
+    MoreFiles.asCharSink(diskPath, UTF_8).write("1\n2\n3\n4\n5\n6\n");
+    SourceFile diskFile = SourceFile.fromPath(diskPath, UTF_8);
+    assertThat(diskFile.getRegion(4).getSourceExcerpt()).isEqualTo("2\n3\n4\n5\n6\n");
+
+    MoreFiles.asCharSink(diskPath, UTF_8).write("p\nq\n");
+    diskFile.clearCachedSource();
+    Region updatedDisk = diskFile.getRegion(1);
+    assertThat(updatedDisk.getBeginningLineNumber()).isEqualTo(1);
+    assertThat(updatedDisk.getEndingLineNumber()).isEqualTo(3);
+    assertThat(updatedDisk.getSourceExcerpt()).isEqualTo("p\nq");
+    assertThat(diskFile.getRegion(4)).isNull();
+  }
+
+  @Test
+  public void testGetRegion_missingFileReturnsNull() {
+    SourceFile missing = SourceFile.fromFile("/nonexistent/missing_region_test.js");
+    assertThat(missing.getRegion(1)).isNull();
+  }
+
+  @Test
   public void testFromProtoPreloadedContents() throws IOException {
     SourceFile sourceFile =
         SourceFile.fromProto(
