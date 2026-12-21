@@ -52,6 +52,36 @@ public final class JsMessageTest {
   }
 
   @Test
+  public void testToLowerCamelCaseWithNumericSuffixesEdgeCases() {
+    // Numeric suffixes and mixed numeric segments.
+    assertThat(JsMessage.toLowerCamelCaseWithNumericSuffixes("FOO_123_BAR")).isEqualTo("foo123Bar");
+    assertThat(JsMessage.toLowerCamelCaseWithNumericSuffixes("FOO_123")).isEqualTo("foo_123");
+    assertThat(JsMessage.toLowerCamelCaseWithNumericSuffixes("0_A")).isEqualTo("0A");
+    assertThat(JsMessage.toLowerCamelCaseWithNumericSuffixes("123")).isEqualTo("123");
+
+    // Leading underscore canonical placeholder names (e.g. _START_LINK, _A_1, _1_23).
+    assertThat(JsMessage.toLowerCamelCaseWithNumericSuffixes("_START_LINK")).isEqualTo("StartLink");
+    assertThat(JsMessage.toLowerCamelCaseWithNumericSuffixes("_A_1")).isEqualTo("A_1");
+    assertThat(JsMessage.toLowerCamelCaseWithNumericSuffixes("_1")).isEqualTo("_1");
+    assertThat(JsMessage.toLowerCamelCaseWithNumericSuffixes("_1_23")).isEqualTo("_1_23");
+
+    // End-to-end PlaceholderReference and Builder canonical placeholder path.
+    JsMessage.PlaceholderReference ph =
+        JsMessage.PlaceholderReference.createForCanonicalName("_START_LINK");
+    assertThat(ph.getJsPlaceholderName()).isEqualTo("StartLink");
+    assertThat(ph.getCanonicalPlaceholderName()).isEqualTo("_START_LINK");
+
+    JsMessage msg =
+        newTestMessageBuilder("MSG_LINK")
+            .appendStringPart("Click ")
+            .appendCanonicalPlaceholderReference("_START_LINK")
+            .appendStringPart("here")
+            .build();
+    assertThat(msg.jsPlaceholderNames()).containsExactly("StartLink");
+    assertThat(msg.asJsMessageString()).isEqualTo("Click {$StartLink}here");
+  }
+
+  @Test
   public void testIsEmpty() {
     assertThat(newTestMessageBuilder("MSG_KEY").build().isEmpty()).isTrue();
     assertThat(newTestMessageBuilder("MSG_KEY").appendStringPart("").build().isEmpty()).isTrue();
