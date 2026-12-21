@@ -30,6 +30,13 @@ import java.util.Objects;
  * type checking so the type checking code can add type information to the injected JavaScript for
  * checking and optimization purposes.
  *
+ * <p>Transpilation passes should rely on {@code $jscomp.*} helpers injected here rather than on
+ * {@link RewritePolyfills}, so transpiled code still works under {@code --rewrite_polyfills=false}
+ * and inside {@code @closureUnaware} blocks. When a helper matches a standard built-in (like {@code
+ * $jscomp.assign}), prefer the native built-in when safe under {@code --isolate_polyfills} ({@code
+ * $jscomp.TRUST_ES6_POLYFILLS} for ES6, {@code !$jscomp.ISOLATE_POLYFILLS} for newer built-ins) and
+ * have the polyfill delegate to it.
+ *
  * <p>TODO(b/120486392): consider merging this pass with {@link InjectRuntimeLibraries} and {@link
  * RewritePolyfills}.
  */
