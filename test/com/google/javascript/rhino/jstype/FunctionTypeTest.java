@@ -1371,4 +1371,15 @@ public class FunctionTypeTest extends BaseJSTypeTestCase {
             .build();
     assertGreatestSubtype("function(boolean): string", fnRetBs, fnRetSn);
   }
+
+  @Test
+  public void testLeastFunctionTypeFindPropertyTypeReturnsNoTypeForMissingProperties() {
+    Property.Key symKey =
+        new Property.SymbolKey(new KnownSymbolType(registry, "Symbol.forTesting"));
+
+    assertType(LEAST_FUNCTION_TYPE.findPropertyType("missing")).isEqualTo(NO_TYPE);
+    assertType(LEAST_FUNCTION_TYPE.findPropertyType(symKey)).isEqualTo(NO_TYPE);
+    assertThat(GREATEST_FUNCTION_TYPE.findPropertyType("missing")).isNull();
+    assertThat(GREATEST_FUNCTION_TYPE.findPropertyType(symKey)).isNull();
+  }
 }
