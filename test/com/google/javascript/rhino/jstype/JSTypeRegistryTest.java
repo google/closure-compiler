@@ -2442,4 +2442,45 @@ public class JSTypeRegistryTest {
         "Missing type for `typeof` value. The value must be declared and const.");
     reporter.verifyHasEncounteredAllWarningsAndErrors();
   }
+
+  @Test
+  public void testResolveViaPropertiesExcludesFunctionPrototype() {
+    FunctionType foo = FunctionType.builder(registry).forConstructor().withName("Foo").build();
+    FunctionType protoInner =
+        FunctionType.builder(registry).forConstructor().withName("Foo.prototype.Inner").build();
+    FunctionType staticInner =
+        FunctionType.builder(registry).forConstructor().withName("Foo.StaticInner").build();
+    assertThat(foo.getPrototype().defineDeclaredProperty("Inner", protoInner, null)).isTrue();
+    assertThat(foo.defineDeclaredProperty("StaticInner", staticInner, null)).isTrue();
+
+    StaticTypedScope scope = new MapBasedScope(ImmutableMap.of("Foo", foo));
+    assertThat(registry.getType(scope, "Foo.prototype")).isNull();
+    assertThat(registry.getType(scope, "Foo.prototype.Inner")).isNull();
+    assertThat(registry.getType(scope, "Foo.StaticInner"))
+        .isSameInstanceAs(staticInner.getInstanceType());
+  }
+
+  @Test
+  public void testBangUnresolvedSelfReturnResolvesConstructorReturnToInstanceType() {
+    TestErrorReporter reporter = new TestErrorReporter();
+    JSTypeRegistry reg = new JSTypeRegistry(reporter);
+    StaticTypedScope scope = MapBasedScope.emptyScope();
+
+    FunctionType ctor;
+    try (JSTypeResolver.Closer closer = reg.getResolver().openForDefinition()) {
+      JSType selfReturn =
+          reg.createTypeFromCommentNode(bangNode(IR.string("SelfCtor")), "t.js", scope);
+      assertThat(selfReturn.isNamedType()).isTrue();
+      ctor =
+          FunctionType.builder(reg)
+              .forConstructor()
+              .withName("SelfCtor")
+              .withReturnType(selfReturn)
+              .build();
+      reg.declareType(scope, "SelfCtor", ctor.getInstanceType());
+    }
+
+    assertThat(ctor.getReturnType()).isSameInstanceAs(ctor.getInstanceType());
+    reporter.verifyHasEncounteredAllWarningsAndErrors();
+  }
 }
