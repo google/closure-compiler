@@ -44,6 +44,7 @@ import com.google.javascript.jscomp.CompilerOptions.IncrementalCheckMode;
 import com.google.javascript.jscomp.CompilerOptions.LanguageMode;
 import com.google.javascript.jscomp.CompilerOptions.SegmentOfCompilationToRun;
 import com.google.javascript.jscomp.base.Tri;
+import com.google.javascript.jscomp.deps.ModuleLoader;
 import com.google.javascript.jscomp.deps.ModuleLoader.ResolutionMode;
 import com.google.javascript.jscomp.serialization.AstNode;
 import com.google.javascript.jscomp.serialization.LazyAst;
@@ -4470,5 +4471,28 @@ public final class CompilerTest {
                 .addValue("Foo.prototype.bad")
                 .setErrorMessage("Foo.prototype.bad is not allowed"))
         .build();
+  }
+
+  @Test
+  public void testParseInputsReportsMissingImportWithoutDependencyManagement() {
+    assertParseInputsModuleLoadError("import './missing.js';", ModuleLoader.LOAD_WARNING);
+  }
+
+  @Test
+  public void testParseInputsReportsInvalidImportPathWithoutDependencyManagement() {
+    assertParseInputsModuleLoadError("import 'bad/path.js';", ModuleLoader.INVALID_MODULE_PATH);
+  }
+
+  private static void assertParseInputsModuleLoadError(String code, DiagnosticType expectedError) {
+    CompilerOptions options = new CompilerOptions();
+    options.setLanguage(LanguageMode.ECMASCRIPT_2020);
+    Compiler compiler = new Compiler();
+    compiler.init(
+        ImmutableList.of(), ImmutableList.of(SourceFile.fromCode("entry.js", code)), options);
+    assertThat(compiler.parseInputs()).isNull();
+    assertThat(compiler.getErrors())
+        .comparingElementsUsing(DIAGNOSTIC_EQUALITY)
+        .containsExactly(expectedError);
+    assertThat(compiler.getWarnings()).isEmpty();
   }
 }
