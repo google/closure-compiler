@@ -539,7 +539,7 @@ public final class SourceFileTest {
   }
 
   @Test
-  public void testGetRegion_splitsOnlyOnLineFeed() {
+  public void testGetRegion_handlesAllLineTerminators() {
     SourceFile crlfFile = SourceFile.fromCode("crlf.js", "a\r\nb\r\nc\r\nd\r\ne\r\nf\r\n");
     Region crlfMid = crlfFile.getRegion(4);
     assertThat(crlfMid.getBeginningLineNumber()).isEqualTo(2);
@@ -549,17 +549,44 @@ public final class SourceFileTest {
     Region crlfEnd = crlfFile.getRegion(6);
     assertThat(crlfEnd.getBeginningLineNumber()).isEqualTo(4);
     assertThat(crlfEnd.getEndingLineNumber()).isEqualTo(7);
-    assertThat(crlfEnd.getSourceExcerpt()).isEqualTo("d\r\ne\r\nf\r");
+    assertThat(crlfEnd.getSourceExcerpt()).isEqualTo("d\r\ne\r\nf");
 
-    // Lone CR, U+2028, and U+2029 are line terminators for getLineOffset(), but getRegion() counts
-    // only '\n'.
+    // Lone CR, U+2028, and U+2029 are treated as line terminators, matching getLineOffset().
     SourceFile mixedFile = SourceFile.fromCode("mixed.js", "a\rb\nc\u2028d\u2029e\nf\n");
     Region mixedR1 = mixedFile.getRegion(1);
     assertThat(mixedR1.getBeginningLineNumber()).isEqualTo(1);
-    assertThat(mixedR1.getEndingLineNumber()).isEqualTo(4);
-    assertThat(mixedR1.getSourceExcerpt()).isEqualTo("a\rb\nc\u2028d\u2029e\nf");
-    assertThat(mixedFile.getRegion(3).getSourceExcerpt()).isEqualTo("a\rb\nc\u2028d\u2029e\nf");
-    assertThat(mixedFile.getRegion(4)).isNull();
+    assertThat(mixedR1.getEndingLineNumber()).isEqualTo(6);
+    assertThat(mixedR1.getSourceExcerpt()).isEqualTo("a\rb\nc\u2028d\u2029e\n");
+
+    Region mixedR4 = mixedFile.getRegion(4);
+    assertThat(mixedR4.getBeginningLineNumber()).isEqualTo(2);
+    assertThat(mixedR4.getEndingLineNumber()).isEqualTo(7);
+    assertThat(mixedR4.getSourceExcerpt()).isEqualTo("b\nc\u2028d\u2029e\nf\n");
+
+    Region mixedR6 = mixedFile.getRegion(6);
+    assertThat(mixedR6.getBeginningLineNumber()).isEqualTo(4);
+    assertThat(mixedR6.getEndingLineNumber()).isEqualTo(7);
+    assertThat(mixedR6.getSourceExcerpt()).isEqualTo("d\u2029e\nf");
+    assertThat(mixedFile.getRegion(7)).isNull();
+
+    // Trailing non-LF line terminators at EOF are stripped.
+    SourceFile crOnly = SourceFile.fromCode("cr.js", "a\rb\rc\r");
+    Region crRegion = crOnly.getRegion(2);
+    assertThat(crRegion.getBeginningLineNumber()).isEqualTo(1);
+    assertThat(crRegion.getEndingLineNumber()).isEqualTo(4);
+    assertThat(crRegion.getSourceExcerpt()).isEqualTo("a\rb\rc");
+
+    SourceFile lsOnly = SourceFile.fromCode("ls.js", "a\u2028b\u2028");
+    Region lsRegion = lsOnly.getRegion(1);
+    assertThat(lsRegion.getBeginningLineNumber()).isEqualTo(1);
+    assertThat(lsRegion.getEndingLineNumber()).isEqualTo(3);
+    assertThat(lsRegion.getSourceExcerpt()).isEqualTo("a\u2028b");
+
+    SourceFile psOnly = SourceFile.fromCode("ps.js", "a\u2029b\u2029");
+    Region psRegion = psOnly.getRegion(1);
+    assertThat(psRegion.getBeginningLineNumber()).isEqualTo(1);
+    assertThat(psRegion.getEndingLineNumber()).isEqualTo(3);
+    assertThat(psRegion.getSourceExcerpt()).isEqualTo("a\u2029b");
   }
 
   @Test
@@ -601,6 +628,21 @@ public final class SourceFileTest {
   public void testGetRegion_missingFileReturnsNull() {
     SourceFile missing = SourceFile.fromFile("/nonexistent/missing_region_test.js");
     assertThat(missing.getRegion(1)).isNull();
+  }
+
+  @Test
+  public void testGetRegion_succeedsAfterRestoreCachedStateChangesNumLines() throws IOException {
+    SourceFile larger = SourceFile.fromCode("larger.js", "a\nb\nc\n");
+    var unused1 = larger.getCode();
+    larger.restoreCachedStateFrom(
+        SourceFileProto.newBuilder().setFilename("larger.js").setNumLinesPlusOne(1000).build());
+    assertThat(larger.getRegion(2).getSourceExcerpt()).isEqualTo("a\nb\nc");
+
+    SourceFile smaller = SourceFile.fromCode("smaller.js", "a\nb\nc\nd\ne\nf\n");
+    var unused2 = smaller.getCode();
+    smaller.restoreCachedStateFrom(
+        SourceFileProto.newBuilder().setFilename("smaller.js").setNumLinesPlusOne(2).build());
+    assertThat(smaller.getRegion(4).getSourceExcerpt()).isEqualTo("b\nc\nd\ne\nf\n");
   }
 
   @Test

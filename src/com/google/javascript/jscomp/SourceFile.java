@@ -82,7 +82,7 @@ public final class SourceFile implements StaticSourceFile {
   private boolean isStubSourceFileForAlreadyProvidedInput = false;
 
   // Source Line Information
-  private int @Nullable [] lineOffsets = null;
+  private volatile int @Nullable [] lineOffsets = null;
 
   private volatile @Nullable String code = null;
 
@@ -180,9 +180,11 @@ public final class SourceFile implements StaticSourceFile {
     };
   }
 
-  private void findLineOffsets() {
-    if (this.lineOffsets != null) {
-      return;
+  @CanIgnoreReturnValue
+  private int[] findLineOffsets() {
+    int @Nullable [] cached = this.lineOffsets;
+    if (cached != null) {
+      return cached;
     }
 
     String localCode = this.code;
@@ -190,14 +192,15 @@ public final class SourceFile implements StaticSourceFile {
       try {
         localCode = this.getCode();
       } catch (IOException e) {
-        localCode = "";
-        this.lineOffsets = new int[1];
-        return;
+        int[] empty = new int[1];
+        this.lineOffsets = empty;
+        return empty;
       }
     }
 
-    // getCode() updates numLines, so this is always in sync with the code.
-    int[] offsets = new int[this.numLines];
+    // Pre-size with numLines (exact in the common case), growing or trimming if
+    // restoreCachedStateFrom() overwrote numLines with a different count from an earlier version.
+    int[] offsets = new int[max(1, this.numLines)];
     int index = 1; // start at 1 since the offset for line 0 is always at byte 0
     for (int i = 0; i < localCode.length(); i++) {
       char ch = localCode.charAt(i);
@@ -205,11 +208,17 @@ public final class SourceFile implements StaticSourceFile {
         if (ch == '\r' && i + 1 < localCode.length() && localCode.charAt(i + 1) == '\n') {
           i++;
         }
+        if (index == offsets.length) {
+          offsets = Arrays.copyOf(offsets, offsets.length * 2);
+        }
         offsets[index++] = i + 1;
       }
     }
-    checkState(index == offsets.length);
+    if (index != offsets.length) {
+      offsets = Arrays.copyOf(offsets, index);
+    }
     this.lineOffsets = offsets;
+    return offsets;
   }
 
   /** Gets all the code in this source file. */
@@ -260,8 +269,8 @@ public final class SourceFile implements StaticSourceFile {
         sourceCode = sourceCode.substring(UTF8_BOM.length());
       }
 
-      this.code = sourceCode;
-      // Update numLines and numBytes
+      // Update numLines and numBytes before publishing volatile `code` so concurrent readers
+      // taking the unlocked fast path in getCode() observe up-to-date counts.
       // NOTE: In some edit/refresh development workflows, we may end up re-reading the file
       //       and getting different numbers than we got last time we read it, so we should
       //       not have checkState() calls here to assert they have not changed.
@@ -279,6 +288,7 @@ public final class SourceFile implements StaticSourceFile {
         }
       }
       this.numLines = numLines;
+      this.code = sourceCode;
     }
   }
 
@@ -464,40 +474,39 @@ public final class SourceFile implements StaticSourceFile {
    *     exception.
    */
   public @Nullable Region getRegion(int lineNumber) {
-    String js = "";
+    String js;
     try {
       js = getCode();
     } catch (IOException e) {
       return null;
     }
-    int pos = 0;
+    int[] offsets = findLineOffsets();
     int startLine = max(1, lineNumber - (SOURCE_EXCERPT_REGION_LENGTH + 1) / 2 + 1);
-    for (int n = 1; n < startLine; n++) {
-      int nextpos = js.indexOf('\n', pos);
-      if (nextpos == -1) {
-        break;
-      }
-      pos = nextpos + 1;
-    }
-    int end = pos;
-    int endLine = startLine;
-    for (int n = 0; n < SOURCE_EXCERPT_REGION_LENGTH; n++, endLine++) {
-      end = js.indexOf('\n', end);
-      if (end == -1) {
-        break;
-      }
-      end++;
+    int startIdx = min(startLine, offsets.length) - 1;
+    int pos = offsets[startIdx];
+    int remainingLines = offsets.length - 1 - startIdx;
+    int end;
+    int endLine;
+    if (remainingLines >= SOURCE_EXCERPT_REGION_LENGTH) {
+      end = offsets[startIdx + SOURCE_EXCERPT_REGION_LENGTH];
+      endLine = startLine + SOURCE_EXCERPT_REGION_LENGTH;
+    } else {
+      end = -1;
+      endLine = startLine + remainingLines;
     }
     if (lineNumber >= endLine) {
       return null;
     }
     if (end == -1) {
-      int last = js.length() - 1;
-      if (js.charAt(last) == '\n') {
-        return new SimpleRegion(startLine, endLine, js.substring(pos, last));
-      } else {
-        return new SimpleRegion(startLine, endLine, js.substring(pos));
+      int endPos = js.length();
+      if (endPos > pos && isLineTerminator(js.charAt(endPos - 1))) {
+        endPos--;
+        // "\r\n" is the only two-char JS line terminator; strip the preceding '\r' too.
+        if (js.charAt(endPos) == '\n' && endPos > pos && js.charAt(endPos - 1) == '\r') {
+          endPos--;
+        }
       }
+      return new SimpleRegion(startLine, endLine, js.substring(pos, endPos));
     } else {
       return new SimpleRegion(startLine, endLine, js.substring(pos, end));
     }
