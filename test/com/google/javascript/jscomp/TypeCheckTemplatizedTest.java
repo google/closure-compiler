@@ -1164,12 +1164,12 @@ public final class TypeCheckTemplatizedTest extends TypeCheckTestCase {
             f({value: 'str'});
             """)
         .addDiagnostic(
-            // TODO(b/594760285): Include missing/mismatch property details when the required
-            // templatized @record type is forward-referenced via NamedType.
             """
             actual parameter 1 of f does not match formal parameter
             found   : {value: string}
             required: Box<number>
+            missing : []
+            mismatch: [value]
             """)
         .run();
   }

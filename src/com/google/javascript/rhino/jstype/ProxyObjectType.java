@@ -85,6 +85,13 @@ public class ProxyObjectType extends ObjectType {
   }
 
   @Override
+  public JSType getPropertyType(Property.Key propertyName) {
+    return referencedObjType == null
+        ? super.getPropertyType(propertyName)
+        : referencedObjType.getPropertyType(propertyName);
+  }
+
+  @Override
   final PropertyMap getPropertyMap() {
     return referencedObjType == null
         ? PropertyMap.immutableEmptyMap() : referencedObjType.getPropertyMap();

@@ -692,16 +692,12 @@ public class TemplatizedTypeTest extends BaseJSTypeTestCase {
     assertType(boxOfNumber.getPropertyType("value")).isEqualTo(NUMBER_TYPE);
 
     ProxyObjectType proxy = new ProxyObjectType(registry, boxOfNumber);
-    // TODO(b/594760285): ProxyObjectType.getPropertyType should delegate to referencedObjType so
-    // TemplatizedType instantiates T to number instead of returning the uninstantiated template.
-    assertType(proxy.getPropertyType("value")).isEqualTo(templateT);
+    assertType(proxy.getPropertyType("value")).isEqualTo(NUMBER_TYPE);
 
-    // FunctionType referent: lazily defined `call` signature should also delegate through proxy.
+    // FunctionType referent: lazily defined `call` signature delegates through proxy.
     FunctionType fn = registry.createFunctionType(NUMBER_TYPE, STRING_TYPE);
     ProxyObjectType fnProxy = new ProxyObjectType(registry, fn);
-    // TODO(b/594760285): ProxyObjectType.getPropertyType should delegate to FunctionType so lazy
-    // `call` property synthesis runs through the proxy (returning `function(?, string): number`).
-    assertType(fnProxy.getPropertyType("call")).isEqualTo(UNKNOWN_TYPE);
+    assertThat(fnProxy.getPropertyType("call").toString()).isEqualTo("function(?, string): number");
 
     // Non-object and special referents preserve ObjectType.getPropertyType fallback semantics.
     ProxyObjectType unionProxy =
