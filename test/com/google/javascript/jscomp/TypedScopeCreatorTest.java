@@ -9042,6 +9042,22 @@ public final class TypedScopeCreatorTest extends CompilerTestCase {
     assertNode(templatizedParam).hasJSTypeThat().toStringIsEqualTo("function(): undefined");
   }
 
+  @Test
+  public void testSelfReturningConstructorResolvesReturnTypeToInstanceType() {
+    testSame(
+        """
+        /**
+         * @constructor
+         * @return {!CustomError}
+         */
+        function CustomError() {}
+        """);
+
+    FunctionType ctor = globalScope.getVar("CustomError").getType().toMaybeFunctionType();
+    assertThat(ctor.getReturnType().isNamedType()).isFalse();
+    assertThat(ctor.getReturnType()).isSameInstanceAs(ctor.getInstanceType());
+  }
+
   private static Node createEmptyRoot() {
     Node script = IR.script();
     Node root = IR.root(IR.root(), IR.root(script));
