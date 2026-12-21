@@ -14,9 +14,7 @@
  * limitations under the License.
  */
 
-'require es6/reflect/getownpropertydescriptor';
-'require es6/reflect/getprototypeof';
-
+'require base';
 
 /**
  * Helper function to find a descriptor.
@@ -27,11 +25,11 @@
 $jscomp.findDescriptor = function(target, propertyKey) {
   var /** ?Object */ obj = target;
   while (obj) {
-    var property = Reflect.getOwnPropertyDescriptor(obj, propertyKey);
+    var property = Object.getOwnPropertyDescriptor(obj, propertyKey);
     if (property) {
       return property;
     }
-    obj = Reflect.getPrototypeOf(obj);
+    obj = Object.getPrototypeOf(obj);
   }
   return undefined;
 };

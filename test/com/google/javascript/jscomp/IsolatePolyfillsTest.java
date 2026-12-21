@@ -586,4 +586,37 @@ public final class IsolatePolyfillsTest extends CompilerTestCase {
     addLibrary("Map", "es6", "es5", "es6/map");
     testWithPolyfills("alert(window?.Map);", "alert($jscomp.polyfills['Map']);");
   }
+
+  @Test
+  public void testReflectGetAndSetHelpersAllowedUnqualifiedAccess() {
+    addLibrary("Reflect", "es6", "es5", "es6/reflect/reflect");
+    addLibrary("Reflect.get", "es6", "es5", "es6/reflect/get");
+    addLibrary("Reflect.set", "es6", "es5", "es6/reflect/set");
+
+    String reflectGetHelper =
+        "$jscomp.reflectGet = typeof Reflect != 'undefined' && typeof Reflect.get == 'function'"
+            + " ? Reflect.get : function() {};";
+    String reflectSetHelper =
+        "$jscomp.reflectSet = typeof Reflect != 'undefined' && typeof Reflect.set == 'function'"
+            + " ? Reflect.set : function() {};";
+
+    test(
+        srcs(
+            SourceFile.fromCode("polyfills.js", buildPolyfillJs()),
+            SourceFile.fromCode(
+                AbstractCompiler.RUNTIME_LIB_DIR + "es6/util/reflectget.js", reflectGetHelper),
+            SourceFile.fromCode(
+                AbstractCompiler.RUNTIME_LIB_DIR + "es6/util/reflectset.js", reflectSetHelper),
+            SourceFile.fromCode("user.js", "Reflect.get(a, 'x'); Reflect.set(a, 'x', 1);")),
+        expected(
+            buildPolyfillJs(),
+            reflectGetHelper,
+            reflectSetHelper,
+            """
+            $jscomp$lookupPolyfilledValue($jscomp.polyfills['Reflect'], 'get')
+                .call($jscomp.polyfills['Reflect'], a, 'x');
+            $jscomp$lookupPolyfilledValue($jscomp.polyfills['Reflect'], 'set')
+                .call($jscomp.polyfills['Reflect'], a, 'x', 1);
+            """));
+  }
 }

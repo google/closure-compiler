@@ -14,35 +14,14 @@
  * limitations under the License.
  */
 
-'require util/finddescriptor';
-'require util/polyfill';
+/**
+ * @fileoverview
+ * @suppress {uselessCode}
+ */
 'require es6/reflect/reflect';
-
+'require es6/util/reflectget';
+'require util/polyfill';
 
 $jscomp.polyfill('Reflect.get', function(orig) {
-  if (orig) return orig;
-
-  /**
-   * Polyfill for Reflect.get() method:
-   * https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Reflect/get
-   *
-   * Applies the 'getprop' operator as a function.
-   *
-   * @param {!Object} target Target on which to get the property.
-   * @param {string} propertyKey Name of the property to get.
-   * @param {!Object=} opt_receiver An optional 'this' to use for a getter.
-   * @return {*} The value of the property.
-   * @suppress {reportUnknownTypes}
-   */
-  var polyfill = function(target, propertyKey, opt_receiver) {
-    if (arguments.length <= 2) {
-      return target[propertyKey];
-    }
-    var property = $jscomp.findDescriptor(target, propertyKey);
-    if (property) {
-      return property.get ? property.get.call(opt_receiver) : property.value;
-    }
-    return undefined;
-  };
-  return polyfill;
+  return orig || $jscomp.reflectGet;
 }, 'es6', 'es5'); // ES5: findDescriptor requires getPrototypeOf

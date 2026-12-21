@@ -242,6 +242,8 @@ class IsolatePolyfills implements CompilerPass {
   //   - util/global.js looks for `globalThis`
   //   - util/shouldpolyfill.js checks whether Symbol is native
   //   - es6/util/construct.js looks for the native Reflect.construct
+  //   - es6/util/reflectget.js looks for the native Reflect.get
+  //   - es6/util/reflectset.js looks for the native Reflect.set
   // If desired we could programmatically detect these cases instead of having this allowlist of
   // polyfill accesses, but that might silently allow other usages of third-party polyfills
   // into the codebase.
@@ -250,7 +252,9 @@ class IsolatePolyfills implements CompilerPass {
       ImmutableSet.of(
           AbstractCompiler.RUNTIME_LIB_DIR + "util/global.js",
           AbstractCompiler.RUNTIME_LIB_DIR + "util/shouldpolyfill.js",
-          AbstractCompiler.RUNTIME_LIB_DIR + "es6/util/construct.js");
+          AbstractCompiler.RUNTIME_LIB_DIR + "es6/util/construct.js",
+          AbstractCompiler.RUNTIME_LIB_DIR + "es6/util/reflectget.js",
+          AbstractCompiler.RUNTIME_LIB_DIR + "es6/util/reflectset.js");
 
   /**
    * Rewrites a call where the receiver is a potential polyfilled method

@@ -35,4 +35,6 @@
 'require es6/util/iteratorclose';
 'require es6/util/iteratorfromarray';
 'require es6/util/makeiterator';
+'require es6/util/reflectget';
+'require es6/util/reflectset';
 'require es6/util/restarguments';
