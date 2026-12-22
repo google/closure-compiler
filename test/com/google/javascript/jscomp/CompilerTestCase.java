@@ -1406,6 +1406,13 @@ public abstract class CompilerTestCase {
             .setName(PassNames.NORMALIZE)
             .setInternalFactory(abstractCompiler -> Normalize.builder(abstractCompiler).build())
             .build());
+    // Matches DefaultPassConfig.getTranspileOnlyPasses(), which gathers getters and setters before
+    // the transpilation passes.
+    factories.maybeAdd(
+        PassFactory.builder()
+            .setName(PassNames.GATHER_GETTERS_AND_SETTERS)
+            .setInternalFactory(GatherGetterAndSetterProperties::new)
+            .build());
     TranspilationPasses.addTranspilationPasses(factories, options);
     // We need to put back the original variable names where possible once transpilation is
     // complete. This matches the behavior in DefaultPassConfig. See comments there for further

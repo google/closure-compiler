@@ -132,6 +132,12 @@ public final class Es6RewriteModules implements CompilerPass, NodeTraversal.Call
   private final TypedScope globalTypedScope;
   private final ChunkOutputType chunkOutputType;
 
+  /** Whether any goog namespace maps to an ES6 module. Set in {@link #process}. */
+  private boolean hasEs6GoogNamespace;
+
+  /** Whether {@link #addGetterExport} added a getter, so the accessor summary is stale. */
+  private boolean addedGetterExport;
+
   /**
    * Creates a new Es6RewriteModules instance which can be used to rewrite ES6 modules to a
    * concatenable form.
@@ -189,15 +195,51 @@ public final class Es6RewriteModules implements CompilerPass, NodeTraversal.Call
   public void process(Node externs, Node root) {
     checkArgument(externs.isRoot(), externs);
     checkArgument(root.isRoot(), root);
-    NodeTraversal.traverseRoots(compiler, this, externs, root);
+    // GatherModuleMetadata only records ES6 modules (and so ES6 goog namespaces) for ES6 module
+    // roots, so without one there is nothing for this pass to do.
+    if (hasEs6ModuleRoot(root) || hasEs6ModuleRoot(externs)) {
+      hasEs6GoogNamespace = anyGoogNamespaceIsEs6Module();
+      NodeTraversal.traverseRoots(compiler, this, externs, root);
+    }
     // It is unusual to call this NodeUtil method instead of the TranspilationPasses one. This
     // pass is included in the {@code dependency_resolution} BUILD target and does not have access
     // to {@code TranspilationPasses}. Adding that dep produces a cycle in the BUILD dep graph.
     // Regular transpiler passes must use the {@code
     // TranspilationPasses.maybeMarkFeaturesAsTranspiledAway}
     NodeUtil.removeFeatureFromAllScripts(root, Feature.MODULES, compiler);
-    // This pass may add getters properties on module objects.
-    GatherGetterAndSetterProperties.update(compiler, externs, root);
+    // This pass may add getter properties on module objects.
+    if (addedGetterExport) {
+      GatherGetterAndSetterProperties.update(compiler, externs, root);
+    }
+  }
+
+  /**
+   * Returns whether any goog namespace maps to an ES6 module. If none does, {@link
+   * RewriteRequiresForEs6Modules} matches no goog.require, goog.requireType, goog.forwardDeclare or
+   * goog.module.get call, so it does not need to run.
+   */
+  private boolean anyGoogNamespaceIsEs6Module() {
+    for (ModuleMetadata m : moduleMetadataMap.getModulesByGoogNamespace().values()) {
+      if (m.isEs6Module()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Returns whether any script under {@code root} is an ES6 module.
+   *
+   * <p>This checks the AST rather than {@link Feature#MODULES} in each script's FeatureSet because
+   * {@link Es6RewriteScriptsToModules} adds a MODULE_BODY without updating the FeatureSet.
+   */
+  private static boolean hasEs6ModuleRoot(Node root) {
+    for (Node script = root.getFirstChild(); script != null; script = script.getNext()) {
+      if (isEs6ModuleRoot(script)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private void clearPerFileState() {
@@ -392,9 +434,9 @@ public final class Es6RewriteModules implements CompilerPass, NodeTraversal.Call
   @Override
   public boolean shouldTraverse(NodeTraversal nodeTraversal, Node n, Node parent) {
     if (n.isScript()) {
-      // Trigger creation of the global scope before inserting any synthetic code.
-      nodeTraversal.getScope();
-      new RewriteRequiresForEs6Modules().rewrite(n);
+      if (hasEs6GoogNamespace) {
+        new RewriteRequiresForEs6Modules().rewrite(n);
+      }
       if (isEs6ModuleRoot(n)) {
         clearPerFileState();
       } else {
@@ -695,6 +737,7 @@ public final class Es6RewriteModules implements CompilerPass, NodeTraversal.Call
 
   private void addGetterExport(
       Node script, Node forSourceInfo, Node objLit, String exportedName, Node value) {
+    addedGetterExport = true;
     Node getter = astFactory.createGetterDef(exportedName, value);
     getter.putBooleanProp(Node.MODULE_EXPORT, true);
     objLit.addChildToBack(getter);

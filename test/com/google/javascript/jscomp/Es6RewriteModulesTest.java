@@ -17,13 +17,21 @@
 package com.google.javascript.jscomp;
 
 import static com.google.common.base.Preconditions.checkNotNull;
+import static com.google.common.base.Preconditions.checkState;
+import static com.google.common.truth.Truth.assertThat;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
+import com.google.javascript.jscomp.AccessorSummary.PropertyAccessKind;
 import com.google.javascript.jscomp.CompilerOptions.ChunkOutputType;
 import com.google.javascript.jscomp.deps.ModuleLoader;
+import com.google.javascript.jscomp.deps.ModuleLoader.ResolutionMode;
+import com.google.javascript.jscomp.modules.ModuleMapCreator;
+import com.google.javascript.jscomp.parsing.parser.FeatureSet.Feature;
 import com.google.javascript.jscomp.testing.TestExternsBuilder;
 import com.google.javascript.jscomp.type.ReverseAbstractInterpreter;
 import com.google.javascript.jscomp.type.SemanticReverseAbstractInterpreter;
+import com.google.javascript.rhino.Node;
 import org.jspecify.annotations.Nullable;
 import org.junit.Before;
 import org.junit.Test;
@@ -43,6 +51,12 @@ import org.junit.runners.JUnit4;
 public final class Es6RewriteModulesTest extends CompilerTestCase {
   private @Nullable ImmutableList<String> moduleRoots = null;
   private ChunkOutputType chunkOutputType = ChunkOutputType.GLOBAL_NAMESPACE;
+  private boolean forceScriptsToEs6Modules = false;
+  private @Nullable AccessorSummary accessorSummaryBefore = null;
+  private @Nullable AccessorSummary accessorSummaryAfter = null;
+
+  private static final AccessorSummary SENTINEL_ACCESSOR_SUMMARY =
+      AccessorSummary.create(ImmutableMap.of("sentinel", PropertyAccessKind.GETTER_ONLY));
 
   private static final SourceFile other =
       SourceFile.fromCode(
@@ -100,6 +114,19 @@ public final class Es6RewriteModulesTest extends CompilerTestCase {
   @Override
   protected CompilerPass getProcessor(Compiler compiler) {
     return (externs, root) -> {
+      if (forceScriptsToEs6Modules) {
+        for (Node script = root.getFirstChild(); script != null; script = script.getNext()) {
+          new Es6RewriteScriptsToModules(compiler).forceToEs6Module(script);
+          checkState(!NodeUtil.getFeatureSetOfScript(script).has(Feature.MODULES));
+        }
+        new GatherModuleMetadata(
+                compiler, /* processCommonJsModules= */ false, ResolutionMode.BROWSER)
+            .process(externs, root);
+        new ModuleMapCreator(compiler, compiler.getModuleMetadataMap()).process(externs, root);
+      }
+      if (accessorSummaryBefore != null) {
+        compiler.setAccessorSummary(accessorSummaryBefore);
+      }
       ReverseAbstractInterpreter rai =
           new SemanticReverseAbstractInterpreter(compiler.getTypeRegistry());
       TypedScope globalTypedScope =
@@ -115,6 +142,7 @@ public final class Es6RewriteModulesTest extends CompilerTestCase {
               globalTypedScope,
               chunkOutputType)
           .process(externs, root);
+      accessorSummaryAfter = compiler.getAccessorSummary();
 
       if (chunkOutputType == ChunkOutputType.ES_MODULES) {
         new ConvertChunksToESModules(compiler).process(externs, root);
@@ -328,6 +356,45 @@ public final class Es6RewriteModulesTest extends CompilerTestCase {
                 export let /** !number */ externalName;
                 """)),
         error(TranspilationUtil.CANNOT_CONVERT_YET));
+  }
+
+  @Test
+  public void testForcedEs6ModuleWithoutModulesFeatureIsRewritten() {
+    // Es6RewriteScriptsToModules adds a MODULE_BODY without adding Feature.MODULES to the script,
+    // so the pass must not decide whether to run from the FeatureSet.
+    forceScriptsToEs6Modules = true;
+    test(
+        "var x = 1; alert(x);",
+        """
+        var x$$module$testcode = 1;
+        alert(x$$module$testcode);
+        /** @const */ var module$testcode = {};
+        """);
+  }
+
+  @Test
+  public void testNoEs6Modules_keepsExistingAccessorSummary() {
+    accessorSummaryBefore = SENTINEL_ACCESSOR_SUMMARY;
+    testSame("var x = 1; alert(x);");
+    assertThat(accessorSummaryAfter).isSameInstanceAs(SENTINEL_ACCESSOR_SUMMARY);
+  }
+
+  @Test
+  public void testMutableExport_rebuildsAccessorSummary() {
+    accessorSummaryBefore = SENTINEL_ACCESSOR_SUMMARY;
+    test(
+        "export var a = 1; function f() { a++; }",
+        """
+        var a$$module$testcode = 1;
+        function f$$module$testcode() {
+          a$$module$testcode++;
+        }
+        /** @const */ var module$testcode = {
+          get a() { return a$$module$testcode; },
+        };
+        """);
+    assertThat(accessorSummaryAfter.getAccessors())
+        .containsExactly("a", PropertyAccessKind.GETTER_ONLY);
   }
 
   @Test

@@ -554,6 +554,29 @@ use(closure.legacy.destructured.module.a, closure.legacy.destructured.module.a.d
   }
 
   @Test
+  public void testGoogRequireForDeclareModuleIdInTypeSummary_noEs6ModulesInRoot() {
+    // The only ES6 module is a type summary, which moves under the externs root, so the pass must
+    // still run when the main root has no ES6 modules.
+    allowExternsChanges();
+    test(
+        srcs(
+            CLOSURE_BASE,
+            SourceFile.fromCode(
+                "es6.js",
+                """
+                /** @fileoverview @typeSummary */
+                export var x;
+                goog.declareModuleId('my.es6');
+                """),
+            SourceFile.fromCode(
+                "goog.js", "goog.module('m'); const es6 = goog.require('my.es6'); use(es6.x);")),
+        expected(
+            CLOSURE_BASE,
+            SourceFile.fromCode(
+                "goog.js", "goog.module('m'); const es6 = module$es6; use(es6.x);")));
+  }
+
+  @Test
   public void testGoogRequireForDeclareModuleId() {
     test(
         srcs(
