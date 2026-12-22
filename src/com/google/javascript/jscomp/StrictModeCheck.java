@@ -16,6 +16,7 @@
 package com.google.javascript.jscomp;
 
 import com.google.javascript.jscomp.NodeTraversal.AbstractPostOrderCallback;
+import com.google.javascript.jscomp.NodeTraversal.Callback;
 import com.google.javascript.rhino.JSDocInfo;
 import com.google.javascript.rhino.Node;
 import com.google.javascript.rhino.jstype.JSType;
@@ -34,7 +35,7 @@ import java.util.LinkedHashSet;
  *   <li>In addition, no duplicate class method names
  * </ol>
  */
-class StrictModeCheck extends AbstractPostOrderCallback implements CompilerPass {
+class StrictModeCheck implements Callback, CompilerPass {
 
   static final DiagnosticType USE_OF_WITH =
       DiagnosticType.error(
@@ -97,6 +98,12 @@ class StrictModeCheck extends AbstractPostOrderCallback implements CompilerPass 
   public void process(Node externs, Node root) {
     NodeTraversal.traverseRoots(compiler, this, externs, root);
     NodeTraversal.traverse(compiler, root, new NonExternChecks());
+  }
+
+  @Override
+  public boolean shouldTraverse(NodeTraversal t, Node n, Node parent) {
+    // Type summaries are generated from sources that were already checked.
+    return !n.isScript() || !NodeUtil.isFromTypeSummary(n);
   }
 
   @Override

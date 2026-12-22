@@ -46,6 +46,20 @@ public final class StrictModeCheckTest extends CompilerTestCase {
   }
 
   @Test
+  public void testTypeSummaryFileSkipped() {
+    // Compiler.parseInputs moves the @typeSummary file into the externs root.
+    testSame(
+        srcs("/** @typeSummary */ var a; with (a) {} a = {x: 1, x: 2};", "var b; with (b) {}"),
+        warning(StrictModeCheck.USE_OF_WITH));
+  }
+
+  @Test
+  public void testExternsStillChecked() {
+    testSame(
+        externs(EXTERNS, "var a; with (a) {}"), srcs(""), warning(StrictModeCheck.USE_OF_WITH));
+  }
+
+  @Test
   public void testUseOfWith1() {
     testWarning("var a; with(a){}", StrictModeCheck.USE_OF_WITH);
   }
