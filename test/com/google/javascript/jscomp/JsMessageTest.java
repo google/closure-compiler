@@ -49,23 +49,27 @@ public final class JsMessageTest {
     assertThat(JsMessage.toLowerCamelCaseWithNumericSuffixes("A4_LETTER")).isEqualTo("a4Letter");
     assertThat(JsMessage.toLowerCamelCaseWithNumericSuffixes("START_SPAN_1_23"))
         .isEqualTo("startSpan_1_23");
+    assertThat(JsMessage.toLowerCamelCaseWithNumericSuffixes("FOO_123_BAR")).isEqualTo("foo123Bar");
+    assertThat(JsMessage.toLowerCamelCaseWithNumericSuffixes("FOO_123")).isEqualTo("foo_123");
   }
 
   @Test
-  public void testToLowerCamelCaseWithNumericSuffixesEdgeCases() {
-    // Numeric suffixes and mixed numeric segments.
-    assertThat(JsMessage.toLowerCamelCaseWithNumericSuffixes("FOO_123_BAR")).isEqualTo("foo123Bar");
-    assertThat(JsMessage.toLowerCamelCaseWithNumericSuffixes("FOO_123")).isEqualTo("foo_123");
+  public void testToLowerCamelCaseWithNumericSuffixes_invalidJsPlaceholderNames() {
+    // Pins current behavior for canonical names that do not map to a valid JS placeholder name
+    // (`isLowerCamelCaseWithNumericSuffixes` is false and `createForJsName` would reject them), so
+    // a later fix changing these outputs is not mistaken for a regression.
     assertThat(JsMessage.toLowerCamelCaseWithNumericSuffixes("0_A")).isEqualTo("0A");
     assertThat(JsMessage.toLowerCamelCaseWithNumericSuffixes("123")).isEqualTo("123");
-
-    // Leading underscore canonical placeholder names (e.g. _START_LINK, _A_1, _1_23).
     assertThat(JsMessage.toLowerCamelCaseWithNumericSuffixes("_START_LINK")).isEqualTo("StartLink");
     assertThat(JsMessage.toLowerCamelCaseWithNumericSuffixes("_A_1")).isEqualTo("A_1");
     assertThat(JsMessage.toLowerCamelCaseWithNumericSuffixes("_1")).isEqualTo("_1");
     assertThat(JsMessage.toLowerCamelCaseWithNumericSuffixes("_1_23")).isEqualTo("_1_23");
+  }
 
-    // End-to-end PlaceholderReference and Builder canonical placeholder path.
+  @Test
+  public void testCanonicalPlaceholderReferenceWithLeadingUnderscore() {
+    // Pins current behavior where `_START_LINK` maps to non-valid JS placeholder name
+    // `"StartLink"`.
     JsMessage.PlaceholderReference ph =
         JsMessage.PlaceholderReference.createForCanonicalName("_START_LINK");
     assertThat(ph.getJsPlaceholderName()).isEqualTo("StartLink");
