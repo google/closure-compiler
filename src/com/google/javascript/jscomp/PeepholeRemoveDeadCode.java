@@ -341,6 +341,9 @@ class PeepholeRemoveDeadCode extends AbstractPeepholeOptimization {
     // Special cases for conditional expressions that may be using results.
     switch (tree.getToken()) {
       case OPTCHAIN_GETELEM, OPTCHAIN_GETPROP, OPTCHAIN_CALL -> {
+        // Keep the whole chain when it has side effects: subsequent parts only run when the
+        // receiver is not null or undefined, so hoisting `f()` out of `a?.[f()]` would run it
+        // unconditionally.
         if (mayHaveSideEffects(tree)) {
           sideEffectRoots.addLast(tree);
           return hasFixedPointParent(tree);
@@ -405,12 +408,15 @@ class PeepholeRemoveDeadCode extends AbstractPeepholeOptimization {
         // before arriving here. We don't want to look at any children since they'll never execute.
       }
       case MEMBER_FIELD_DEF -> {
+        // Non-static field initializers run on instantiation, not when the class is defined, so
+        // only static ones can contribute side effects here.
         if (tree.isStaticMember() && tree.hasChildren()) {
           trySimplifyUnusedResultInternal(tree.getFirstChild(), sideEffectRoots);
         }
       }
       case COMPUTED_FIELD_DEF -> {
-        // Computed key initializers run once when the class is defined, even on non-static fields.
+        // The computed key runs once when the class is defined, even on non-static fields.
+        // The value initializer runs at class definition only for static fields.
         trySimplifyUnusedResultInternal(tree.getFirstChild(), sideEffectRoots);
         if (tree.isStaticMember() && tree.hasTwoChildren()) {
           trySimplifyUnusedResultInternal(tree.getLastChild(), sideEffectRoots);
@@ -556,6 +562,9 @@ class PeepholeRemoveDeadCode extends AbstractPeepholeOptimization {
     Node defaultCase = tryOptimizeDefaultCase(n);
 
     // Generally, it is unsafe to remove other cases when the default case is not the last one.
+    // All case tags must be literals: removing a useless case lets the switch keep evaluating
+    // later tags, so a later `case foo():` could run or a non-literal tag could match the
+    // removed case's value.
     if ((defaultCase == null || switchBody.getLastChild().isDefaultCase())
         && areAllCaseTagsLiterals(switchBody)) {
       Node cond = n.getFirstChild();
@@ -802,6 +811,8 @@ class PeepholeRemoveDeadCode extends AbstractPeepholeOptimization {
     }
     switch (lastStm.getToken()) {
       case BREAK -> {
+        // An unlabeled break may end only the enclosing switch, letting statements after the
+        // switch still run. A labeled break targets a label outside this unlabeled switch/try.
         if (!lastStm.hasChildren()) {
           return false;
         }
@@ -904,9 +915,9 @@ class PeepholeRemoveDeadCode extends AbstractPeepholeOptimization {
     for (Node c = n.getFirstChild(); c != null; ) {
       Node next = c.getNext(); // save c.next, since 'c' may be removed
       if (!isUnremovableNode(c) && !mayHaveSideEffects(c)) {
-        // TODO(johnlenz): determine what this is actually removing. Candidates
-        //    include: EMPTY nodes, control structures without children
-        //    (removing infinite loops), empty try blocks.  What else?
+        // Removes EMPTY statements and any other statement whose whole subtree is
+        // side-effect free. Loops, labels, and jumps always count as side effects in
+        // AstAnalyzer, so they are never removed here.
         c.detach();
         reportChangeToEnclosingScope(n);
         markFunctionsDeleted(c);
@@ -919,12 +930,15 @@ class PeepholeRemoveDeadCode extends AbstractPeepholeOptimization {
       c = next;
     }
 
+    // Don't merge synthetic blocks; see isUnremovableNode.
     if (n.isSyntheticBlock() || n.isScript() || n.getParent() == null) {
       return n;
     }
 
     // Try to merge the block with its parent, or remove it if it is an empty class static block.
     Node parent = n.getParent();
+    // In a normalized AST, declared names are unique, so blocks with let/const/class or
+    // function declarations can merge. Otherwise they can clash: `{class C {}} {class C {}}`.
     if (NodeUtil.tryMergeBlock(n, isASTNormalized())) {
       reportChangeToEnclosingScope(parent);
       return null;
@@ -950,6 +964,8 @@ class PeepholeRemoveDeadCode extends AbstractPeepholeOptimization {
         }
         changed = true;
         NodeUtil.redeclareVarsInsideBranch(dead);
+        // Earlier code or kept function declarations in this block may still reference
+        // removed let/const/class names; leave a `let` stub so every NAME stays declared.
         redeclareIfBlockScopedVar(dead, parent);
         dead.detach();
         markFunctionsDeleted(dead);
@@ -1001,7 +1017,10 @@ class PeepholeRemoveDeadCode extends AbstractPeepholeOptimization {
 
   /**
    * Some nodes that are unremovable don't have side effects so they aren't caught by
-   * mayHaveSideEffects
+   * mayHaveSideEffects.
+   *
+   * <p>Synthetic blocks come from {@code CreateSyntheticBlocks} and wrap code between template
+   * start/end markers. They must stay, even when empty, so no code moves across a marker.
    */
   private static boolean isUnremovableNode(Node n) {
     return (n.isBlock() && n.isSyntheticBlock()) || n.isScript();
@@ -1401,6 +1420,9 @@ class PeepholeRemoveDeadCode extends AbstractPeepholeOptimization {
     }
 
     Node block = NodeUtil.getLoopCodeBlock(n);
+    // A labeled do may be the target of `continue label`, which would be invalid once the
+    // loop becomes a plain block (and a LABEL parent cannot hold a trailing side-effecting
+    // condition statement).
     if (n.getParent().isLabel() || hasUnnamedBreakOrContinue(block)) {
       return n;
     }
@@ -1496,6 +1518,9 @@ class PeepholeRemoveDeadCode extends AbstractPeepholeOptimization {
 
   /** Returns whether a node has any unhandled breaks or continue. */
   static boolean hasUnnamedBreakOrContinue(Node n) {
+    // Descend with !IR.mayBeExpression, not NodeUtil.isStatement: a loop body, try/catch
+    // block, or IF branch is not a statement (its parent is not a statement parent), but it
+    // can still hold an unlabeled break or continue.
     return NodeUtil.has(
             n,
             // Check for unlabeled breaks
@@ -1524,6 +1549,8 @@ class PeepholeRemoveDeadCode extends AbstractPeepholeOptimization {
   }
 
   private Node tryRemoveOptionalChaining(Node optionalChain) {
+    // Fold only at the end of a segment: `null?.a.b` short-circuits all of `.a.b`, so
+    // replacing just `null?.a` would orphan the `.b` continuation.
     if (!NodeUtil.isEndOfOptChainSegment(optionalChain)) {
       return optionalChain;
     }
