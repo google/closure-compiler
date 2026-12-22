@@ -710,4 +710,110 @@ public class TemplatizedTypeTest extends BaseJSTypeTestCase {
     ProxyObjectType checkedUnknownProxy = new ProxyObjectType(registry, CHECKED_UNKNOWN_TYPE);
     assertType(checkedUnknownProxy.getPropertyType("missing")).isEqualTo(CHECKED_UNKNOWN_TYPE);
   }
+
+  @Test
+  public void testUserTypeTemplateParamInvariance() {
+    ObjectType boxInst;
+    ObjectType myThenableInst;
+    try (JSTypeResolver.Closer closer = registry.getResolver().openForDefinition()) {
+      TemplateType userTypeKey = registry.createTemplateType("TYPE");
+      assertThat(userTypeKey).isNotSameInstanceAs(registry.getIThenableTemplate());
+      boxInst = createGenericCtor("UserBox", userTypeKey).getInstanceType();
+
+      TemplateType tKey = registry.createTemplateType("T");
+      FunctionType myThenableCtor = createGenericCtor("MyThenable", tKey);
+      myThenableCtor.setImplementedInterfaces(
+          ImmutableList.of(
+              createTemplatizedType(
+                  registry.getNativeObjectType(JSTypeNative.I_THENABLE_TYPE), tKey)));
+      myThenableInst = myThenableCtor.getInstanceType();
+    }
+
+    TemplatizedType boxStr = createTemplatizedType(boxInst, STRING_TYPE);
+    TemplatizedType boxNumStr = createTemplatizedType(boxInst, NUMBER_STRING);
+    assertType(boxStr).isNotSubtypeOf(boxNumStr);
+    assertType(boxNumStr).isNotSubtypeOf(boxStr);
+
+    TemplatizedType thenStr = createTemplatizedType(myThenableInst, STRING_TYPE);
+    TemplatizedType thenNumStr = createTemplatizedType(myThenableInst, NUMBER_STRING);
+    assertType(thenStr).isSubtypeOf(thenNumStr);
+    assertType(thenNumStr).isNotSubtypeOf(thenStr);
+  }
+
+  @Test
+  public void testNestedGenericInterfaceSpecialization() {
+    ObjectType boxInst;
+    ObjectType ifaceInst;
+    ObjectType jInst;
+    ObjectType implInst;
+    ObjectType dualInst;
+    try (JSTypeResolver.Closer closer = registry.getResolver().openForDefinition()) {
+      boxInst = createGenericCtor("Box", registry.createTemplateType("B")).getInstanceType();
+      ifaceInst = createGenericInterface("I", registry.createTemplateType("U")).getInstanceType();
+
+      // interface J<T> extends I<Box<T>>
+      TemplateType jT = registry.createTemplateType("JT");
+      FunctionType jCtor = createGenericInterface("J", jT);
+      jCtor.setExtendedInterfaces(
+          ImmutableList.of(createTemplatizedType(ifaceInst, createTemplatizedType(boxInst, jT))));
+      jInst = jCtor.getInstanceType();
+
+      // class Impl<T> implements J<Box<T>>
+      TemplateType implT = registry.createTemplateType("ImplT");
+      FunctionType implCtor = createGenericCtor("Impl", implT);
+      implCtor.setImplementedInterfaces(
+          ImmutableList.of(createTemplatizedType(jInst, createTemplatizedType(boxInst, implT))));
+      implInst = implCtor.getInstanceType();
+
+      // class Dual<T> implements I<Box<T>>, I<number>
+      TemplateType dualT = registry.createTemplateType("DualT");
+      FunctionType dualCtor = createGenericCtor("Dual", dualT);
+      dualCtor.setImplementedInterfaces(
+          ImmutableList.of(
+              createTemplatizedType(ifaceInst, createTemplatizedType(boxInst, dualT)),
+              createTemplatizedType(ifaceInst, NUMBER_TYPE)));
+      dualInst = dualCtor.getInstanceType();
+    }
+
+    TemplatizedType boxStr = createTemplatizedType(boxInst, STRING_TYPE);
+    TemplatizedType boxNum = createTemplatizedType(boxInst, NUMBER_TYPE);
+    TemplatizedType iBoxStr = createTemplatizedType(ifaceInst, boxStr);
+    TemplatizedType iBoxNum = createTemplatizedType(ifaceInst, boxNum);
+    TemplatizedType iBoxNumStr =
+        createTemplatizedType(ifaceInst, createTemplatizedType(boxInst, NUMBER_STRING));
+
+    TemplatizedType jStr = createTemplatizedType(jInst, STRING_TYPE);
+    assertThat(jStr.getCtorExtendedInterfaces()).containsExactly(iBoxStr);
+    assertType(jStr).isSubtypeOf(iBoxStr);
+    assertType(jStr).isNotSubtypeOf(iBoxNum);
+    assertType(jStr).isNotSubtypeOf(iBoxNumStr);
+
+    TemplatizedType implStr = createTemplatizedType(implInst, STRING_TYPE);
+    assertType(implStr)
+        .isSubtypeOf(createTemplatizedType(ifaceInst, createTemplatizedType(boxInst, boxStr)));
+    assertType(implStr)
+        .isNotSubtypeOf(createTemplatizedType(ifaceInst, createTemplatizedType(boxInst, boxNum)));
+
+    TemplatizedType dualStr = createTemplatizedType(dualInst, STRING_TYPE);
+    assertType(dualStr).isSubtypeOf(iBoxStr);
+    assertType(dualStr).isSubtypeOf(createTemplatizedType(ifaceInst, NUMBER_TYPE));
+    assertType(dualStr).isNotSubtypeOf(iBoxNum);
+    assertType(dualStr).isNotSubtypeOf(iBoxNumStr);
+  }
+
+  private FunctionType createGenericCtor(String name, TemplateType key) {
+    return FunctionType.builder(registry)
+        .forConstructor()
+        .withName(name)
+        .withTemplateKeys(key)
+        .build();
+  }
+
+  private FunctionType createGenericInterface(String name, TemplateType key) {
+    return FunctionType.builder(registry)
+        .forInterface()
+        .withName(name)
+        .withTemplateKeys(key)
+        .build();
+  }
 }
