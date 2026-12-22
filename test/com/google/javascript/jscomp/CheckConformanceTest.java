@@ -6780,4 +6780,31 @@ public final class CheckConformanceTest extends CompilerTestCase {
         CheckConformance.CONFORMANCE_VIOLATION,
         "Violation: My rule message\nThe property \"prototype\" on type \"PatchedFunction\"");
   }
+
+  @Test
+  public void testBanUnknownPropsSkipsTemplatizedTemplateTypeInstance() {
+    configuration =
+        config(
+                rule("BanUnknownDirectThisPropsReferences"),
+                "BanUnknownDirectThisPropsReferences Message")
+            + config(
+                rule("BanUnknownTypedClassPropsReferences"),
+                "BanUnknownTypedClassPropsReferences Message");
+    testNoWarning(
+        """
+        /**
+         * @template T
+         * @param {function(new:T, ...?)} Base
+         */
+        function createWrapper(Base) {
+          return class Wrapper {
+            /** @param {?} o */
+            constructor(o) {
+              this.impl = new Base(o);
+              if (!this.impl.r) {}
+            }
+          };
+        }
+        """);
+  }
 }
