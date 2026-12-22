@@ -1387,6 +1387,24 @@ public final class ClosureRewriteModuleTest extends CompilerTestCase {
   }
 
   @Test
+  public void testUnwrapGoogLoadModuleContinuesAcrossHaltingErrors() {
+    test(
+        srcs(
+            """
+            goog.loadModule(function(exports) {
+              goog.module('ns.a');
+            });
+            """,
+            """
+            goog.loadModule(function(exports) {
+              goog.module('ns.b');
+            });
+            """),
+        error(LOAD_MODULE_FN_MISSING_RETURN),
+        error(LOAD_MODULE_FN_MISSING_RETURN));
+  }
+
+  @Test
   public void testGoogLoadModuleString() {
     assertThrows(
         IllegalArgumentException.class,
