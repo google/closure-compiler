@@ -1916,7 +1916,7 @@ public class CommandLineRunner extends AbstractCommandLineRunner<Compiler, Compi
         options.setJ2clPass(j2clPassMode);
       } catch (IllegalArgumentException ex) {
         throw new FlagUsageException(
-            "Unknown J2clPassMode `" + flags.j2clPassMode + "' specified.");
+            "Unknown J2clPassMode `" + flags.j2clPassMode + "' specified.", ex);
       }
     }
 
