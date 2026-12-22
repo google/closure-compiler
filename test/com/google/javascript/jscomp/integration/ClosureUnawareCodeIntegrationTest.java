@@ -1163,6 +1163,140 @@ public final class ClosureUnawareCodeIntegrationTest extends IntegrationTestCase
     assertThat(ex).hasMessageThat().contains("AST should not contain const declaration.");
   }
 
+  @Test
+  public void testOptimizeClosureUnawareCode_unusedTrailingParamWithObjectSpread() {
+    CompilerOptions options = createCompilerOptions();
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setTypeBasedOptimizationOptions(options);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT5);
+    options.setGeneratePseudoNames(true);
+    options.setRuntimeLibraryMode(RuntimeLibraryMode.RECORD_AND_VALIDATE_FIELDS);
+
+    externs =
+        ImmutableList.<SourceFile>builder()
+            .addAll(externs)
+            .add(SourceFile.fromCode("jscomp.js", "var $jscomp;"))
+            .build();
+
+    // TODO: b/599769695 - RemoveUnusedCode strips the trailing unused parameter `unused` from the
+    // shadow IIFE without removing its corresponding argument (`42`) at the `.call(...)` site in
+    // the main AST. InjectClosureUnawareRuntimeLibraries then appends `$$jscomp_assign$$` as the
+    // 2nd parameter while appending `$jscomp.assign` as the 3rd argument, so `$$jscomp_assign$$`
+    // receives `42` at runtime (throwing `TypeError: ... is not a function`).
+    // Once fixed, `$$jscomp_assign$$` must align with `$jscomp.assign` (either by preserving the
+    // unused parameter slot or removing the unused argument at the call site).
+    test(
+        options,
+        """
+        /**
+         * @fileoverview
+         * @closureUnaware
+         */
+        goog.module('a.b');
+        const used = {a: 1};
+        const unused = 42;
+        const result = (/** @closureUnaware */ function(used, unused) {
+          return {...used, b: 2};
+        }).call(globalThis, used, unused);
+        globalThis['result'] = result;
+        """,
+        """
+        var $module$contents$a$b_result$$ = function($used$$, $$jscomp_assign$$) {
+          return $$jscomp_assign$$({}, $used$$, {b: 2});
+        }.call(globalThis, {$a$: 1}, 42, $jscomp.assign);
+        globalThis.result = $module$contents$a$b_result$$;
+        """);
+
+    assertThat(lastCompiler.getRuntimeJsLibManager().getInjectedLibraries())
+        .containsExactly("es6/util/assign");
+  }
+
+  @Test
+  public void testOptimizeClosureUnawareCode_unusedTrailingParamWithInstrumentAsyncContext() {
+    CompilerOptions options = createCompilerOptions();
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setTypeBasedOptimizationOptions(options);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT_2021);
+    options.setInstrumentAsyncContext(true);
+    options.setGeneratePseudoNames(true);
+    options.setRuntimeLibraryMode(RuntimeLibraryMode.RECORD_AND_VALIDATE_FIELDS);
+
+    externs =
+        ImmutableList.<SourceFile>builder()
+            .addAll(externs)
+            .add(
+                SourceFile.fromCode(
+                    "jscomp.js",
+                    """
+                    var $jscomp;
+                    $jscomp.asyncContextStart;
+                    """))
+            .build();
+
+    // TODO: b/599769695 - Models a transpiled ESM module that imports a dependency only to
+    // re-export it outside the `@closureUnaware` body (`unusedImport`), while an `async` function
+    // inside the body triggers `--instrument_async_context` runtime helper injection
+    // (`$jscomp.asyncContextStart`). RemoveUnusedCode strips `unusedImport` from the shadow IIFE
+    // without updating the `.call(...)` arguments, so the appended `$$jscomp_asyncContextStart$$`
+    // parameter receives the re-exported `dep` object (`{val: 123}`) instead of
+    // `$jscomp.asyncContextStart` (throwing a TypeError when `run` executes).
+    // Once fixed, `$$jscomp_asyncContextStart$$` must align with `$jscomp.asyncContextStart`.
+    test(
+        options,
+        """
+        /**
+         * @fileoverview
+         * @closureUnaware
+         */
+        goog.module('a.b');
+        const dep = {val: 123};
+        const modExports = (/** @closureUnaware */ function(unusedImport) {
+          let exports = {};
+          async function run(p) {
+            await p;
+            alert('after await');
+          }
+          exports.run = run;
+          return exports;
+        }).call(globalThis, dep);
+        exports.reexportedDep = dep;
+        exports.run = modExports['run'];
+        globalThis['out'] = [exports.reexportedDep, exports.run(1)];
+        """,
+        """
+        var $module$exports$a$b$reexportedDep$$ = {$val$: 123},
+            $module$exports$a$b$run$$ = function($$jscomp_asyncContextStart$$) {
+              return {
+                run: async function($p$$) {
+                  var $ᵃᶜfactorym332645678$0_ᵃᶜresumem332645678$0$$ =
+                          $$jscomp_asyncContextStart$$(),
+                      $ᵃᶜsuspendm332645678$0$$ =
+                          $ᵃᶜfactorym332645678$0_ᵃᶜresumem332645678$0$$();
+                  $ᵃᶜfactorym332645678$0_ᵃᶜresumem332645678$0$$ =
+                      $ᵃᶜfactorym332645678$0_ᵃᶜresumem332645678$0$$(1);
+                  try {
+                    $ᵃᶜfactorym332645678$0_ᵃᶜresumem332645678$0$$(
+                        await $ᵃᶜsuspendm332645678$0$$($p$$)),
+                        alert("after await");
+                  } finally {
+                    $ᵃᶜsuspendm332645678$0$$();
+                  }
+                }
+              };
+            }.call(
+                globalThis,
+                $module$exports$a$b$reexportedDep$$,
+                $jscomp.asyncContextStart).run;
+        globalThis.out = [
+          $module$exports$a$b$reexportedDep$$,
+          $module$exports$a$b$run$$(1)
+        ];
+        """);
+
+    assertThat(lastCompiler.getRuntimeJsLibManager().getInjectedLibraries())
+        .containsExactly("es6/asynccontext/runtime");
+  }
+
   // TODO how can I test whether source info is being properly retained?
   // TODO if there is a sourcemap comment in the IIFE, can we use that info somehow?
 }
