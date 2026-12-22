@@ -5098,6 +5098,78 @@ public final class NodeUtilTest {
       assertThat(NodeUtil.getOriginalName("module$contents$foo$Bar_baz$$123")).isEqualTo("baz");
       assertThat(NodeUtil.getOriginalName("module$exports$foo$Bar$jscomp$1$$1")).isEqualTo("Bar");
     }
+
+    @Test
+    public void testGetOriginalName_edgeCases() {
+      // Empty input, incomplete suffixes, and repeated unique name suffixes
+      assertThat(NodeUtil.getOriginalName("")).isEmpty();
+      assertThat(NodeUtil.getOriginalName("$$1")).isEmpty();
+      assertThat(NodeUtil.getOriginalName("foo$$")).isEqualTo("foo$$");
+      assertThat(NodeUtil.getOriginalName("foo$1")).isEqualTo("foo$1");
+      assertThat(NodeUtil.getOriginalName("foo123")).isEqualTo("foo123");
+      assertThat(NodeUtil.getOriginalName("123")).isEqualTo("123");
+      assertThat(NodeUtil.getOriginalName("foo$$1$$2")).isEqualTo("foo$$1");
+
+      // Contextual rename suffix boundaries
+      assertThat(NodeUtil.getOriginalName("$jscomp$1")).isEqualTo("$jscomp$1");
+      assertThat(NodeUtil.getOriginalName("$jscomp$")).isEqualTo("$jscomp$");
+      assertThat(NodeUtil.getOriginalName("$jscomp$foo$$1")).isEqualTo("$jscomp$foo");
+      assertThat(NodeUtil.getOriginalName("foo$jscomp$bar$jscomp$2")).isEqualTo("foo$jscomp$bar");
+      assertThat(NodeUtil.getOriginalName("foo$jscomp$")).isEqualTo("foo");
+
+      // Module prefix boundaries
+      assertThat(NodeUtil.getOriginalName("module$exports$")).isEmpty();
+      assertThat(NodeUtil.getOriginalName("module$exports$$$1")).isEmpty();
+      assertThat(NodeUtil.getOriginalName("module$exports$a$b_c")).isEqualTo("b_c");
+      assertThat(NodeUtil.getOriginalName("module$contents$foo$Bar"))
+          .isEqualTo("module$contents$foo$Bar");
+      assertThat(NodeUtil.getOriginalName("module$contents$foo$Bar_")).isEmpty();
+      assertThat(NodeUtil.getOriginalName("module$exports$$jscomp$1")).isEmpty();
+      assertThat(NodeUtil.getOriginalName("module$exports$jscomp$1")).isEqualTo("module$exports");
+
+      // Non-ASCII BMP characters
+      assertThat(NodeUtil.getOriginalName("caf\u00e9$$1")).isEqualTo("caf\u00e9");
+      assertThat(NodeUtil.getOriginalName("\u65e5\u672c\u8a9e$jscomp$42"))
+          .isEqualTo("\u65e5\u672c\u8a9e");
+      assertThat(NodeUtil.getOriginalName("module$exports$pkg$\u03b1\u03b2\u03b3"))
+          .isEqualTo("\u03b1\u03b2\u03b3");
+      assertThat(NodeUtil.getOriginalName("module$contents$pkg_\u03b1\u03b2\u03b3$$9"))
+          .isEqualTo("\u03b1\u03b2\u03b3");
+
+      // Supplementary characters (surrogate pairs): U+1F600 and U+1F680
+      assertThat(NodeUtil.getOriginalName("foo\uD83D\uDE00$$12")).isEqualTo("foo\uD83D\uDE00");
+      assertThat(NodeUtil.getOriginalName("\uD83D\uDE00$jscomp$1")).isEqualTo("\uD83D\uDE00");
+      assertThat(NodeUtil.getOriginalName("module$exports$\uD83D\uDE00$\uD83D\uDE80$jscomp$3$$4"))
+          .isEqualTo("\uD83D\uDE80");
+      assertThat(NodeUtil.getOriginalName("module$contents$\uD83D\uDE00_\uD83D\uDE80$$5"))
+          .isEqualTo("\uD83D\uDE80");
+
+      // Non-ASCII digits (U+0661 ARABIC-INDIC DIGIT ONE, U+FF11 FULLWIDTH DIGIT ONE) are not
+      // stripped as unique name suffixes.
+      assertThat(NodeUtil.getOriginalName("foo$$\u0661")).isEqualTo("foo$$\u0661");
+      assertThat(NodeUtil.getOriginalName("foo$$\uFF11")).isEqualTo("foo$$\uFF11");
+      assertThat(NodeUtil.getOriginalName("foo$$\u06611")).isEqualTo("foo$$\u06611");
+    }
+
+    @Test
+    public void testIsValidQualifiedName_edgeCases() {
+      assertThat(NodeUtil.isValidQualifiedName(FeatureSet.ES5, "")).isFalse();
+      assertThat(NodeUtil.isValidQualifiedName(FeatureSet.ES5, ".")).isFalse();
+
+      // A keyword is never a valid root, even when keywords are allowed as properties.
+      assertThat(NodeUtil.isValidQualifiedName(FeatureSet.ES3, "class")).isFalse();
+      assertThat(NodeUtil.isValidQualifiedName(FeatureSet.ES5, "class")).isFalse();
+      assertThat(NodeUtil.isValidQualifiedName(FeatureSet.ES5, "class.a")).isFalse();
+
+      // ES3 does not allow keywords as properties.
+      assertThat(NodeUtil.isValidQualifiedName(FeatureSet.ES3, "a.class")).isFalse();
+      assertThat(NodeUtil.isValidQualifiedName(FeatureSet.ES5, "a.class")).isTrue();
+
+      // Only Latin identifiers are valid.
+      assertThat(NodeUtil.isValidQualifiedName(FeatureSet.ES5, "caf\u00e9.a")).isFalse();
+      assertThat(NodeUtil.isValidQualifiedName(FeatureSet.ES5, "a.caf\u00e9")).isFalse();
+      assertThat(NodeUtil.isValidQualifiedName(FeatureSet.ES5, "a.\uD83D\uDE00")).isFalse();
+    }
   }
 
   @RunWith(JUnit4.class)
