@@ -1386,4 +1386,15 @@ public final class StripCodeTest extends CompilerTestCase {
         var a$b$C$logger_ = null;
         """);
   }
+
+  @Test
+  public void testChainedAssignmentsOnStrippedVarsAndProperties() {
+    test("var a = goog.log.getLogger('a'); var b = goog.log.getLogger('b'); a = b = 1;", "");
+    test(
+        "var a = goog.log.getLogger('a'); var b = goog.log.getLogger('b'); var x = (a = b = 1);",
+        "var x = 1;");
+    test("var a = goog.log.getLogger('a'); a.p = a.q = 1;", "1;");
+    test("var a = goog.log.getLogger('a'); a.p = (a = 1);", "");
+    test("var a = goog.log.getLogger('a'); var x = (a = a.p = 1);", "var x = 1;");
+  }
 }
