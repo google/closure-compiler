@@ -417,4 +417,20 @@ public final class XtbMessageBundleTest {
     assertThat(bundle.getMessage("987654").asIcuMessageString())
         .isEqualTo(bundle.getMessage("123456").asIcuMessageString());
   }
+
+  @Test
+  public void testUnknownElementIgnored() {
+    String xtb =
+        """
+        <translationbundle lang="en">\
+        <meta foo="bar"/>\
+        <bogus>ignored outside translation</bogus>\
+        <translation id="1">Hello <unknown attr="1">world <ph name="NAME"/></unknown>!</translation>\
+        </translationbundle>\
+        """;
+    InputStream stream = new ByteArrayInputStream(xtb.getBytes(UTF_8));
+    XtbMessageBundle bundle = new XtbMessageBundle(stream, PROJECT_ID);
+
+    assertThat(bundle.getMessage("1").asJsMessageString()).isEqualTo("Hello world {$name}!");
+  }
 }
