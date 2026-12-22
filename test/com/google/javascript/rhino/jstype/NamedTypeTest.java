@@ -803,6 +803,29 @@ public class NamedTypeTest extends BaseJSTypeTestCase {
         .isSameInstanceAs(structureViewCtor.getInstanceType());
   }
 
+  @Test
+  public void testGetBangType_preservesTypeofWrapperForAnonymousObjectLiteral() {
+    ObjectType litNs = registry.createAnonymousObjectType(null);
+    litNs.defineDeclaredProperty("x", NUMBER_TYPE, null);
+    StaticTypedScope scope = new MapBasedScope(ImmutableMap.of("ns", litNs));
+
+    NamedType typeofNs;
+    try (JSTypeResolver.Closer closer = this.registry.getResolver().openForDefinition()) {
+      typeofNs =
+          NamedType.builder(registry, "typeof ns")
+              .setResolutionKind(ResolutionKind.TYPEOF)
+              .setScope(scope)
+              .build();
+    }
+
+    JSType bangType = typeofNs.getBangType();
+    assertThat(bangType).isNotSameInstanceAs(litNs);
+    NamedType bangNamed = bangType.toMaybeNamedType();
+    assertThat(bangNamed).isNotNull();
+    assertThat(bangNamed.getReferenceName()).isEqualTo("typeof ns");
+    assertThat(bangNamed.getReferencedType()).isSameInstanceAs(litNs);
+  }
+
   private static StaticTypedScope createModuleScope(
       Node root, @Nullable StaticTypedScope parent, ImmutableSet<String> ownNames) {
     return new AbstractStaticScope() {
