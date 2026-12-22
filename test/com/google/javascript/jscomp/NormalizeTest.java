@@ -1948,4 +1948,46 @@ public final class NormalizeTest extends CompilerTestCase {
         label: for (const x of (LA_TMP$0 = o).p && (LA_TMP$0.p = [])) {}
         """);
   }
+
+  @Test
+  public void testGoogModuleExportsNotMarkedConstantByGlobalConst() {
+    // Disable type checking because `goog.module` is not rewritten in standalone Normalize tests.
+    disableTypeCheck();
+    disableTypeInfoValidation();
+    testSame(srcs("const exports = {};", "goog.module('pkg.Mod'); exports.a = 1;"));
+
+    Node jsRoot = getLastCompiler().getJsRoot();
+    Predicate<Node> constantExports = n -> n.matchesName("exports") && isConstantName(n);
+    assertThat(findNodesWithProperty(jsRoot.getFirstChild(), constantExports)).hasSize(1);
+    assertThat(findNodesWithProperty(jsRoot.getSecondChild(), constantExports)).isEmpty();
+  }
+
+  @Test
+  public void testConstArgumentsPropagationInNonArrowVsArrowFunction() {
+    // Disable type checking because redeclaring `arguments` triggers type errors.
+    disableTypeCheck();
+    disableTypeInfoValidation();
+    Predicate<Node> constantArguments = n -> n.matchesName("arguments") && isConstantName(n);
+    testSame(
+        """
+        /** @const */ var arguments = [1];
+        function f() { return [arguments, () => { return arguments; }]; }
+        var a = () => { return arguments; };
+        """);
+    Node globalScript = getLastCompiler().getJsRoot().getOnlyChild();
+    assertThat(findNodesWithProperty(globalScript.getSecondChild(), constantArguments)).isEmpty();
+    assertThat(findNodesWithProperty(globalScript.getLastChild(), constantArguments)).hasSize(1);
+
+    testSame(
+        """
+        {
+          const arguments = [2];
+          function blkFn() { return [arguments, () => { return arguments; }]; }
+          var blkArrow = () => { return arguments; };
+        }
+        """);
+    Node block = getLastCompiler().getJsRoot().getOnlyChild().getOnlyChild();
+    assertThat(findNodesWithProperty(block.getSecondChild(), constantArguments)).isEmpty();
+    assertThat(findNodesWithProperty(block.getLastChild(), constantArguments)).hasSize(1);
+  }
 }
