@@ -363,7 +363,8 @@ public final class ControlFlowAnalysis implements NodeTraversal.Callback {
         }
         default -> {}
       }
-      // Don't traverse further in an arrow function expression
+      // The body of an expression-bodied arrow function is a single CFG node, so do not traverse
+      // into its subexpressions. Block bodies are traversed like any other function body.
       if (parent.hasParent() && parent.getParent().isArrowFunction() && !parent.isBlock()) {
         return false;
       }
@@ -397,7 +398,14 @@ public final class ControlFlowAnalysis implements NodeTraversal.Callback {
           CLASS_MEMBERS,
           MEMBER_FUNCTION_DEF,
           MEMBER_FIELD_DEF,
-          COMPUTED_FIELD_DEF -> {}
+          COMPUTED_FIELD_DEF -> {
+        // These nodes must not fall through to handleStmt:
+        // - handleSwitch already adds SWITCH_BODY's outgoing edges; a default edge to the
+        //   switch's follow would let control appear to skip every case.
+        // - computeFallThrough skips LABEL, so adding it here would leave an unreachable CFG node.
+        // - Class member containers and definitions have no incoming CFG edges from the enclosing
+        //   class.
+      }
       default -> handleStmt(n);
     }
   }
@@ -453,6 +461,10 @@ public final class ControlFlowAnalysis implements NodeTraversal.Callback {
     createEdge(forNode, Branch.ON_TRUE, computeFallThrough(body));
     // The edge to end of the loop.
     createEdge(forNode, Branch.ON_FALSE, computeFollowNode(forNode, this));
+    // for-of and for-await-of invoke the iterator protocol (Symbol.iterator / Symbol.asyncIterator
+    // and next()), which can throw even when the collection is a plain name, so they connect
+    // unconditionally to any enclosing exception handler. for-in only checks whether the collection
+    // expression may throw.
     if (forNode.isForOf() || forNode.isForAwaitOf()) {
       connectToPossibleExceptionHandlerUnconditionally(forNode);
     } else {
@@ -537,7 +549,8 @@ public final class ControlFlowAnalysis implements NodeTraversal.Callback {
 
   private void handleStmtList(Node node) {
     Node parent = node.getParent();
-    // Special case, don't add a block of empty CATCH block to the graph.
+    // A try without a catch clause still has an empty BLOCK in the catch slot. Nothing jumps to
+    // it, so adding it to the CFG would cause CheckUnreachableCode to report unreachable code.
     if (node.isBlock()
         && parent.isTry()
         && NodeUtil.getCatchBlock(parent) == node
@@ -565,7 +578,10 @@ public final class ControlFlowAnalysis implements NodeTraversal.Callback {
       switch (parent.getToken()) {
         case DEFAULT_CASE, CASE, TRY -> {}
         case ROOT -> {
-          // TODO(b/71873602): why is this path necessary?
+          // Connects the externs ROOT directly to the code ROOT, bypassing any externs scripts (in
+          // addition to normal fall-through from the end of the externs). Historically kept because
+          // type inference on some inputs depended on this edge (b/71873602, closed obsolete);
+          // unclear whether anything still relies on it.
           if (node.isRoot() && node.getNext() != null) {
             createEdge(node, Branch.UNCOND, node.getNext());
           }
@@ -627,6 +643,8 @@ public final class ControlFlowAnalysis implements NodeTraversal.Callback {
     for (cur = node, lastJump = node;
         !isBreakTarget(cur, label);
         cur = parent, parent = parent.getParent()) {
+      // Skip a finally block that this break is already inside (previous is the child of cur on
+      // the path from node): breaking out of a finally exits it rather than re-entering it.
       if (cur.isTry() && NodeUtil.hasFinally(cur) && cur.getLastChild() != previous) {
         if (lastJump == node) {
           createEdge(lastJump, Branch.UNCOND, computeFallThrough(cur.getLastChild()));
@@ -664,6 +682,8 @@ public final class ControlFlowAnalysis implements NodeTraversal.Callback {
 
     // Similar to handBreak's logic with a few minor variation.
     for (cur = node, lastJump = node; !isContinueTarget(cur, label); cur = cur.getParent()) {
+      // Skip a finally block that this continue is already inside (previous is the child of cur on
+      // the path from node): continuing out of a finally exits it rather than re-entering it.
       if (cur.isTry() && NodeUtil.hasFinally(cur) && cur.getLastChild() != previous) {
         if (lastJump == node) {
           createEdge(lastJump, Branch.UNCOND, cur.getLastChild());
@@ -807,6 +827,10 @@ public final class ControlFlowAnalysis implements NodeTraversal.Callback {
           // If we are coming out of the FINALLY block...
         } else if (parent.getLastChild() == node) {
           if (cfa != null) {
+            // The caller connects fromNode to the normal follow returned below. These extra edges
+            // continue a pending break, continue, return, or exception exiting through this
+            // finally, so they use ON_EX rather than UNCOND to keep passes like CheckMissingReturn
+            // from treating them as normal fall-through paths.
             for (Node finallyNode : cfa.finallyMap.get(parent)) {
               cfa.createEdge(fromNode, Branch.ON_EX, finallyNode);
             }
@@ -842,7 +866,11 @@ public final class ControlFlowAnalysis implements NodeTraversal.Callback {
   static Node computeFallThrough(Node n) {
     return switch (n.getToken()) {
       case DO, FOR -> computeFallThrough(n.getFirstChild());
-      case FOR_IN, FOR_OF, FOR_AWAIT_OF -> n.getSecondChild();
+      case FOR_IN, FOR_OF, FOR_AWAIT_OF ->
+          // Enter at the collection expression: it is evaluated once before the loop, then control
+          // flows to the loop node itself, which represents each iteration (including the loop
+          // variable assignment).
+          n.getSecondChild();
       case LABEL -> computeFallThrough(n.getLastChild());
       default -> n;
     };
@@ -892,7 +920,9 @@ public final class ControlFlowAnalysis implements NodeTraversal.Callback {
         }
       }
 
-      // No catch but a FINALLY, or lastJump is inside the catch block.
+      // Route to this try's finally (and continue to outer handlers) if there is no catch handler
+      // or if the exception originates inside this catch block: a catch does not catch its own
+      // exceptions, and any try without a finally was already popped before traversing its catch.
       if (!NodeUtil.hasCatchHandler(catchBlock) || lastJumpInCatchBlock) {
         if (lastJump == cfgNode) {
           createEdge(cfgNode, Branch.ON_EX, handler.getLastChild());
@@ -956,8 +986,18 @@ public final class ControlFlowAnalysis implements NodeTraversal.Callback {
     return false;
   }
 
-  /** Determines if the subtree might throw an exception. */
+  /**
+   * Returns whether the subtree (within the same CFG node) contains a construct from the fixed list
+   * below that may throw an exception. This check is not exhaustive: compound assignments (such as
+   * {@code x += y}), comparisons, and arithmetic operators are not included. The compiler generally
+   * assumes implicit {@code toString}/{@code valueOf} conversions are side-effect free, though
+   * these operators can still throw in other cases (for example {@code Symbol} coercion, {@code
+   * BigInt}/number mixing, or assigning to {@code const}).
+   */
   public static boolean mayThrowException(Node n) {
+    // TODO(lharker): Consider updating compiler assumptions around ES6+ throwing cases like Symbol
+    // coercion, BigInt/number mixing, and assigning to const (many existing assumptions predate
+    // ES6).
     switch (n.getToken()) {
       case CALL,
           OPTCHAIN_CALL,
