@@ -338,4 +338,30 @@ public class RecordTypeTest extends BaseJSTypeTestCase {
     assertThat(registry.canPropertyBeDefined(OBJECT_TYPE, "extra"))
         .isEqualTo(JSTypeRegistry.PropDefinitionKind.LOOSE);
   }
+
+  @Test
+  public void testDeclaredRecordTypeRegistersPropertyForCanPropertyBeDefined() {
+    assertThat(registry.canPropertyBeDefined(UNKNOWN_TYPE, "onlyOnDeclaredRec"))
+        .isEqualTo(JSTypeRegistry.PropDefinitionKind.UNKNOWN);
+
+    RecordType declared =
+        (RecordType)
+            new RecordTypeBuilder(registry)
+                .addProperty("onlyOnDeclaredRec", NUMBER_TYPE, null)
+                .build();
+    assertThat(declared.isSynthetic()).isFalse();
+    assertThat(registry.canPropertyBeDefined(UNKNOWN_TYPE, "onlyOnDeclaredRec"))
+        .isEqualTo(JSTypeRegistry.PropDefinitionKind.LOOSE);
+    assertThat(registry.canPropertyBeDefined(OBJECT_TYPE, "onlyOnDeclaredRec"))
+        .isEqualTo(JSTypeRegistry.PropDefinitionKind.LOOSE);
+
+    RecordTypeBuilder synthesizedBuilder = new RecordTypeBuilder(registry);
+    synthesizedBuilder.setSynthesized(true);
+    RecordType synthesized =
+        (RecordType)
+            synthesizedBuilder.addProperty("onlyOnSynthesizedRec", NUMBER_TYPE, null).build();
+    assertThat(synthesized.isSynthetic()).isTrue();
+    assertThat(registry.canPropertyBeDefined(UNKNOWN_TYPE, "onlyOnSynthesizedRec"))
+        .isEqualTo(JSTypeRegistry.PropDefinitionKind.UNKNOWN);
+  }
 }
