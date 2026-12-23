@@ -382,4 +382,29 @@ public final class SourceMapConsumerV3Test {
 
     assertThat(expected).hasMessageThat().contains("Unexpected number of values for entry:2");
   }
+
+  @Test
+  public void testParseMissingAndNullNamesSucceeds() throws Exception {
+    for (String json :
+        new String[] {
+          "{\"version\":3,\"sources\":[\"a.js\"],\"mappings\":\"AAAA;\"}",
+          "{\"version\":3,\"sources\":[\"a.js\"],\"mappings\":\"AAAA;\",\"names\":null}",
+        }) {
+      SourceMapConsumerV3 localConsumer = new SourceMapConsumerV3();
+      localConsumer.parse(json);
+      OriginalMapping mapping = localConsumer.getMappingForLine(1, 1);
+      assertThat(mapping).isNotNull();
+      assertThat(mapping.getOriginalFile()).isEqualTo("a.js");
+      assertThat(mapping.getLineNumber()).isEqualTo(1);
+      assertThat(mapping.getColumnPosition()).isEqualTo(1);
+      assertThat(mapping.getIdentifier()).isEmpty();
+    }
+  }
+
+  @Test
+  public void testParseEmptyMappingsSucceeds() throws Exception {
+    SourceMapConsumerV3 emptyConsumer = new SourceMapConsumerV3();
+    emptyConsumer.parse("{\"version\":3,\"sources\":[\"a.js\"],\"mappings\":\"\"}");
+    assertThat(emptyConsumer.getMappingForLine(1, 1)).isNull();
+  }
 }
