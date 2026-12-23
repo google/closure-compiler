@@ -93,4 +93,51 @@ public final class TemplateTypeTest extends BaseJSTypeTestCase {
     assertType(t).isNotEqualTo(UNKNOWN_TYPE);
     assertType(t).isNotEqualTo(CHECKED_UNKNOWN_TYPE);
   }
+
+  @Test
+  public void isTemplateType_unwrapsTemplatizedProxyAndNamedTypes() {
+    TemplateType tpl = new TemplateType(registry, "T");
+    TemplatizedType tmplTpl = createTemplatizedType(tpl);
+    ProxyObjectType proxyTmpl = new ProxyObjectType(registry, tmplTpl);
+    NamedType namedTmpl =
+        NamedType.builder(registry, "NamedTmpl")
+            .setResolutionKind(ResolutionKind.NONE)
+            .setReferencedType(tmplTpl)
+            .build();
+
+    assertThat(tpl.isTemplateType()).isTrue();
+    assertThat(tpl.toMaybeTemplateType()).isSameInstanceAs(tpl);
+    assertThat(tmplTpl.isTemplateType()).isTrue();
+    assertThat(tmplTpl.toMaybeTemplateType()).isSameInstanceAs(tpl);
+    assertThat(proxyTmpl.isTemplateType()).isTrue();
+    assertThat(proxyTmpl.toMaybeTemplateType()).isSameInstanceAs(tpl);
+    assertThat(namedTmpl.isTemplateType()).isTrue();
+    assertThat(namedTmpl.toMaybeTemplateType()).isSameInstanceAs(tpl);
+  }
+
+  @Test
+  public void isTemplateType_returnsFalseForNonTemplateTypes() {
+    TemplateType tpl = new TemplateType(registry, "T");
+    NoResolvedType noResolved = new NoResolvedType(registry, "MissingT", null);
+    NamedType namedNoResolved =
+        NamedType.builder(registry, "MissingNamed")
+            .setResolutionKind(ResolutionKind.NONE)
+            .setReferencedType(noResolved)
+            .build();
+    TemplatizedType arrayOfNumber = createTemplatizedType(ARRAY_TYPE, NUMBER_TYPE);
+    TemplatizedType arrayOfTpl = createTemplatizedType(ARRAY_TYPE, tpl);
+
+    assertThat(noResolved.isTemplateType()).isFalse();
+    assertThat(noResolved.toMaybeTemplateType()).isNull();
+    assertThat(namedNoResolved.isTemplateType()).isFalse();
+    assertThat(namedNoResolved.toMaybeTemplateType()).isNull();
+    assertThat(arrayOfNumber.isTemplateType()).isFalse();
+    assertThat(arrayOfNumber.toMaybeTemplateType()).isNull();
+    assertThat(arrayOfTpl.isTemplateType()).isFalse();
+    assertThat(arrayOfTpl.toMaybeTemplateType()).isNull();
+    assertThat(ARRAY_TYPE.isTemplateType()).isFalse();
+    assertThat(ARRAY_TYPE.toMaybeTemplateType()).isNull();
+    assertThat(UNKNOWN_TYPE.isTemplateType()).isFalse();
+    assertThat(UNKNOWN_TYPE.toMaybeTemplateType()).isNull();
+  }
 }
