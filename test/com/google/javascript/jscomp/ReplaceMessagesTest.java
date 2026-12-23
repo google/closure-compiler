@@ -729,6 +729,46 @@ const MSG_ICU_SELECT =
   }
 
   @Test
+  public void testAlternateMessageWithReorderedPlaceholders() {
+    registerMessage(
+        getTestMessageBuilder("1984")
+            .appendJsPlaceholderReference("second")
+            .appendStringPart(" ")
+            .appendJsPlaceholderReference("first")
+            .build());
+
+    multiPhaseTest(
+        """
+        /**
+         * @desc B desc
+         * @alternateMessageId 1984
+         */
+        var MSG_A = goog.getMsg('{$first} {$second}', {first: a, second: b});
+        """,
+        """
+        /**
+         * @desc B desc
+         * @alternateMessageId 1984
+         */
+        var MSG_A =
+            __jscomp_define_msg__(
+                {
+                  "key":"MSG_A",
+                  "alt_id":"1984",
+                  "msg_text":"{$first} {$second}",
+                },
+                {'first': a, 'second': b});
+        """,
+        """
+        /**
+         * @desc B desc
+         * @alternateMessageId 1984
+         */
+        var MSG_A = b + ' ' + a;
+        """);
+  }
+
+  @Test
   public void testAlternateMessageWithMismatchedPlaceholders() {
     registerMessage(
         getTestMessageBuilder("1984")
