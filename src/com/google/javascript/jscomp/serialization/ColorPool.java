@@ -273,6 +273,8 @@ public final class ColorPool {
       ImmutableSet.Builder<Color> instanceColors = ImmutableSet.builder();
       ImmutableSet.Builder<Color> prototypes = ImmutableSet.builder();
       ImmutableSet.Builder<String> ownProperties = ImmutableSet.builder();
+      // Intersection across shards; null until the first shard is seen.
+      LinkedHashSet<String> requiredProperties = null;
       Tri isClosureAssert = Tri.UNKNOWN;
       boolean isConstructor = false;
       boolean isInvalidating = false;
@@ -310,6 +312,15 @@ public final class ColorPool {
         for (int i = 0; i < objProto.getOwnPropertyCount(); i++) {
           ownProperties.add(shard.stringPool.get(objProto.getOwnProperty(i)));
         }
+        LinkedHashSet<String> shardRequiredProperties = new LinkedHashSet<>();
+        for (int i = 0; i < objProto.getRequiredPropertyCount(); i++) {
+          shardRequiredProperties.add(shard.stringPool.get(objProto.getRequiredProperty(i)));
+        }
+        if (requiredProperties == null) {
+          requiredProperties = shardRequiredProperties;
+        } else {
+          requiredProperties.retainAll(shardRequiredProperties);
+        }
       }
 
       return Color.singleBuilder()
@@ -317,6 +328,10 @@ public final class ColorPool {
           .setInstanceColors(instanceColors.build())
           .setPrototypes(prototypes.build())
           .setOwnProperties(ownProperties.build())
+          .setRequiredProperties(
+              requiredProperties == null
+                  ? ImmutableSet.of()
+                  : ImmutableSet.copyOf(requiredProperties))
           .setClosureAssert(isClosureAssert.toBoolean(false))
           .setConstructor(isConstructor)
           .setInvalidating(isInvalidating)

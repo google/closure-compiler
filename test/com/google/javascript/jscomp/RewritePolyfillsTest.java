@@ -809,6 +809,114 @@ public final class RewritePolyfillsTest extends CompilerTestCase {
   }
 
   @Test
+  public void testIteratorPolyfill_typedReceiver_structuralTypeRequiringNonIteratorProperty() {
+    this.disambiguateProperties = true;
+    addLibrary("Iterator", "es_next", "es3", "es6/iterator");
+    addLibrary("Iterator.prototype.filter", "es_next", "es3", "es6/iterator/filter");
+    addLibrary("Iterator.prototype.toArray", "es_next", "es3", "es6/iterator/toarray");
+
+    setLanguage(ES_2020, ES3);
+    enableTypeCheck();
+    replaceTypesWithColors();
+    disableCompareJsDoc();
+    ignoreWarnings(TypeCheck.INEXISTENT_PROPERTY);
+    ignoreWarnings(TypeCheck.POSSIBLE_INEXISTENT_PROPERTY);
+    ignoreWarnings(TypeValidator.TYPE_MISMATCH_WARNING);
+
+    // 1. Record type with a required property that no Iterator has: DO NOT inject
+    testDoesNotInject(
+        """
+        /** @typedef {{onError: function(string), filter: function(string): boolean}} */
+        let Callbacks;
+        /** @param {Callbacks} cb */
+        function run(cb) {
+          if (cb.filter('x')) cb.onError('y');
+        }
+        run({onError: (s) => {}, filter: (s) => true});
+        """);
+
+    // 2. @record with a required property that no Iterator has: DO NOT inject
+    testDoesNotInject(
+        """
+        /** @record */
+        function Callbacks() {}
+        /** @type {function(string)} */
+        Callbacks.prototype.onError;
+        /** @type {function(string): boolean} */
+        Callbacks.prototype.filter;
+        /** @param {!Callbacks} cb */
+        function run(cb) {
+          if (cb.filter('x')) cb.onError('y');
+        }
+        """);
+
+    // 3. @record inheriting a required property that no Iterator has: DO NOT inject
+    testDoesNotInject(
+        """
+        /** @record */
+        function Base() {}
+        /** @type {function(string)} */
+        Base.prototype.onError;
+        /** @record @extends {Base} */
+        function Callbacks() {}
+        /** @type {function(string): boolean} */
+        Callbacks.prototype.filter;
+        /** @param {!Callbacks} cb */
+        function run(cb) {
+          cb.filter('x');
+        }
+        """);
+
+    // 4. Object literal with a property that no Iterator has: DO NOT inject
+    testDoesNotInject(
+        """
+        const o = {onError(s) {}, toArray() { return []; }};
+        o.toArray();
+        """);
+
+    // 5. The property that no Iterator has is optional, so an Iterator is a Callbacks: DO inject
+    testInjects(
+        """
+        /** @typedef {{onError: (function(string)|undefined), filter: function(string): boolean}} */
+        let Callbacks;
+        /** @param {Callbacks} cb */
+        function run(cb) {
+          cb.filter('x');
+        }
+        """,
+        "es6/iterator/filter");
+
+    // 6. Every required property is one that an Iterator has: DO inject
+    testInjects(
+        """
+        /** @typedef {{next: function(), filter: function(string): boolean}} */
+        let Callbacks;
+        /** @param {Callbacks} cb */
+        function run(cb) {
+          cb.filter('x');
+        }
+        """,
+        "es6/iterator/filter");
+
+    // 7. A subclass of Iterator declares the property, so it can be a Callbacks: DO inject
+    testInjects(
+        """
+        class MyIter extends Iterator {
+          /** @param {string} s */
+          onError(s) {}
+        }
+        /** @typedef {{onError: function(string), filter: function(string): boolean}} */
+        let Callbacks;
+        /** @param {Callbacks} cb */
+        function run(cb) {
+          cb.filter('x');
+        }
+        """,
+        "es6/iterator",
+        "es6/iterator/filter");
+  }
+
+  @Test
   public void testIteratorPolyfill_typedReceiver_disambiguatePropertiesDisabled_injects() {
     this.disambiguateProperties = false;
     addLibrary("Iterator", "es_next", "es3", "es6/iterator");
