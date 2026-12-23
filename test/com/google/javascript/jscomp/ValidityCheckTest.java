@@ -23,6 +23,8 @@ import static org.junit.Assert.assertThrows;
 import com.google.javascript.jscomp.AbstractCompiler.LifeCycleStage;
 import com.google.javascript.jscomp.parsing.parser.FeatureSet;
 import com.google.javascript.rhino.IR;
+import com.google.javascript.rhino.JSDocInfo;
+import com.google.javascript.rhino.JSTypeExpression;
 import com.google.javascript.rhino.Node;
 import com.google.javascript.rhino.Token;
 import org.jspecify.annotations.Nullable;
@@ -142,6 +144,24 @@ public final class ValidityCheckTest extends CompilerTestCase {
     assertThat(compiler.getErrors()).hasSize(1);
     assertThat(compiler.getErrors().get(0).description())
         .contains("No source location information associated with");
+  }
+
+  @Test
+  public void testSourceInfoCheckMissingJsTypeExpressionSourceNameFormat() {
+    Compiler compiler = new Compiler();
+    Node script = compiler.parseTestCode("var x = 3;");
+    Node varNode = script.getFirstChild();
+    Node typeRoot = Node.newString("number").srcref(varNode);
+    JSDocInfo.Builder jsdoc = JSDocInfo.builder();
+    jsdoc.recordType(new JSTypeExpression(typeRoot, /* sourceName= */ null));
+    varNode.setJSDocInfo(jsdoc.build());
+
+    new SourceInfoCheck(compiler).process(null, new Node(Token.ROOT, script));
+
+    assertThat(compiler.getErrors()).hasSize(1);
+    assertThat(compiler.getErrors().get(0).type().key).isEqualTo("JSC_MISSING_SOURCE_NAME");
+    assertThat(compiler.getErrors().get(0).description())
+        .contains("JSTypeExpression type: STRINGLIT number");
   }
 
   @Test
