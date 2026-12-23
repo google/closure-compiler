@@ -729,6 +729,13 @@ public final class AstAnalyzerTest {
           kase().expect(true).js("''.match(a)").globalRegExp(false),
           kase().expect(true).js("'a'.replace(/a/, function (s) {alert(s)})").globalRegExp(false),
           kase().expect(false).js("'a'.replace(/a/, 'x')").globalRegExp(false),
+          kase().expect(false).js("'a'.replace(/a/)").globalRegExp(false),
+
+          // A string search argument says nothing about the replacement, which may still be a
+          // function that gets called with every match.
+          kase().expect(true).js("'a'.replace('a', function (s) {alert(s)})").globalRegExp(false),
+          kase().expect(true).js("'a'.replace('a', replacer)").globalRegExp(false),
+          kase().expect(false).js("'a'.replace('a', 'x')").globalRegExp(false),
 
           // Dynamic import changes global state
           kase().expect(true).token(DYNAMIC_IMPORT).js("import('./module.js')"),
