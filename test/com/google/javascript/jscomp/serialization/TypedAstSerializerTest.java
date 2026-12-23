@@ -26,6 +26,7 @@ import com.google.javascript.jscomp.Compiler;
 import com.google.javascript.jscomp.CompilerPass;
 import com.google.javascript.jscomp.CompilerTestCase;
 import com.google.javascript.jscomp.SourceFile;
+import com.google.javascript.rhino.IR;
 import com.google.javascript.rhino.Node;
 import com.google.protobuf.Descriptors.FieldDescriptor;
 import java.util.ArrayList;
@@ -221,6 +222,65 @@ public class TypedAstSerializerTest extends CompilerTestCase {
             .collect(ImmutableList.toImmutableList());
     assertThat(codeNames).contains("src.js");
     assertThat(codeNames).doesNotContain("dep.i.js");
+  }
+
+  @Test
+  public void distinctSourceFilesWithSameFilenamePreservePoolAndTransitions() throws Exception {
+    // Distinct synthetic SourceFiles can share a filename (e.g. Compiler.parseSyntheticCode),
+    // even though SourceFile.getName() documents names as unique and TypedAstDeserializer merges
+    // by filename; pin TypedAstSerializer's identity-based pooling and transitions.
+    String fileName = " [synthetic:test] ";
+    String firstCode = "function $first() {}";
+    String secondCode = "function $second() {}";
+    SourceFile firstSf = SourceFile.fromCode(fileName, firstCode);
+    SourceFile secondSf = SourceFile.fromCode(fileName, secondCode);
+
+    Node innerArg = IR.name("arg");
+    Node inlinedName = IR.name("x");
+    inlinedName.addChildToBack(innerArg);
+    Node inlinedVar = IR.var(inlinedName);
+    Node inlinedLeaf = IR.empty();
+    Node outerBlock = IR.block(inlinedVar, inlinedLeaf);
+    Node script = IR.script(outerBlock);
+    Node externsRoot = IR.root();
+    Node jsRoot = IR.root(script);
+
+    script.setStaticSourceFile(firstSf);
+    outerBlock.setStaticSourceFile(firstSf);
+    inlinedVar.setStaticSourceFile(secondSf);
+    inlinedName.setStaticSourceFile(secondSf);
+    innerArg.setStaticSourceFile(firstSf);
+    inlinedLeaf.setStaticSourceFile(secondSf);
+
+    Compiler compiler = new Compiler();
+    TypedAstSerializer serializer =
+        new TypedAstSerializer(
+            compiler,
+            SerializationOptions.builder()
+                .setIncludeDebugInfo(false)
+                .setRunValidation(false)
+                .build());
+    TypedAst typedAst = serializer.serializeRoots(externsRoot, jsRoot);
+
+    SourceFilePool pool = typedAst.getSourceFilePool();
+    assertThat(pool.getSourceFileCount()).isEqualTo(2);
+    assertThat(pool.getSourceFile(0).getFilename()).isEqualTo(fileName);
+    assertThat(pool.getSourceFile(0).getPreloadedContents()).isEqualTo(firstCode);
+    assertThat(pool.getSourceFile(1).getFilename()).isEqualTo(fileName);
+    assertThat(pool.getSourceFile(1).getPreloadedContents()).isEqualTo(secondCode);
+
+    LazyAst lazyAst = typedAst.getCodeAst(0);
+    assertThat(lazyAst.getSourceFile()).isEqualTo(1);
+    AstNode scriptNode = AstNode.parseFrom(lazyAst.getScript());
+    assertThat(scriptNode.getSourceFile()).isEqualTo(0);
+    AstNode blockNode = scriptNode.getChild(0);
+    assertThat(blockNode.getSourceFile()).isEqualTo(0);
+    AstNode varNode = blockNode.getChild(0);
+    assertThat(varNode.getSourceFile()).isEqualTo(2);
+    AstNode nameNode = varNode.getChild(0);
+    assertThat(nameNode.getSourceFile()).isEqualTo(0);
+    assertThat(nameNode.getChild(0).getSourceFile()).isEqualTo(1);
+    assertThat(blockNode.getChild(1).getSourceFile()).isEqualTo(2);
   }
 
   private class Tester {
