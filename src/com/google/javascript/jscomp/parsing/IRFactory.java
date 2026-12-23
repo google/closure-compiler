@@ -1155,6 +1155,10 @@ class IRFactory {
       error(fn, "@closureUnaware root must be function");
       return fn;
     }
+    if (fn.isAsyncFunction() || fn.isGeneratorFunction() || fn.isArrowFunction()) {
+      error(fn, "@closureUnaware root cannot be an async, generator, or arrow function");
+      return fn;
+    }
     JSDocInfo info = fn.getJSDocInfo();
     if (info.getPerFileClosureUnawareMode() != PerFileClosureUnawareMode.UNSPECIFIED) {
       error(fn, "@closureUnaware mode can only be specified at the fileoverview level");

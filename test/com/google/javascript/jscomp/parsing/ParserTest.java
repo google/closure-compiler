@@ -9669,6 +9669,128 @@ console.log(new X(1));
   }
 
   @Test
+  public void closureUnawareAnnotation_onAsyncFunction_errors() {
+    mode = LanguageMode.ECMASCRIPT_2020;
+    expectFeatures(Feature.ASYNC_FUNCTIONS);
+    TestErrorReporter errorReporter =
+        new TestErrorReporter()
+            .expectAllErrors(
+                "@closureUnaware root cannot be an async, generator, or arrow function")
+            .expectAllWarnings(
+                "@closureUnaware annotation is not allowed in this compilation",
+                "@closureUnaware annotation is not allowed in this compilation");
+    doParse(
+        """
+        /** @fileoverview @closureUnaware */
+        /** @closureUnaware */ (async function() {}).call(globalThis);
+        """,
+        errorReporter);
+  }
+
+  @Test
+  public void closureUnawareAnnotation_onGeneratorFunction_errors() {
+    mode = LanguageMode.ECMASCRIPT_2020;
+    expectFeatures(Feature.GENERATORS);
+    TestErrorReporter errorReporter =
+        new TestErrorReporter()
+            .expectAllErrors(
+                "@closureUnaware root cannot be an async, generator, or arrow function")
+            .expectAllWarnings(
+                "@closureUnaware annotation is not allowed in this compilation",
+                "@closureUnaware annotation is not allowed in this compilation");
+    doParse(
+        """
+        /** @fileoverview @closureUnaware */
+        /** @closureUnaware */ (function*() {}).call(globalThis);
+        """,
+        errorReporter);
+  }
+
+  @Test
+  public void closureUnawareAnnotation_onAsyncGeneratorFunction_errors() {
+    mode = LanguageMode.ECMASCRIPT_2020;
+    expectFeatures(Feature.ASYNC_FUNCTIONS, Feature.GENERATORS, Feature.ASYNC_GENERATORS);
+    TestErrorReporter errorReporter =
+        new TestErrorReporter()
+            .expectAllErrors(
+                "@closureUnaware root cannot be an async, generator, or arrow function")
+            .expectAllWarnings(
+                "@closureUnaware annotation is not allowed in this compilation",
+                "@closureUnaware annotation is not allowed in this compilation");
+    doParse(
+        """
+        /** @fileoverview @closureUnaware */
+        (/** @closureUnaware */ async function*() {}).call(globalThis);
+        """,
+        errorReporter);
+  }
+
+  @Test
+  public void closureUnawareAnnotation_onArrowFunction_errors() {
+    mode = LanguageMode.ECMASCRIPT_2020;
+    expectFeatures(Feature.ARROW_FUNCTIONS);
+    TestErrorReporter errorReporter =
+        new TestErrorReporter()
+            .expectAllErrors(
+                "@closureUnaware root cannot be an async, generator, or arrow function")
+            .expectAllWarnings(
+                "@closureUnaware annotation is not allowed in this compilation",
+                "@closureUnaware annotation is not allowed in this compilation");
+    doParse(
+        """
+        /** @fileoverview @closureUnaware */
+        /** @closureUnaware */ (() => {}).call(globalThis);
+        """,
+        errorReporter);
+  }
+
+  @Test
+  public void closureUnawareAnnotation_onAsyncArrowFunction_errors() {
+    mode = LanguageMode.ECMASCRIPT_2020;
+    expectFeatures(Feature.ARROW_FUNCTIONS, Feature.ASYNC_FUNCTIONS);
+    TestErrorReporter errorReporter =
+        new TestErrorReporter()
+            .expectAllErrors(
+                "@closureUnaware root cannot be an async, generator, or arrow function")
+            .expectAllWarnings(
+                "@closureUnaware annotation is not allowed in this compilation",
+                "@closureUnaware annotation is not allowed in this compilation");
+    doParse(
+        """
+        /** @fileoverview @closureUnaware */
+        (/** @closureUnaware */ async () => {}).call(globalThis);
+        """,
+        errorReporter);
+  }
+
+  @Test
+  public void closureUnawareAnnotation_nestedAsyncGeneratorAndArrowFunctions_succeeds() {
+    mode = LanguageMode.ECMASCRIPT_2020;
+    expectFeatures(
+        Feature.ARROW_FUNCTIONS,
+        Feature.ASYNC_FUNCTIONS,
+        Feature.ASYNC_GENERATORS,
+        Feature.CONST_DECLARATIONS,
+        Feature.GENERATORS);
+    TestErrorReporter errorReporter =
+        new TestErrorReporter()
+            .expectAllWarnings(
+                "@closureUnaware annotation is not allowed in this compilation",
+                "@closureUnaware annotation is not allowed in this compilation");
+    doParse(
+        """
+        /** @fileoverview @closureUnaware */
+        /** @closureUnaware */ (function() {
+          async function a() { await 1; }
+          function* g() { yield 1; }
+          async function* ag() { yield await 1; }
+          const arrow = () => 1;
+        }).call(globalThis);
+        """,
+        errorReporter);
+  }
+
+  @Test
   public void testNewTargetInClassFieldInitializer() {
     mode = LanguageMode.ECMASCRIPT_2022;
     expectFeatures(Feature.CLASSES, Feature.PUBLIC_CLASS_FIELDS, Feature.NEW_TARGET);

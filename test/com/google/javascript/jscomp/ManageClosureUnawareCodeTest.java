@@ -422,6 +422,66 @@ public final class ManageClosureUnawareCodeTest extends CompilerTestCase {
   }
 
   @Test
+  public void testErrorsOnWrapping_asyncFunction() {
+    test(
+        srcs(
+            """
+            /**
+             * @fileoverview
+             * @closureUnaware
+             */
+            goog.module('foo.bar.baz_raw');
+            /** @closureUnaware */
+            (async function() {
+              window['foo'] = 10;
+            }).call(globalThis);
+            """),
+        error(RhinoErrorReporter.PARSE_ERROR)
+            .withMessageContaining(
+                "@closureUnaware root cannot be an async, generator, or arrow function"));
+  }
+
+  @Test
+  public void testErrorsOnWrapping_generatorFunction() {
+    test(
+        srcs(
+            """
+            /**
+             * @fileoverview
+             * @closureUnaware
+             */
+            goog.module('foo.bar.baz_raw');
+            /** @closureUnaware */
+            (function*() {
+              window['foo'] = 10;
+            }).call(globalThis);
+            """),
+        error(RhinoErrorReporter.PARSE_ERROR)
+            .withMessageContaining(
+                "@closureUnaware root cannot be an async, generator, or arrow function"));
+  }
+
+  @Test
+  public void testErrorsOnWrapping_arrowFunction() {
+    test(
+        srcs(
+            """
+            /**
+             * @fileoverview
+             * @closureUnaware
+             */
+            goog.module('foo.bar.baz_raw');
+            /** @closureUnaware */
+            (() => {
+              window['foo'] = 10;
+            }).call(globalThis);
+            """),
+        error(RhinoErrorReporter.PARSE_ERROR)
+            .withMessageContaining(
+                "@closureUnaware root cannot be an async, generator, or arrow function"));
+  }
+
+  @Test
   public void testErrorsForScriptsWithoutFileoverviewClosureUnawareAnnotation() {
     test(
         srcs(
