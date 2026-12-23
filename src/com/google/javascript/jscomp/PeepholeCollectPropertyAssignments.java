@@ -131,20 +131,24 @@ final class PeepholeCollectPropertyAssignments extends AbstractPeepholeOptimizat
     }
 
     Node lhs = propertyCandidate.getFirstFirstChild();
-    // Must be an assignment to the recent variable...
+    // Must be an assignment to the recent variable.
     if (!name.equals(lhs.getFirstChild().getString())) {
       return false;
     }
 
     Node rhs = lhs.getNext();
-    // with a value that cannot change the values of the variables,
-    if (mayHaveSideEffects(rhs)
-        || NodeUtil.canBeSideEffected(rhs)) {
+    // `rhs` must have no side effects and must not be side-effected. Folding evaluates `rhs`
+    // before the target variable is assigned (and before later elements when filling an array
+    // hole), so even a side-effect-free `rhs` could still be side-effected if it reads the
+    // target variable's old or uninitialized value, or state modified by a later element.
+    if (mayHaveSideEffects(rhs) || NodeUtil.canBeSideEffected(rhs)) {
       return false;
     }
-    // and does not have a reference to a variable initialized after it.
-    if (!NodeUtil.isLiteralValue(rhs, true)
-        && mightContainForwardReference(rhs, name)) {
+    // The value must also not reference the target variable itself: the check above allows
+    // constant names (such as normalized `const`), so `const a = {}; a.self = a;` would
+    // otherwise fold to `const a = {self: a};` and throw a ReferenceError. Literals,
+    // including function literals, are exempt because function bodies run later.
+    if (!NodeUtil.isLiteralValue(rhs, true) && mightContainForwardReference(rhs, name)) {
       return false;
     }
 
@@ -303,10 +307,10 @@ final class PeepholeCollectPropertyAssignments extends AbstractPeepholeOptimizat
         // Compare the current property name with the new property name
         if (currentPropertyName.equals(propertyName)) {
           existingProperty = currentProperty;
-          // Check if the current value and the new value are side-effect
+          // The existing property is deleted below, so bail if dropping its old value
+          // could lose side effects (e.g., `var o = {bar: g()}; o.bar = 3;`).
           boolean isCurrentValueSideEffect = NodeUtil.canBeSideEffected(currentValue);
           boolean isNewValueSideEffect = NodeUtil.canBeSideEffected(rhs);
-          // If they are side-effect free then replace the current value with the new one
           if (isCurrentValueSideEffect || isNewValueSideEffect) {
             return false;
           }
@@ -320,6 +324,10 @@ final class PeepholeCollectPropertyAssignments extends AbstractPeepholeOptimizat
         }
       } else if (currentProperty.isComputedProp()) {
         Node keyNode = currentProperty.getFirstChild();
+        // A computed key may equal the assigned property at runtime. If it is an accessor,
+        // the assignment calls the setter or fails on a getter-only property instead of
+        // defining a data property. Conservatively bail on any non-string-literal or
+        // matching key, even for data properties.
         if (!keyNode.isStringLit() || keyNode.getString().equals(propertyName)) {
           return false;
         }
@@ -334,10 +342,13 @@ final class PeepholeCollectPropertyAssignments extends AbstractPeepholeOptimizat
     Node newValue = rhs.detach();
     newProperty.addChildToBack(newValue);
 
+    // Delete and re-append rather than replacing in place: a later `...spread` or duplicate
+    // key would otherwise override the new value (`var o = {a: 1, ...b}; o.a = 3;` must
+    // become `var o = {...b, a: 3};`). Deleting also reports removed scopes if the old
+    // property contains a function. Moving the key changes enumeration order (b/571991517).
     if (existingProperty != null) {
       deleteNode(existingProperty);
     }
-    // If the property does not already exist we can safely add it
     objectLiteral.addChildToBack(newProperty);
     propertyCandidate.detach();
     return true;
