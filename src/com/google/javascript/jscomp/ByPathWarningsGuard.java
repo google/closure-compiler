@@ -17,7 +17,9 @@
 package com.google.javascript.jscomp;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.collect.ImmutableList.toImmutableList;
 
+import com.google.common.collect.ImmutableList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
@@ -41,7 +43,7 @@ import org.jspecify.annotations.Nullable;
 public final class ByPathWarningsGuard extends WarningsGuard {
   private static final long serialVersionUID = 1L;
 
-  private final List<String> paths;
+  private final ImmutableList<String> paths;
   private final boolean include;
   private final int priority;
   private final CheckLevel level;
@@ -58,7 +60,7 @@ public final class ByPathWarningsGuard extends WarningsGuard {
       List<String> paths, boolean include, CheckLevel level) {
     checkArgument(paths != null);
     checkArgument(level == CheckLevel.OFF || level == CheckLevel.ERROR);
-    this.paths = paths;
+    this.paths = paths.stream().map(SourceFile::normalizeFileSeparators).collect(toImmutableList());
     this.include = include;
     this.level = level;
     this.priority = level == CheckLevel.ERROR ?

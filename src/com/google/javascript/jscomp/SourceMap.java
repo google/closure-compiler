@@ -104,7 +104,7 @@ public final class SourceMap {
     final String replacement;
 
     public PrefixLocationMapping(String prefix, String replacement) {
-      this.prefix = prefix;
+      this.prefix = SourceFile.normalizeFileSeparators(prefix);
       this.replacement = replacement;
     }
 
@@ -282,8 +282,11 @@ public final class SourceMap {
     return fixed;
   }
 
-  public void appendTo(Appendable out, String name) throws IOException {
-    generator.appendTo(out, fixupSourceLocation(name));
+  public void appendTo(Appendable out, @Nullable String name) throws IOException {
+    if (name != null) {
+      name = fixupSourceLocation(SourceFile.normalizeFileSeparators(name));
+    }
+    generator.appendTo(out, name);
   }
 
   public void reset() {

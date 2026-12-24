@@ -841,7 +841,11 @@ public class Compiler extends AbstractCompiler implements ErrorHandler, SourceFi
 
   /** Do any initialization that is dependent on the compiler options. */
   public void initBasedOnOptions() {
-    inputSourceMaps.putAll(options.getInputSourceMaps());
+    options
+        .getInputSourceMaps()
+        .forEach(
+            (fileName, inputSourceMap) ->
+                inputSourceMaps.put(SourceFile.normalizeFileSeparators(fileName), inputSourceMap));
     // Create the source map if necessary.
     if (options.shouldGatherSourceMapInfo()) {
       sourceMap = options.getSourceMapFormat().getInstance();
