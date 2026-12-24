@@ -132,6 +132,40 @@ public final class SourceMapTest extends SourceMapTestCase {
   }
 
   @Test
+  public void testPrefixReplacement_nativeFileSeparators() throws IOException {
+    // The prefix can use the file separators of the platform, just like the names of the inputs.
+    mappings =
+        ImmutableList.of(
+            new SourceMap.PrefixLocationMapping(Compiler.joinPathParts("pre", "lib", ""), "src/"));
+    checkSourceMap2(
+        "alert(1);",
+        Compiler.joinPathParts("pre", "lib", "file1"),
+        "alert(2);",
+        "pre/lib/file2",
+        """
+        {
+        "version":3,
+        "file":"testcode",
+        "lineCount":1,
+        "mappings":"A,aAAAA,KAAA,CAAM,CAAN,C,CCAAA,KAAA,CAAM,CAAN;",
+        "sources":["src/file1","src/file2"],
+        "names":["alert"]
+        }
+        """);
+  }
+
+  @Test
+  public void testPrefixReplacement_nativeFileSeparatorsInGeneratedFile() throws IOException {
+    SourceMap sourceMap = Format.V3.getInstance();
+    sourceMap.setPrefixMappings(
+        ImmutableList.of(new SourceMap.PrefixLocationMapping("out/js/", "dist/")));
+
+    StringBuilder result = new StringBuilder();
+    sourceMap.appendTo(result, Compiler.joinPathParts("out", "js", "main.js"));
+    assertThat(result.toString()).contains("\"file\":\"dist/main.js\"");
+  }
+
+  @Test
   public void testLambdaReplacement() throws IOException {
     mappings = ImmutableList.of((location) -> "mapped/" + location);
     checkSourceMap2(
@@ -173,6 +207,22 @@ public final class SourceMapTest extends SourceMapTestCase {
         fileContent,
         secondCompilation.generatedSource,
         secondCompilation.sourceMapFileContent);
+  }
+
+  // Tests that an input source map is found when the name of its file is given with the file
+  // separators of the platform.
+  @Test
+  public void testInputSourceMap_nativeFileSeparators() throws IOException {
+    RunResult firstCompilation = compile("alert(1);", "original.js");
+    String intermediateFile = Compiler.joinPathParts("out", "intermediate.js");
+    inputMaps.put(
+        intermediateFile,
+        new SourceMapInput(
+            SourceFile.fromCode(intermediateFile + ".map", firstCompilation.sourceMapFileContent)));
+
+    RunResult secondCompilation = compile(firstCompilation.generatedSource, intermediateFile);
+    assertThat(secondCompilation.sourceMapFileContent)
+        .contains("\"sources\":[\"out/original.js\"]");
   }
 
   // Tests that when a generated intermediate file contains a source map, we

@@ -84,6 +84,16 @@ public final class WarningsGuardTest {
   }
 
   @Test
+  public void testShowByPathGuard_nativeFileSeparators() {
+    // The names of source files use "/" on all platforms.
+    WarningsGuard excludeGuard =
+        new ShowByPathWarningsGuard(Compiler.joinPathParts("foo", "bar"), ShowType.EXCLUDE);
+
+    assertThat(excludeGuard.level(makeError("foo/bar/hello.js", WARNING))).isEqualTo(OFF);
+    assertThat(excludeGuard.level(makeError("foo/hello.js", WARNING))).isNull();
+  }
+
+  @Test
   public void testStrictGuard() {
     WarningsGuard guard = new StrictWarningsGuard();
 

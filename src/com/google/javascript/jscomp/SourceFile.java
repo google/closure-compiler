@@ -97,13 +97,20 @@ public final class SourceFile implements StaticSourceFile {
       throw new IllegalArgumentException("a source must have a name");
     }
 
-    if (!"/".equals(Platform.getFileSeperator())) {
-      fileName = fileName.replace(Platform.getFileSeperator(), "/");
-    }
-
     this.loader = loader;
-    this.fileName = fileName;
+    this.fileName = normalizeFileSeparators(fileName);
     this.kind = kind;
+  }
+
+  /**
+   * Replaces the file separators of the platform with "/", which is what {@link #getName} uses on
+   * all platforms.
+   *
+   * <p>Paths that users provide must go through this before they are compared with the names of
+   * source files. Otherwise paths with backslashes never match anything on Windows.
+   */
+  static String normalizeFileSeparators(String path) {
+    return path.replace(Platform.getFileSeperator(), "/");
   }
 
   public boolean isStubSourceFileForAlreadyProvidedInput() {
