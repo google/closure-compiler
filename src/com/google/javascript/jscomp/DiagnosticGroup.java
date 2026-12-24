@@ -36,11 +36,18 @@ public final class DiagnosticGroup implements Serializable {
   // A human-readable name for the group.
   private final @Nullable String name;
 
+  private final boolean showSuppressionHint;
+
   /**
    * Create a group that matches all errors of the given types.
    */
   DiagnosticGroup(String name, DiagnosticType ...types) {
+    this(name, /* showSuppressionHint= */ false, types);
+  }
+
+  DiagnosticGroup(String name, boolean showSuppressionHint, DiagnosticType... types) {
     this.name = name;
+    this.showSuppressionHint = showSuppressionHint;
     this.types = ImmutableSet.copyOf(Arrays.asList(types));
   }
 
@@ -56,6 +63,7 @@ public final class DiagnosticGroup implements Serializable {
    */
   private DiagnosticGroup(DiagnosticType type) {
     this.name = null;
+    this.showSuppressionHint = false;
     this.types = ImmutableSet.of(type);
   }
 
@@ -73,6 +81,7 @@ public final class DiagnosticGroup implements Serializable {
     }
 
     this.name = name;
+    this.showSuppressionHint = false;
     this.types = set.build();
   }
 
@@ -107,6 +116,11 @@ public final class DiagnosticGroup implements Serializable {
 
   String getName() {
     return this.name;
+  }
+
+  /** Whether to suggest this group's JSDoc suppression in text diagnostics. */
+  boolean shouldShowSuppressionHint() {
+    return showSuppressionHint;
   }
 
   @Override
