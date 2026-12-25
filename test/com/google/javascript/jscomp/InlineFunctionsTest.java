@@ -47,6 +47,7 @@ public class InlineFunctionsTest extends CompilerTestCase {
   private Reach inliningReach;
   private boolean assumeStrictThis;
   private int maxSizeAfterInlining;
+  private boolean reportIneligibleRequiredInlinings;
   private @Nullable Path debugLogDirectoryOverride;
 
   static final String EXTERNS = "/** @nosideeffects */ function nochg(){}\nfunction chg(){}\n";
@@ -61,6 +62,8 @@ public class InlineFunctionsTest extends CompilerTestCase {
   }
 
   private UniqueIdSupplier uniqueIdSupplier = new UniqueIdSupplier();
+  private final InlineFunctions.IneligibleRequiredInlinings ineligibleRequiredInlinings =
+      new InlineFunctions.IneligibleRequiredInlinings();
 
   @Override
   @Before
@@ -75,6 +78,7 @@ public class InlineFunctionsTest extends CompilerTestCase {
     inliningReach = Reach.ALL;
     assumeStrictThis = false;
     maxSizeAfterInlining = CompilerOptions.UNLIMITED_FUN_SIZE_AFTER_INLINING;
+    reportIneligibleRequiredInlinings = false;
     debugLogDirectoryOverride = null;
     uniqueIdSupplier = new UniqueIdSupplier();
   }
@@ -90,12 +94,21 @@ public class InlineFunctionsTest extends CompilerTestCase {
 
   @Override
   protected CompilerPass getProcessor(Compiler compiler) {
-    return new InlineFunctions(
-        compiler,
-        uniqueIdSupplier,
-        inliningReach,
-        assumeStrictThis,
-        maxSizeAfterInlining);
+    InlineFunctions inlineFunctions =
+        new InlineFunctions(
+            compiler,
+            uniqueIdSupplier,
+            inliningReach,
+            assumeStrictThis,
+            maxSizeAfterInlining,
+            ineligibleRequiredInlinings);
+    if (!reportIneligibleRequiredInlinings) {
+      return inlineFunctions;
+    }
+    return (externs, root) -> {
+      inlineFunctions.process(externs, root);
+      ineligibleRequiredInlinings.report(compiler, root);
+    };
   }
 
   private static class UniqueIdSupplier implements Supplier<String> {
@@ -111,7 +124,7 @@ public class InlineFunctionsTest extends CompilerTestCase {
   @Override
   protected int getNumRepetitions() {
     // Some inlining can only be done in multiple passes.
-    return 3;
+    return reportIneligibleRequiredInlinings ? 1 : 3;
   }
 
   @Test
@@ -212,6 +225,61 @@ public class InlineFunctionsTest extends CompilerTestCase {
         {{console.log('hi');console.log('bye');}}
         {{console.log('hi');console.log('bye');}}
         """);
+  }
+
+  @Test
+  public void testRequireInliningOnceInnerFunctionIsInlined() {
+    // `foo` can't be inlined until `inner` has been inlined.
+    test(
+        """
+        /** @requireInlining */ function foo(x) {
+          const inner = () => { window.value = x.length; };
+          inner();
+        }
+        foo(a);
+        """,
+        "{{ window.value = a.length; }}");
+  }
+
+  @Test
+  public void testRequireInliningIneligible() {
+    String innerFunction =
+        "/** @requireInlining */ function foo(x) { use(() => x); } foo(1); foo(2);";
+    String async = "/** @requireInlining */ async function foo() { await 1; } foo();";
+    String generator = "/** @requireInlining */ const foo = function*() { yield 1; }; foo();";
+    String defaultValue = "/** @requireInlining */ function foo(x = 1) { use(x); } foo();";
+    String recursive = "/** @requireInlining */ function foo() { foo(); } foo();";
+
+    testSame(innerFunction);
+    testSame(async);
+    testSame(generator);
+    testSame(defaultValue);
+    testSame(recursive);
+
+    reportIneligibleRequiredInlinings = true;
+    testRequiredInliningError(innerFunction, "HAS_LOCAL_NAMES");
+    testRequiredInliningError(async, "ASYNC_FUNCTION");
+    testRequiredInliningError(generator, "GENERATOR_FUNCTION");
+    testRequiredInliningError(defaultValue, "NON_INLINABLE_PARAM");
+    testRequiredInliningError(recursive, "NOT_CANDIDATE_FUNCTION");
+  }
+
+  private void testRequiredInliningError(String js, String reason) {
+    testError(
+        js,
+        InlineFunctions.FAILED_REQUIRED_INLINING,
+        "function annotated @requireInlining cannot be inlined: " + reason);
+  }
+
+  @Test
+  public void testRequireInliningIneligible_noError() {
+    reportIneligibleRequiredInlinings = true;
+
+    // Eligible, but this reference can't be inlined.
+    testSame("/** @requireInlining */ function foo(x) { use(x); } use(foo);");
+    // Not required to be inlined.
+    testSame("/** @encourageInlining */ function foo(x) { use(() => x); } foo(1); foo(2);");
+    testSame("function foo(x) { use(() => x); } foo(1); foo(2);");
   }
 
   @Test

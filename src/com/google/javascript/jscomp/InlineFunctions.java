@@ -62,6 +62,11 @@ class InlineFunctions implements CompilerPass {
           "JSC_MISSED_REQUIRED_INLINING",
           "function {1} annotated @requireInlining could not be inlined here");
 
+  static final DiagnosticType FAILED_REQUIRED_INLINING =
+      DiagnosticType.error(
+          "JSC_FAILED_REQUIRED_INLINING",
+          "function annotated @requireInlining cannot be inlined: {0}");
+
   // TODO(nicksantos): This needs to be completely rewritten to use scopes
   // to do variable lookups. Right now, it assumes that all functions are
   // uniquely named variables. There's currently a stopgap scope-check
@@ -74,6 +79,7 @@ class InlineFunctions implements CompilerPass {
 
   private final FunctionInjector injector;
   private final FunctionArgumentInjector functionArgumentInjector;
+  private final IneligibleRequiredInlinings ineligibleRequiredInlinings;
 
   private final Reach reach;
 
@@ -85,7 +91,8 @@ class InlineFunctions implements CompilerPass {
       Supplier<String> safeNameIdSupplier,
       Reach reach,
       boolean assumeStrictThis,
-      int maxSizeAfterInlining) {
+      int maxSizeAfterInlining,
+      IneligibleRequiredInlinings ineligibleRequiredInlinings) {
     checkArgument(compiler != null);
     checkArgument(safeNameIdSupplier != null);
     checkArgument(reach != Reach.NONE);
@@ -93,6 +100,7 @@ class InlineFunctions implements CompilerPass {
     this.compiler = compiler;
 
     this.reach = reach;
+    this.ineligibleRequiredInlinings = ineligibleRequiredInlinings;
 
     this.maxSizeAfterInlining = maxSizeAfterInlining;
     this.enforceMaxSizeAfterInlining =
@@ -259,7 +267,10 @@ class InlineFunctions implements CompilerPass {
     String name = fn.getName();
     FunctionState functionState = getOrCreateFunctionState(name);
     updateFunctionStateForInlining(fn, chunk, functionState);
-    checkState(!(hasRequireInliningAnnotation(fn.getFunctionNode()) && !functionState.canInline()));
+    if (hasRequireInliningAnnotation(fn.getFunctionNode())) {
+      ineligibleRequiredInlinings.update(
+          fn.getFunctionNode(), functionState.getDisallowInliningReason());
+    }
   }
 
   /**
@@ -956,7 +967,7 @@ class InlineFunctions implements CompilerPass {
   private static class FunctionState {
     private @Nullable Function fn = null;
     private @Nullable Node safeFnNode = null;
-    private boolean inline = true;
+    private @Nullable DisallowInliningReason disallowInliningReason = null;
     private boolean remove = true;
     private boolean inlineDirectly = false;
     private boolean referencesThis = false;
@@ -1038,7 +1049,12 @@ class InlineFunctions implements CompilerPass {
     }
 
     boolean canInline() {
-      return inline;
+      return disallowInliningReason == null;
+    }
+
+    /** Returns the first reason why this function can't be inlined, or null if it can be. */
+    @Nullable DisallowInliningReason getDisallowInliningReason() {
+      return disallowInliningReason;
     }
 
     boolean encourageInlining() {
@@ -1078,7 +1094,9 @@ class InlineFunctions implements CompilerPass {
         compiler.report(
             JSError.make(fn.getFunctionNode(), MISSED_REQUIRED_INLINING, reason.name()));
       }
-      this.inline = false;
+      if (this.disallowInliningReason == null) {
+        this.disallowInliningReason = reason;
+      }
 
       // No need to keep references to function that can't be inlined.
       references = null;
@@ -1339,6 +1357,57 @@ class InlineFunctions implements CompilerPass {
     REASSIGNED,
     TAGGED_TEMPLATE_LITERAL,
     TARGET_SIZE_EXCEEDS_LIMIT;
+  }
+
+  /**
+   * The functions annotated with `@requireInlining` that were not eligible for inlining when {@link
+   * InlineFunctions} last saw them.
+   *
+   * <p>A function that is not eligible in one run of the pass may be inlined by a later one, e.g.
+   * because its inner functions have been inlined in the meantime. So this is shared between the
+   * runs, and errors are only reported after the last one.
+   */
+  static final class IneligibleRequiredInlinings {
+    // Other passes may clone a function, or move it and drop its JSDoc. Neither changes its
+    // position in the source.
+    private record SourcePosition(@Nullable String fileName, int lineno, int charno) {
+      static SourcePosition of(Node n) {
+        return new SourcePosition(n.getSourceFileName(), n.getLineno(), n.getCharno());
+      }
+    }
+
+    private final Map<SourcePosition, DisallowInliningReason> reasons = new LinkedHashMap<>();
+
+    /**
+     * @param reason Why the function can't be inlined, or null if it is eligible for inlining.
+     */
+    private void update(Node fnNode, @Nullable DisallowInliningReason reason) {
+      SourcePosition position = SourcePosition.of(fnNode);
+      if (reason == null) {
+        reasons.remove(position);
+      } else {
+        reasons.put(position, reason);
+      }
+    }
+
+    /** Reports an error for each of these functions that is still in the AST. */
+    void report(AbstractCompiler compiler, Node root) {
+      if (reasons.isEmpty()) {
+        return;
+      }
+      NodeUtil.visitPreOrder(
+          root,
+          (n) -> {
+            if (!n.isFunction()) {
+              return;
+            }
+            DisallowInliningReason reason = reasons.remove(SourcePosition.of(n));
+            if (reason != null) {
+              compiler.report(JSError.make(n, FAILED_REQUIRED_INLINING, reason.name()));
+            }
+          });
+      reasons.clear();
+    }
   }
 
   record ShouldRequireInlining(boolean shouldValidate, String optMessage) {}
