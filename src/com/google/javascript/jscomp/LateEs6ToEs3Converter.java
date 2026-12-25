@@ -303,6 +303,13 @@ public final class LateEs6ToEs3Converter implements NodeTraversal.Callback, Comp
 
     boolean isInsideLoopHeader = NodeUtil.isLoopStructure(statement);
 
+    // The temporary variable must be declared before any labels of the statement. Otherwise it
+    // would become the labeled statement, and `continue` couldn't refer to a labeled loop.
+    Node insertionPoint = statement;
+    while (insertionPoint.getParent().isLabel()) {
+      insertionPoint = insertionPoint.getParent();
+    }
+
     if (isInsideLoopHeader) {
       Node placeholder = IR.empty();
       obj.replaceWith(placeholder);
@@ -316,7 +323,7 @@ public final class LateEs6ToEs3Converter implements NodeTraversal.Callback, Comp
 
       Node var = IR.var(astFactory.createName(objName, objectType));
       var.srcrefTreeIfMissing(statement);
-      var.insertBefore(statement);
+      var.insertBefore(insertionPoint);
       compiler.reportChangeToEnclosingScope(var);
     } else {
       result.srcrefTreeIfMissing(obj);
@@ -324,7 +331,7 @@ public final class LateEs6ToEs3Converter implements NodeTraversal.Callback, Comp
 
       Node var = IR.var(astFactory.createName(objName, objectType), obj);
       var.srcrefTreeIfMissing(statement);
-      var.insertBefore(statement);
+      var.insertBefore(insertionPoint);
       compiler.reportChangeToEnclosingScope(var);
     }
   }
