@@ -36,6 +36,7 @@ import com.google.javascript.jscomp.ExtractPrototypeMemberDeclarations.Pattern;
 import com.google.javascript.jscomp.LocaleDataPasses.ProtectGoogLocale;
 import com.google.javascript.jscomp.PassFactory.PreconditionResult;
 import com.google.javascript.jscomp.ScopedAliases.InvalidModuleGetHandling;
+import com.google.javascript.jscomp.base.Tri;
 import com.google.javascript.jscomp.disambiguate.AmbiguateProperties;
 import com.google.javascript.jscomp.disambiguate.DisambiguateProperties;
 import com.google.javascript.jscomp.ijs.ConvertToTypedInterface;
@@ -1094,6 +1095,9 @@ public final class DefaultPassConfig extends PassConfig {
     }
 
     passes.addAll(getMainOptimizationLoop());
+    if (options.getShouldValidateRequiredInlinings().equals(Tri.TRUE)) {
+      passes.maybeAdd(checkRequiredInlinings);
+    }
     passes.maybeAdd(createEmptyPass(PassNames.AFTER_MAIN_OPTIMIZATIONS));
 
     // Some optimizations belong outside the loop because running them more
@@ -2329,18 +2333,31 @@ public final class DefaultPassConfig extends PassConfig {
           .setPreconditionCheck(DefaultPassConfig::requirePropertiesAreStaticallyAnalyzable)
           .build();
 
+  private final InlineFunctions.IneligibleRequiredInlinings ineligibleRequiredInlinings =
+      new InlineFunctions.IneligibleRequiredInlinings();
+
   /** Inlines function calls. */
   private final PassFactory inlineFunctions =
       PassFactory.builder()
           .setName(PassNames.INLINE_FUNCTIONS)
           .setRunInFixedPointLoop(true)
-          .setInternalFactory((compiler) ->
-              new InlineFunctions(
-                  compiler,
-                  compiler.getUniqueNameIdSupplier(),
-                  options.getInlineFunctionsLevel(),
-                  options.assumeStrictThis() || options.expectStrictModeInput(),
-                  options.getMaxFunctionSizeAfterInlining()))
+          .setInternalFactory(
+              (compiler) ->
+                  new InlineFunctions(
+                      compiler,
+                      compiler.getUniqueNameIdSupplier(),
+                      options.getInlineFunctionsLevel(),
+                      options.assumeStrictThis() || options.expectStrictModeInput(),
+                      options.getMaxFunctionSizeAfterInlining(),
+                      ineligibleRequiredInlinings))
+          .build();
+
+  /** Reports functions that are required to be inlined, but can't be. */
+  private final PassFactory checkRequiredInlinings =
+      PassFactory.builder()
+          .setName("checkRequiredInlinings")
+          .setInternalFactory(
+              (compiler) -> (externs, root) -> ineligibleRequiredInlinings.report(compiler, root))
           .build();
 
   /** Inlines constant properties. */
