@@ -1924,7 +1924,8 @@ final class Es6RewriteGenerators implements CompilerPass {
          */
         void willFollowBy(Case other) {
           if (jumpTo == null && !caseBlock.hasChildren()) {
-            checkState(other.jumpTo == null);
+            // The start of an enclosing loop may itself be a hop to the start of a nested loop.
+            // optimizeCaseIds() flattens such chains.
             jumpTo = other;
           }
         }
