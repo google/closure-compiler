@@ -251,6 +251,73 @@ public final class SourceMapTest extends SourceMapTestCase {
             """);
   }
 
+  // Terser and uglify-js leave out "sourcesContent" by default. When their "filename" option is the
+  // name of the input, "file" is also the only source, as in Gulp's empty source maps, but the
+  // source map is real.
+  @Test
+  public void testSourceMapsWithoutSourcesContentAreUsed() throws IOException {
+    String file = "input.js";
+    String code = "inputCode";
+    String sourceMap =
+        """
+        {
+        "version":3,
+        "names":["original"],
+        "mappings":"AAEIA",
+        "sources":["foo/bar/baz.js"],
+        "file":"foo/bar/baz.js"
+        }
+        """;
+
+    inputMaps.put(file, new SourceMapInput(SourceFile.fromCode("sourcemap", sourceMap)));
+
+    RunResult compilation = compile(code, file);
+    assertThat(compilation.sourceMapFileContent)
+        .isEqualTo(
+            """
+            {
+            "version":3,
+            "file":"testcode",
+            "lineCount":1,
+            "mappings":"A,aAEIA;",
+            "sources":["foo/bar/baz.js"],
+            "names":["original"]
+            }
+            """);
+  }
+
+  @Test
+  public void testSourceMapsWithoutNamesAreUsed() throws IOException {
+    String file = "input.js";
+    String code = "inputCode";
+    String sourceMap =
+        """
+        {
+        "version":3,
+        "mappings":"AAEI",
+        "sources":["foo/bar/baz.js"],
+        "sourcesContent":["\\n\\n    original"],
+        "file":"foo/bar/baz.js"
+        }
+        """;
+
+    inputMaps.put(file, new SourceMapInput(SourceFile.fromCode("sourcemap", sourceMap)));
+
+    RunResult compilation = compile(code, file);
+    assertThat(compilation.sourceMapFileContent)
+        .isEqualTo(
+            """
+            {
+            "version":3,
+            "file":"testcode",
+            "lineCount":1,
+            "mappings":"A,aAEIA;",
+            "sources":["foo/bar/baz.js"],
+            "names":["inputCode"]
+            }
+            """);
+  }
+
   @Override
   protected CompilerOptions getCompilerOptions() {
     CompilerOptions options = super.getCompilerOptions();
