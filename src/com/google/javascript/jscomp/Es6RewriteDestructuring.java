@@ -64,6 +64,7 @@ public final class Es6RewriteDestructuring implements NodeTraversal.Callback, Co
   private final AstFactory astFactory;
   private final StaticScope namespace;
   private final boolean useJscompAssign;
+  private final boolean emitIteratorClose;
 
   private final FeatureSet featuresToTriggerRunningPass;
   private final FeatureSet featuresToMarkAsRemoved;
@@ -81,6 +82,7 @@ public final class Es6RewriteDestructuring implements NodeTraversal.Callback, Co
     this.namespace = compiler.getTranspilationNamespace();
     this.useJscompAssign =
         !this.compiler.getOptions().getOutputFeatureSet().contains(FeatureSet.ES2015);
+    this.emitIteratorClose = !this.compiler.getOptions().getAssumeForOfIteratorCloseIsNotNeeded();
 
     switch (this.rewriteMode) {
       case REWRITE_ALL_OBJECT_PATTERNS -> {
@@ -676,9 +678,26 @@ public final class Es6RewriteDestructuring implements NodeTraversal.Callback, Co
    * Convert <pre>var [x, y] = rhs<pre> to:
    * <pre>
    *   var temp = $jscomp.makeIterator(rhs);
-   *   var x = temp.next().value;
-   *   var y = temp.next().value;
+   *   try {
+   *     var temp$result = temp.next();
+   *     x = temp$result.value;
+   *     temp$result = temp.next();
+   *     y = temp$result.value;
+   *   } finally {
+   *     $jscomp.iteratorClose(temp, temp$result);
+   *   }
    * </pre>
+   *
+   * <p>A {@code let}/{@code const} target is stub-declared ({@code let x; let y;}) and the
+   * declaration itself is lowered to a plain assignment before any of this runs, so {@code x}
+   * and {@code y} keep the scope they had in the source and are already assignable, in source
+   * order, by the time a later sibling's default value or a nested pattern reads them.
+   *
+   * <p>A pattern ending in a rest element drains the iterator once it's reached, so that case
+   * skips the try/finally and keeps the simpler lowering; an earlier element throwing (a default
+   * value, for instance) still bypasses the rest element and leaves the iterator unclosed. The
+   * close is also skipped when {@code emitIteratorClose} is false, mirroring {@code
+   * --assume_for_of_iterator_close_is_not_needed}.
    */
   private void replaceArrayPattern(
       NodeTraversal t, Node arrayPattern, Node rhs, Node parent, Node nodeToDetach) {
@@ -689,6 +708,18 @@ public final class Es6RewriteDestructuring implements NodeTraversal.Callback, Co
       }
     }
 
+    boolean hasRestElement = arrayPattern.hasChildren() && arrayPattern.getLastChild().isRest();
+    boolean shouldWrapInTryFinally = !hasRestElement && emitIteratorClose;
+
+    if (shouldWrapInTryFinally && (parent.isLet() || parent.isConst())) {
+      // `var` is exempt: it isn't block-scoped, so leaving it declared inside the try is safe.
+      Node expr = hoistLetConstStubDeclarations(t, arrayPattern.getParent());
+      Node assign = expr.getOnlyChild();
+      parent = assign;
+      nodeToDetach = expr;
+      rhs = assign.getLastChild();
+    }
+
     String tempVarName = getTempVariableName();
     Node makeIteratorCall = astFactory.createJSCompMakeIteratorCall(rhs.detach(), this.namespace);
     Node tempDecl = astFactory.createSingleVarNameDeclaration(tempVarName, makeIteratorCall);
@@ -696,17 +727,25 @@ public final class Es6RewriteDestructuring implements NodeTraversal.Callback, Co
     tempDecl.srcrefTreeIfMissing(arrayPattern);
     tempDecl.insertBefore(nodeToDetach);
 
+    String resultVarName = shouldWrapInTryFinally ? getTempVariableName() : null;
+    Node resultVarModel = null;
+
     for (Node child = arrayPattern.getFirstChild(), next; child != null; child = next) {
       next = child.getNext();
       if (child.isEmpty()) {
         // Just call the next() method to advance the iterator, but throw away the value.
         Node nextCall =
-            IR.exprResult(
-                astFactory.createCallWithUnknownType(
-                    astFactory.createGetProp(
-                        tempVarModel.cloneNode(), "next", type(StandardColors.TOP_OBJECT))));
-        nextCall.srcrefTreeIfMissing(child);
-        nextCall.insertBefore(nodeToDetach);
+            astFactory.createCallWithUnknownType(
+                astFactory.createGetProp(
+                    tempVarModel.cloneNode(), "next", type(StandardColors.TOP_OBJECT)));
+        if (!shouldWrapInTryFinally) {
+          Node nextStatement = IR.exprResult(nextCall);
+          nextStatement.srcrefTreeIfMissing(child);
+          nextStatement.insertBefore(nodeToDetach);
+        } else {
+          resultVarModel =
+              advanceIterator(resultVarModel, resultVarName, nextCall, child, nodeToDetach);
+        }
         continue;
       }
 
@@ -716,18 +755,24 @@ public final class Es6RewriteDestructuring implements NodeTraversal.Callback, Co
         //   [x = defaultValue] = rhs;
         // becomes
         //   var temp0 = $jscomp.makeIterator(rhs);
-        //   var temp1 = temp.next().value
+        //   var temp1 = temp0.next().value
         //   x = (temp1 === undefined) ? defaultValue : temp1;
         String nextVarName = getTempVariableName();
-        // `temp.next().value`
-        Node nextCallDotValue =
-            astFactory.createGetPropWithUnknownType(
-                astFactory.createCallWithUnknownType(
-                    astFactory.createGetPropWithUnknownType(tempVarModel.cloneNode(), "next")),
-                "value");
-        AstFactory.Type nextVarType = type(nextCallDotValue);
+        Node nextCall =
+            astFactory.createCallWithUnknownType(
+                astFactory.createGetPropWithUnknownType(tempVarModel.cloneNode(), "next"));
+        Node resultValueSource;
+        if (!shouldWrapInTryFinally) {
+          resultValueSource = astFactory.createGetPropWithUnknownType(nextCall, "value");
+        } else {
+          resultVarModel =
+              advanceIterator(resultVarModel, resultVarName, nextCall, child, nodeToDetach);
+          resultValueSource =
+              astFactory.createGetPropWithUnknownType(resultVarModel.cloneNode(), "value");
+        }
+        AstFactory.Type nextVarType = type(resultValueSource);
         // `var temp1 = temp.next().value`
-        Node var = IR.var(createTempVarNameNode(nextVarName, nextVarType), nextCallDotValue);
+        Node var = IR.var(createTempVarNameNode(nextVarName, nextVarType), resultValueSource);
         var.srcrefTreeIfMissing(child);
         var.insertBefore(nodeToDetach);
 
@@ -750,14 +795,19 @@ public final class Es6RewriteDestructuring implements NodeTraversal.Callback, Co
         // becomes
         //   var temp = $jscomp.makeIterator(rhs);
         //   var x = temp.next().value;
+        Node nextCall =
+            astFactory.createCallWithUnknownType(
+                astFactory.createGetPropWithUnknownType(tempVarModel.cloneNode(), "next"));
         newLHS = child.detach();
-        newRHS =
-            astFactory.createGetProp(
-                astFactory.createCallWithUnknownType(
-                    astFactory.createGetPropWithUnknownType(tempVarModel.cloneNode(), "next")),
-                "value",
-                type(child));
+        if (!shouldWrapInTryFinally) {
+          newRHS = astFactory.createGetProp(nextCall, "value", type(newLHS));
+        } else {
+          resultVarModel =
+              advanceIterator(resultVarModel, resultVarName, nextCall, child, nodeToDetach);
+          newRHS = astFactory.createGetProp(resultVarModel.cloneNode(), "value", type(newLHS));
+        }
       }
+
       Node newNode;
       if (parent.isAssign()) {
         Node assignment = astFactory.createAssign(newLHS, newRHS);
@@ -773,8 +823,102 @@ public final class Es6RewriteDestructuring implements NodeTraversal.Callback, Co
       visit(t, newLHS, newLHS.getParent());
     }
 
+    if (shouldWrapInTryFinally) {
+      Node tryBlock = astFactory.createBlock();
+      Node stmt = tempDecl.getNext();
+      while (stmt != nodeToDetach) {
+        Node toMove = stmt;
+        stmt = stmt.getNext();
+        toMove.detach();
+        tryBlock.addChildToBack(toMove);
+      }
+      if (resultVarModel == null) {
+        // e.g. `[] = rhs`: next() never ran, so the iterator isn't done yet.
+        Node decl =
+            astFactory.createSingleVarNameDeclaration(resultVarName, astFactory.createObjectLit());
+        resultVarModel = decl.getFirstChild();
+        tryBlock.addChildToBack(decl);
+      }
+      Node iteratorCloseCall =
+          astFactory.createJscompIteratorCloseCall(
+              tempVarModel.cloneNode(), resultVarModel.cloneNode(), this.namespace);
+      Node finallyBlock = astFactory.createBlock(astFactory.exprResult(iteratorCloseCall));
+      Node tryFinally = astFactory.createTryFinally(tryBlock, finallyBlock);
+      tryFinally.srcrefTreeIfMissing(arrayPattern);
+      tryFinally.insertBefore(nodeToDetach);
+    }
+
     nodeToDetach.detach();
     t.reportCodeChange();
+  }
+
+  /**
+   * Stub-declares every name bound by a {@code let}/{@code const} destructuring declaration with
+   * {@code let}, then rewrites the declaration itself to a plain destructuring assignment.
+   *
+   * <p>For example, given {@code const [a, b = a] = rhs;}, this produces {@code let a; let b; [a,
+   * b = a] = rhs;}. The rest of {@link #replaceArrayPattern} can then wrap the assignment in a
+   * try/finally and assign each name in place, without moving any name's declaration out of its
+   * original scope or out of source order.
+   *
+   * @return the {@code exprResult} wrapping the new assignment
+   */
+  private Node hoistLetConstStubDeclarations(NodeTraversal t, Node destructuringLhs) {
+    checkState(destructuringLhs.isDestructuringLhs(), destructuringLhs);
+    Node declaration = destructuringLhs.getParent();
+    boolean isConst = declaration.isConst();
+
+    NodeUtil.visitLhsNodesInNode(
+        destructuringLhs,
+        name -> {
+          checkState(
+              name.isName(),
+              "lhs in destructuring declaration should be a simple name. (%s)",
+              name);
+          Node newName = astFactory.createName(name.getString(), type(name)).srcref(name);
+          if (isConst || name.getBooleanProp(Node.IS_CONSTANT_NAME)) {
+            newName.putBooleanProp(Node.IS_CONSTANT_NAME, true);
+          }
+          Node newLet = IR.let(newName).srcref(name);
+          newLet.insertBefore(declaration);
+        });
+    NodeUtil.addFeatureToScript(t.getCurrentScript(), Feature.LET_DECLARATIONS, compiler);
+
+    Node destructuringPattern = destructuringLhs.removeFirstChild();
+    Node rhs = destructuringLhs.removeFirstChild();
+    Node assign = astFactory.createAssign(destructuringPattern, rhs);
+    assign.srcref(declaration);
+    Node expr = astFactory.exprResult(assign);
+    expr.srcref(declaration);
+
+    declaration.replaceWith(expr);
+    return expr;
+  }
+
+  /**
+   * Emits {@code resultVar = nextCall;} (declaring {@code resultVar} on first use) before {@code
+   * nodeToDetach}, and returns the (possibly newly created) result variable's model node.
+   */
+  private Node advanceIterator(
+      Node currentResultVarModel,
+      String resultVarName,
+      Node nextCall,
+      Node srcref,
+      Node nodeToDetach) {
+    Node statement;
+    Node newResultVarModel;
+    if (currentResultVarModel == null) {
+      Node decl = astFactory.createSingleVarNameDeclaration(resultVarName, nextCall);
+      newResultVarModel = decl.getFirstChild();
+      statement = decl;
+    } else {
+      newResultVarModel = currentResultVarModel;
+      statement =
+          IR.exprResult(astFactory.createAssign(currentResultVarModel.cloneNode(), nextCall));
+    }
+    statement.srcrefTreeIfMissing(srcref);
+    statement.insertBefore(nodeToDetach);
+    return newResultVarModel;
   }
 
   /**

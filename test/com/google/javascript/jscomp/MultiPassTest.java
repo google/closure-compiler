@@ -163,7 +163,6 @@ public final class MultiPassTest extends CompilerTestCase {
         """);
   }
 
-  // TODO(b/538171092): Emit iterator closing logic for array destructuring
   @Test
   public void testArrayDestructuringAssign() {
     setDestructuringArrowFunctionOptions();
@@ -183,14 +182,19 @@ public final class MultiPassTest extends CompilerTestCase {
             x = function($jscomp$destructuring$var0) {
               var $jscomp$destructuring$var1 =
                   (0, $jscomp.makeIterator)($jscomp$destructuring$var0);
-              a = $jscomp$destructuring$var1.next().value;
-              b = $jscomp$destructuring$var1.next().value;
+              try {
+                var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+                a = $jscomp$destructuring$var2.value;
+                $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+                b = $jscomp$destructuring$var2.value;
+              } finally {
+                $jscomp.iteratorClose($jscomp$destructuring$var1, $jscomp$destructuring$var2);
+              }
               return $jscomp$destructuring$var0;
             }([1, 2]);
             """));
   }
 
-  // TODO(b/538171092): Emit iterator closing logic for array destructuring
   @Test
   public void testDestructuringInsideArrowFunction() {
     setDestructuringArrowFunctionOptions();
@@ -212,15 +216,20 @@ public final class MultiPassTest extends CompilerTestCase {
               return function($jscomp$destructuring$var0) {
                 var $jscomp$destructuring$var1 =
                     (0, $jscomp.makeIterator)($jscomp$destructuring$var0);
-                a = $jscomp$destructuring$var1.next().value;
-                b = $jscomp$destructuring$var1.next().value;
+                try {
+                  var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+                  a = $jscomp$destructuring$var2.value;
+                  $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+                  b = $jscomp$destructuring$var2.value;
+                } finally {
+                  $jscomp.iteratorClose($jscomp$destructuring$var1, $jscomp$destructuring$var2);
+                }
                 return $jscomp$destructuring$var0;
               }([1, 2]);
             }();
             """));
   }
 
-  // TODO(b/538171092): Emit iterator closing logic for array destructuring
   @Test
   public void testDestructuringInsideVanillaFunction() {
     setDestructuringArrowFunctionOptions();
@@ -244,8 +253,14 @@ public final class MultiPassTest extends CompilerTestCase {
               x = function($jscomp$destructuring$var0) {
                 var $jscomp$destructuring$var1 =
                     (0, $jscomp.makeIterator)($jscomp$destructuring$var0);
-                a = $jscomp$destructuring$var1.next().value;
-                b = $jscomp$destructuring$var1.next().value;
+                try {
+                  var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+                  a = $jscomp$destructuring$var2.value;
+                  $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+                  b = $jscomp$destructuring$var2.value;
+                } finally {
+                  $jscomp.iteratorClose($jscomp$destructuring$var1, $jscomp$destructuring$var2);
+                }
                 return $jscomp$destructuring$var0;
               }([1, 2]);
             };
@@ -253,7 +268,6 @@ public final class MultiPassTest extends CompilerTestCase {
             """));
   }
 
-  // TODO(b/538171092): Emit iterator closing logic for array destructuring
   @Test
   public void testDestructuringInForLoopHeader() {
     setDestructuringArrowFunctionOptions();
@@ -272,15 +286,19 @@ public final class MultiPassTest extends CompilerTestCase {
             for (;; function($jscomp$destructuring$var0) {
                    var $jscomp$destructuring$var1 =
                        (0, $jscomp.makeIterator)($jscomp$destructuring$var0);
-                   $jscomp$destructuring$var1.next();
-                   prefix = $jscomp$destructuring$var1.next().value;
+                   try {
+                     var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+                     $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+                     prefix = $jscomp$destructuring$var2.value;
+                   } finally {
+                     $jscomp.iteratorClose($jscomp$destructuring$var1, $jscomp$destructuring$var2);
+                   }
                    return $jscomp$destructuring$var0;
                  }(/\\.?([^.]+)$/.exec(prefix))) {
             }
             """));
   }
 
-  // TODO(b/538171092): Emit iterator closing logic for array destructuring
   @Test
   public void testDestructuringInForLoopHeaderUsedInBody() {
     setDestructuringArrowFunctionOptions();
@@ -300,8 +318,13 @@ public final class MultiPassTest extends CompilerTestCase {
             for (;; function($jscomp$destructuring$var0) {
                    var $jscomp$destructuring$var1 =
                        (0, $jscomp.makeIterator)($jscomp$destructuring$var0);
-                   $jscomp$destructuring$var1.next();
-                   prefix = $jscomp$destructuring$var1.next().value;
+                   try {
+                     var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+                     $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+                     prefix = $jscomp$destructuring$var2.value;
+                   } finally {
+                     $jscomp.iteratorClose($jscomp$destructuring$var1, $jscomp$destructuring$var2);
+                   }
                    return $jscomp$destructuring$var0;
                  }(/\\.?([^.]+)$/.exec(prefix))) {
               console.log(prefix);
@@ -309,7 +332,6 @@ public final class MultiPassTest extends CompilerTestCase {
             """));
   }
 
-  // TODO(b/538171092): Emit iterator closing logic for array destructuring
   @Test
   public void testDestructuringInForLoopHeaderWithInitializer() {
     setDestructuringArrowFunctionOptions();
@@ -328,7 +350,12 @@ public final class MultiPassTest extends CompilerTestCase {
             for (; x < 3; function($jscomp$destructuring$var0) {
                    var $jscomp$destructuring$var1 =
                        (0, $jscomp.makeIterator)($jscomp$destructuring$var0);
-                   x = $jscomp$destructuring$var1.next().value;
+                   try {
+                     var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+                     x = $jscomp$destructuring$var2.value;
+                   } finally {
+                     $jscomp.iteratorClose($jscomp$destructuring$var1, $jscomp$destructuring$var2);
+                   }
                    return $jscomp$destructuring$var0;
                  }([3, 4])) {
               x;
