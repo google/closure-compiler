@@ -28690,6 +28690,42 @@ It's possible that a local variable called 'service' is shadowing the intended g
   }
 
   @Test
+  public void testTemplatizedArrayUsedBeforeArrayExternImplementsInterfaces() {
+    newTest()
+        .addExterns(new TestExternsBuilder().addArray().build())
+        .addSource(
+            """
+            /**
+             * @param {boolean} cond
+             * @param {?} x
+             */
+            function f(cond, x) {
+              /** @type {!Array<!Array<?>>} */
+              const visible = [];
+              let merged;
+              if (cond) {
+                merged = /** @type {!Array<!Array<?>>} */ (x);
+              } else {
+                merged = visible;
+              }
+              /** @type {string} */
+              const p = merged;
+            }
+            """)
+        // BuiltinTypeInterner currently returns the pre-merge Array<?> interned at
+        // ReadonlyArray.prototype.concat (before `function Array` merges its implemented
+        // interfaces), so joining the OPEN-epoch Array<Array<?>> with the CLOSED-epoch cast
+        // Array<Array<?>> collapses to Array<?> instead of Array<Array<?>>.
+        .addDiagnostic(
+            """
+            initializing variable
+            found   : Array<?>
+            required: string
+            """)
+        .run();
+  }
+
+  @Test
   public void testSwitchConstructorStaticPropertyAccessNotUnknown() {
     TypeCheckResult result =
         parseAndTypeCheckWithScope(

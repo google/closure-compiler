@@ -1565,6 +1565,77 @@ public class JSTypeRegistryTest {
     reporter.verifyHasEncounteredAllWarningsAndErrors();
   }
 
+  @Test
+  public void testBuiltinTypeInterner_templatizedAfterSupertypeTemplateMerge() {
+    TestErrorReporter reporter = new TestErrorReporter();
+    JSTypeRegistry closedRegistry = new JSTypeRegistry(reporter);
+    ObjectType arrayBase = closedRegistry.getNativeObjectType(JSTypeNative.ARRAY_TYPE);
+    JSType unknownType = closedRegistry.getNativeType(JSTypeNative.UNKNOWN_TYPE);
+    JSType stringType = closedRegistry.getNativeType(JSTypeNative.STRING_TYPE);
+    JSType numberType = closedRegistry.getNativeType(JSTypeNative.NUMBER_TYPE);
+
+    TemplateType superParam = new TemplateType(closedRegistry, "S");
+    TemplateType subParam = new TemplateType(closedRegistry, "T");
+    ObjectType superBase;
+    FunctionType subCtor;
+    ObjectType subInstance;
+    try (JSTypeResolver.Closer closer = closedRegistry.getResolver().openForDefinition()) {
+      FunctionType superCtor =
+          FunctionType.builder(closedRegistry)
+              .forConstructor()
+              .withName("GenericSuper")
+              .withTemplateKeys(superParam)
+              .build();
+      superBase = superCtor.getInstanceType();
+
+      subCtor =
+          FunctionType.builder(closedRegistry)
+              .forConstructor()
+              .withName("GenericSub")
+              .withTemplateKeys(subParam)
+              .build();
+      subInstance = subCtor.getInstanceType();
+    }
+    assertThat(subInstance.isResolved()).isTrue();
+
+    try (JSTypeResolver.Closer closer = closedRegistry.getResolver().openForDefinition()) {
+      JSType unrelatedUnion = closedRegistry.createUnionType(stringType, numberType);
+      TemplatizedType unrelatedArray = closedRegistry.createTemplatizedType(arrayBase, stringType);
+
+      // Intern specializations of GenericSub before its supertype template map is merged.
+      TemplatizedType beforeUnknown =
+          closedRegistry.createTemplatizedType(subInstance, unknownType);
+      TemplatizedType beforeStr = closedRegistry.createTemplatizedType(subInstance, stringType);
+      JSType beforeNullableStr = closedRegistry.createNullableType(beforeStr);
+      assertThat(beforeUnknown.getTemplateTypeMap().getTemplateKeys()).containsExactly(subParam);
+      assertThat(beforeStr.getTemplateTypeMap().getTemplateKeys()).containsExactly(subParam);
+
+      TemplatizedType superWithSubParam =
+          closedRegistry.createTemplatizedType(superBase, ImmutableList.of(subParam));
+      subCtor.setPrototypeBasedOn(superWithSubParam);
+      subInstance.mergeSupertypeTemplateTypes(superWithSubParam);
+
+      // BuiltinTypeInterner currently returns the stale pre-merge TemplatizedType instances from
+      // the same OPEN epoch, missing the merged superParam key.
+      TemplatizedType afterUnknown = closedRegistry.createTemplatizedType(subInstance, unknownType);
+      TemplatizedType afterStr = closedRegistry.createTemplatizedType(subInstance, stringType);
+      JSType afterNullableStr = closedRegistry.createNullableType(afterStr);
+      assertThat(afterUnknown).isSameInstanceAs(beforeUnknown);
+      assertThat(afterUnknown.getTemplateTypeMap().getTemplateKeys()).containsExactly(subParam);
+      assertThat(afterStr).isSameInstanceAs(beforeStr);
+      assertThat(afterStr.getTemplateTypeMap().getTemplateKeys()).containsExactly(subParam);
+      assertThat(afterNullableStr).isSameInstanceAs(beforeNullableStr);
+
+      // Unrelated interned types remain cached across the merge.
+      assertThat(closedRegistry.createUnionType(stringType, numberType))
+          .isSameInstanceAs(unrelatedUnion);
+      assertThat(closedRegistry.createTemplatizedType(arrayBase, stringType))
+          .isSameInstanceAs(unrelatedArray);
+    }
+
+    reporter.verifyHasEncounteredAllWarningsAndErrors();
+  }
+
   private static JSType evalComment(JSTypeRegistry registry, Node commentNode) {
     return registry.createTypeFromCommentNode(commentNode, "test.js", /* scope= */ null);
   }
