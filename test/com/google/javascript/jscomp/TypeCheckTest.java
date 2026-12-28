@@ -28712,14 +28712,13 @@ It's possible that a local variable called 'service' is shadowing the intended g
               const p = merged;
             }
             """)
-        // BuiltinTypeInterner currently returns the pre-merge Array<?> interned at
-        // ReadonlyArray.prototype.concat (before `function Array` merges its implemented
-        // interfaces), so joining the OPEN-epoch Array<Array<?>> with the CLOSED-epoch cast
-        // Array<Array<?>> collapses to Array<?> instead of Array<Array<?>>.
+        // Post-merge Array<?> in `visible` must carry the full supertype TemplateTypeMap so joining
+        // it with the CLOSED-epoch cast preserves Array<Array<?>> instead of collapsing to
+        // Array<?>.
         .addDiagnostic(
             """
             initializing variable
-            found   : Array<?>
+            found   : Array<Array<?>>
             required: string
             """)
         .run();

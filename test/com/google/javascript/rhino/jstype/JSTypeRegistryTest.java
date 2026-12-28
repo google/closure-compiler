@@ -1615,16 +1615,29 @@ public class JSTypeRegistryTest {
       subCtor.setPrototypeBasedOn(superWithSubParam);
       subInstance.mergeSupertypeTemplateTypes(superWithSubParam);
 
-      // BuiltinTypeInterner currently returns the stale pre-merge TemplatizedType instances from
-      // the same OPEN epoch, missing the merged superParam key.
+      // After merging supertype templates, BuiltinTypeInterner must not reuse the stale pre-merge
+      // TemplatizedType instances; subsequent post-merge lookups should intern the updated ones.
       TemplatizedType afterUnknown = closedRegistry.createTemplatizedType(subInstance, unknownType);
       TemplatizedType afterStr = closedRegistry.createTemplatizedType(subInstance, stringType);
       JSType afterNullableStr = closedRegistry.createNullableType(afterStr);
-      assertThat(afterUnknown).isSameInstanceAs(beforeUnknown);
-      assertThat(afterUnknown.getTemplateTypeMap().getTemplateKeys()).containsExactly(subParam);
-      assertThat(afterStr).isSameInstanceAs(beforeStr);
-      assertThat(afterStr.getTemplateTypeMap().getTemplateKeys()).containsExactly(subParam);
-      assertThat(afterNullableStr).isSameInstanceAs(beforeNullableStr);
+      assertThat(afterUnknown).isNotSameInstanceAs(beforeUnknown);
+      assertThat(afterUnknown.getTemplateTypeMap().getTemplateKeys())
+          .containsExactly(superParam, subParam)
+          .inOrder();
+      assertThat(closedRegistry.createTemplatizedType(subInstance, unknownType))
+          .isSameInstanceAs(afterUnknown);
+
+      assertThat(afterStr).isNotSameInstanceAs(beforeStr);
+      assertThat(afterStr.getTemplateTypeMap().getTemplateKeys())
+          .containsExactly(superParam, subParam)
+          .inOrder();
+      assertThat(afterStr.getTemplateTypeMap().getResolvedTemplateType(superParam))
+          .isSameInstanceAs(stringType);
+      assertThat(closedRegistry.createTemplatizedType(subInstance, stringType))
+          .isSameInstanceAs(afterStr);
+
+      assertThat(afterNullableStr).isNotSameInstanceAs(beforeNullableStr);
+      assertThat(closedRegistry.createNullableType(afterStr)).isSameInstanceAs(afterNullableStr);
 
       // Unrelated interned types remain cached across the merge.
       assertThat(closedRegistry.createUnionType(stringType, numberType))

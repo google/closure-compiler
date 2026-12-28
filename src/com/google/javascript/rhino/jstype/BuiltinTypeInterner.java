@@ -156,7 +156,7 @@ final class BuiltinTypeInterner {
         if (allSeededScalars) {
           @Nullable JSType[] exactAlts = Arrays.copyOf(this.scratchTypes, altCount);
           Arrays.fill(this.scratchTypes, 0, altCount, null);
-          this.internedUnions.putIfAbsent(new IdentityKey(/* baseType= */ null, exactAlts), nativeUnion);
+          this.internedUnions.putIfAbsent(new IdentityKey(exactAlts), nativeUnion);
           this.internedTypes.add(nativeUnion);
         }
       }
@@ -205,7 +205,11 @@ final class BuiltinTypeInterner {
       Arrays.fill(this.scratchTypes, 0, i, null);
       return null;
     }
-    this.scratchLookupKey.setLookup(baseType, this.scratchTypes, count);
+    // Include baseType's immutable TemplateTypeMap identity in the cache key so in-place
+    // supertype template merges (JSType.mergeSupertypeTemplateTypes during an OPEN epoch) cannot
+    // return stale pre-merge TemplatizedType instances.
+    TemplateTypeMap baseTemplateTypeMap = baseType.getTemplateTypeMap();
+    this.scratchLookupKey.setLookup(baseType, baseTemplateTypeMap, this.scratchTypes, count);
     TemplatizedType cached = this.internedTemplatized.get(this.scratchLookupKey);
     this.scratchLookupKey.clearLookup();
     if (cached != null) {
@@ -221,7 +225,8 @@ final class BuiltinTypeInterner {
             : ImmutableList.copyOf(templatizedTypes);
     TemplatizedType created = new TemplatizedType(this.registry, baseType, argList);
     if (this.resolver.isOpen() || created.isResolved()) {
-      this.internedTemplatized.put(new IdentityKey(baseType, exactArgs), created);
+      this.internedTemplatized.put(
+          new IdentityKey(baseType, baseTemplateTypeMap, exactArgs), created);
       if (allStrictlyInternable && hasOnlyInternedTemplateBindings(baseType, created, count)) {
         this.internedTypes.add(created);
       }
@@ -302,7 +307,7 @@ final class BuiltinTypeInterner {
       Arrays.fill(this.scratchTypes, 0, count, null);
       return single;
     }
-    this.scratchLookupKey.setLookup(/* baseType= */ null, this.scratchTypes, count);
+    this.scratchLookupKey.setLookup(this.scratchTypes, count);
     JSType cached = this.internedUnions.get(this.scratchLookupKey);
     this.scratchLookupKey.clearLookup();
     if (cached != null) {
@@ -340,7 +345,7 @@ final class BuiltinTypeInterner {
         this.scratchTypes[i] = alt;
       }
       if (allBuiltAltsInterned) {
-        this.scratchLookupKey.setLookup(/* baseType= */ null, this.scratchTypes, builtCount);
+        this.scratchLookupKey.setLookup(this.scratchTypes, builtCount);
         JSType existingCanonical = this.internedUnions.get(this.scratchLookupKey);
         this.scratchLookupKey.clearLookup();
         if (existingCanonical != null) {
@@ -349,14 +354,13 @@ final class BuiltinTypeInterner {
           this.internedTypes.add(builtUnion);
           if (!sameIdentitySlice(this.scratchTypes, builtCount, orderedInputs)) {
             this.internedUnions.put(
-                new IdentityKey(/* baseType= */ null, Arrays.copyOf(this.scratchTypes, builtCount)),
-                builtUnion);
+                new IdentityKey(Arrays.copyOf(this.scratchTypes, builtCount)), builtUnion);
           }
         }
         Arrays.fill(this.scratchTypes, 0, builtCount, null);
       }
     }
-    this.internedUnions.put(new IdentityKey(/* baseType= */ null, orderedInputs), built);
+    this.internedUnions.put(new IdentityKey(orderedInputs), built);
     return built;
   }
 
@@ -375,40 +379,64 @@ final class BuiltinTypeInterner {
 
   private static final class IdentityKey {
     @Nullable ObjectType baseType;
+    @Nullable TemplateTypeMap baseTemplateTypeMap;
     @Nullable JSType[] types;
     int length;
     int hash;
 
     IdentityKey() {
       this.baseType = null;
+      this.baseTemplateTypeMap = null;
       this.types = EMPTY_JSTYPE_ARRAY;
       this.length = 0;
       this.hash = 0;
     }
 
-    IdentityKey(@Nullable ObjectType baseType, @Nullable JSType[] exactTypes) {
-      this.baseType = baseType;
-      this.types = exactTypes;
-      this.length = exactTypes.length;
-      this.hash = computeHash(baseType, exactTypes, exactTypes.length);
+    IdentityKey(@Nullable JSType[] exactTypes) {
+      this(/* baseType= */ null, /* baseTemplateTypeMap= */ null, exactTypes);
     }
 
-    void setLookup(@Nullable ObjectType baseType, @Nullable JSType[] types, int len) {
+    IdentityKey(
+        @Nullable ObjectType baseType,
+        @Nullable TemplateTypeMap baseTemplateTypeMap,
+        @Nullable JSType[] exactTypes) {
       this.baseType = baseType;
+      this.baseTemplateTypeMap = baseTemplateTypeMap;
+      this.types = exactTypes;
+      this.length = exactTypes.length;
+      this.hash = computeHash(baseType, baseTemplateTypeMap, exactTypes, exactTypes.length);
+    }
+
+    void setLookup(@Nullable JSType[] types, int len) {
+      setLookup(/* baseType= */ null, /* baseTemplateTypeMap= */ null, types, len);
+    }
+
+    void setLookup(
+        @Nullable ObjectType baseType,
+        @Nullable TemplateTypeMap baseTemplateTypeMap,
+        @Nullable JSType[] types,
+        int len) {
+      this.baseType = baseType;
+      this.baseTemplateTypeMap = baseTemplateTypeMap;
       this.types = types;
       this.length = len;
-      this.hash = computeHash(baseType, types, len);
+      this.hash = computeHash(baseType, baseTemplateTypeMap, types, len);
     }
 
     void clearLookup() {
       this.baseType = null;
+      this.baseTemplateTypeMap = null;
       this.types = EMPTY_JSTYPE_ARRAY;
       this.length = 0;
     }
 
     private static int computeHash(
-        @Nullable ObjectType baseType, @Nullable JSType[] arr, int len) {
-      int h = System.identityHashCode(baseType) * 31 + len;
+        @Nullable ObjectType baseType,
+        @Nullable TemplateTypeMap baseTemplateTypeMap,
+        @Nullable JSType[] arr,
+        int len) {
+      int h = System.identityHashCode(baseType) * 31 + System.identityHashCode(baseTemplateTypeMap);
+      h = h * 31 + len;
       for (int i = 0; i < len; i++) {
         h = h * 31 + System.identityHashCode(arr[i]);
       }
@@ -430,6 +458,7 @@ final class BuiltinTypeInterner {
       }
       if (this.hash != other.hash
           || !identical(this.baseType, other.baseType)
+          || !identical(this.baseTemplateTypeMap, other.baseTemplateTypeMap)
           || this.length != other.length) {
         return false;
       }
