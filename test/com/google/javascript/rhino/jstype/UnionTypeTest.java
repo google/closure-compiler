@@ -1015,4 +1015,89 @@ public class UnionTypeTest extends BaseJSTypeTestCase {
     UnionType enumUnion = (UnionType) createUnionType(enumA, enumB);
     assertType(enumUnion.getGreatestSubtype(someCls)).isEqualTo(NO_TYPE);
   }
+
+  @Test
+  public void testLeastSupertypeUnresolvedUnionDoesNotDropUnknownReturnFunction() {
+    FunctionType fnBool;
+    FunctionType fnUnknown;
+    JSType joined;
+    JSType joinedReversed;
+    JSType joinedWithFourth;
+    try (JSTypeResolver.Closer closer = registry.getResolver().openForDefinition()) {
+      fnBool =
+          FunctionType.builder(registry)
+              .withParameters(registry.createParameters(NUMBER_TYPE))
+              .withReturnType(BOOLEAN_TYPE)
+              .build();
+      FunctionType fnStr =
+          FunctionType.builder(registry)
+              .withParameters(registry.createParameters(NUMBER_TYPE))
+              .withReturnType(STRING_TYPE)
+              .build();
+      fnUnknown =
+          FunctionType.builder(registry)
+              .withParameters(registry.createParameters(NUMBER_TYPE))
+              .withReturnType(UNKNOWN_TYPE)
+              .build();
+      FunctionType fnNum =
+          FunctionType.builder(registry)
+              .withParameters(registry.createParameters(NUMBER_TYPE))
+              .withReturnType(NUMBER_TYPE)
+              .build();
+
+      JSType union = fnBool.getLeastSupertype(fnStr);
+      joined = union.getLeastSupertype(fnUnknown);
+      joinedReversed = fnUnknown.getLeastSupertype(union);
+      joinedWithFourth = joined.getLeastSupertype(fnNum);
+    }
+
+    // Current behavior: UnionType.getLeastSupertype runs isSubtypeOf pre-resolution, so
+    // `function(number): ?` is absorbed into `function(number): boolean` and dropped.
+    assertType(joined.resolve(null)).toStringIsEqualTo("function(number): (boolean|string)");
+    assertType(joinedReversed.resolve(null))
+        .toStringIsEqualTo("function(number): (boolean|string)");
+    assertType(joinedWithFourth.resolve(null))
+        .toStringIsEqualTo("function(number): (boolean|number|string)");
+
+    // Closed-epoch control: resolved unions continue taking the subtype-absorption fast path.
+    assertType(createUnionType(NULL_TYPE, fnBool).getLeastSupertype(fnUnknown))
+        .toStringIsEqualTo("(function(number): boolean|null)");
+  }
+
+  @Test
+  public void testLeastSupertypeUnresolvedRecordWithForwardRefNotDropped() {
+    JSType recStr = new RecordTypeBuilder(registry).addProperty("a", STRING_TYPE, null).build();
+    JSType resolvedUnion = createUnionType(NUMBER_TYPE, recStr);
+
+    JSType joinedUnresolvedUnion;
+    JSType joinedResolvedUnion;
+    JSType joinedUnresolvedWithResolvedThat;
+    try (JSTypeResolver.Closer closer = registry.getResolver().openForDefinition()) {
+      NamedType lateBool =
+          NamedType.builder(registry, "LateBool")
+              .setResolutionKind(NamedType.ResolutionKind.TYPE_NAME)
+              .setScope(EMPTY_SCOPE)
+              .build();
+      JSType recStrUnresolved =
+          new RecordTypeBuilder(registry).addProperty("a", STRING_TYPE, null).build();
+      JSType recNumUnresolved =
+          new RecordTypeBuilder(registry).addProperty("a", NUMBER_TYPE, null).build();
+      JSType recLate = new RecordTypeBuilder(registry).addProperty("a", lateBool, null).build();
+
+      joinedUnresolvedUnion =
+          recStrUnresolved.getLeastSupertype(recNumUnresolved).getLeastSupertype(recLate);
+      joinedResolvedUnion = resolvedUnion.getLeastSupertype(recLate);
+      joinedUnresolvedWithResolvedThat =
+          recNumUnresolved.getLeastSupertype(recLate).getLeastSupertype(recStr);
+
+      registry.declareType(null, "LateBool", BOOLEAN_TYPE);
+    }
+
+    // Current behavior: pre-resolution `LateBool` acts as `?`, so `{a: LateBool}` is considered a
+    // subtype of `{a: string}` (and vice versa) and an alternate is dropped before `LateBool`
+    // resolves to `boolean`.
+    assertType(joinedUnresolvedUnion).toStringIsEqualTo("({a: number}|{a: string})");
+    assertType(joinedResolvedUnion).toStringIsEqualTo("(number|{a: string})");
+    assertType(joinedUnresolvedWithResolvedThat).toStringIsEqualTo("({a: boolean}|{a: number})");
+  }
 }

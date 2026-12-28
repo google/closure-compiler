@@ -28728,6 +28728,79 @@ It's possible that a local variable called 'service' is shadowing the intended g
     assertNode(localSubProp).hasJSTypeThat().isEqualTo(getNativeNoType());
   }
 
+  @Test
+  public void testDestructuredParamUnionOfRecordFunctionsWithUnknownReturn() {
+    newTest()
+        .addSource(
+            """
+            /** @param {null} x */
+            function check(x) {}
+
+            /**
+             * @param {number} prev
+             * @param {({read: function(number): boolean}|{read: function(number): string}|{read: function(number): ?})} obj
+             */
+            function f(prev, {read}) {
+              check(read(prev));
+              check(read);
+            }
+
+            /**
+             * @param {number} prev
+             * @param {({read: function(number): boolean}|{read: function(number): string}|{read: function(number): ?}|{read: function(number): number})} obj
+             */
+            function g(prev, {read}) {
+              check(read(prev));
+              check(read);
+            }
+
+            /**
+             * @param {number} prev
+             * @param {({read: function(number): boolean}|{read: function(number): string}|{read: function(number): ?})} obj
+             */
+            function h(prev, obj) {
+              const {read} = obj;
+              check(read(prev));
+              check(read);
+            }
+            """)
+        // Current behavior: during pre-resolution parameter destructuring in `f` and `g`,
+        // UnionType.getLeastSupertype drops `function(number): ?`, leaving a narrow return type.
+        // Contrast with post-resolution destructuring in `h`, where `FunctionType.supAndInfHelper`
+        // widens the join with `function(number): ?` to `Function` (and `read(prev)` is `?`).
+        .addDiagnostic(
+            """
+            actual parameter 1 of check does not match formal parameter
+            found   : (boolean|string)
+            required: null
+            """)
+        .addDiagnostic(
+            """
+            actual parameter 1 of check does not match formal parameter
+            found   : function(number): (boolean|string)
+            required: null
+            """)
+        .addDiagnostic(
+            """
+            actual parameter 1 of check does not match formal parameter
+            found   : (boolean|number|string)
+            required: null
+            """)
+        .addDiagnostic(
+            """
+            actual parameter 1 of check does not match formal parameter
+            found   : function(number): (boolean|number|string)
+            required: null
+            """)
+        .addDiagnostic(
+            """
+            actual parameter 1 of check does not match formal parameter
+            found   : Function
+            required: null
+            """)
+        .run();
+  }
+
   private void testClosureTypes(String js, @Nullable String description) {
     testClosureTypesMultipleWarnings(
         js, description == null ? null : ImmutableList.of(description.trim()));
