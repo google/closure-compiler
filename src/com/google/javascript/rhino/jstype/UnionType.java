@@ -373,17 +373,21 @@ public final class UnionType extends JSType {
 
   @Override
   public JSType getLeastSupertype(JSType that) {
-    if (!that.isUnknownType() && !that.isUnionType()) {
+    // Defer subtype-based absorption until all types involved are resolved; subtyping is not
+    // reliable pre-resolution (matching UnionType.Builder.addAlternate).
+    if (alternatesResolvedBeforeBuild
+        && that.isResolved()
+        && !that.isUnknownType()
+        && !that.isUnionType()) {
       for (int i = 0; i < alternates.size(); i++) {
         JSType alternate = alternates.get(i);
-        if (!alternate.isUnknownType() && that.isSubtypeOf(alternate)) {
+        if (alternate.isResolved() && !alternate.isUnknownType() && that.isSubtypeOf(alternate)) {
           return this;
         }
       }
     }
 
     return JSType.getLeastSupertype(this, that);
-
   }
 
   static JSType getGreatestSubtype(UnionType union, JSType that) {

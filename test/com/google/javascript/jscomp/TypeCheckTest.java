@@ -28764,32 +28764,19 @@ It's possible that a local variable called 'service' is shadowing the intended g
               check(read);
             }
             """)
-        // Current behavior: during pre-resolution parameter destructuring in `f` and `g`,
-        // UnionType.getLeastSupertype drops `function(number): ?`, leaving a narrow return type.
-        // Contrast with post-resolution destructuring in `h`, where `FunctionType.supAndInfHelper`
-        // widens the join with `function(number): ?` to `Function` (and `read(prev)` is `?`).
+        // `function(number): ?` is preserved across resolution in `f` and `g`, matching
+        // post-resolution destructuring in `h`: `read` widens to `Function` and `read(prev)` is `?`
+        // (no warning on `check(read(prev))`).
         .addDiagnostic(
             """
             actual parameter 1 of check does not match formal parameter
-            found   : (boolean|string)
+            found   : Function
             required: null
             """)
         .addDiagnostic(
             """
             actual parameter 1 of check does not match formal parameter
-            found   : function(number): (boolean|string)
-            required: null
-            """)
-        .addDiagnostic(
-            """
-            actual parameter 1 of check does not match formal parameter
-            found   : (boolean|number|string)
-            required: null
-            """)
-        .addDiagnostic(
-            """
-            actual parameter 1 of check does not match formal parameter
-            found   : function(number): (boolean|number|string)
+            found   : Function
             required: null
             """)
         .addDiagnostic(
