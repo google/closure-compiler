@@ -1211,6 +1211,8 @@ public final class PeepholeReplaceKnownMethodsTest extends CompilerTestCase {
     fold("x = parseFloat(3.14)", "x = 3.14");
     fold("x = parseFloat(-3.14)", "x = -3.14");
     fold("x = parseFloat('-3.14')", "x = -3.14");
+    fold("x = parseFloat(-0)", "x = 0");
+    fold("x = Number.parseFloat(-0)", "x = 0");
     fold("x = parseFloat('-0')", "x = -0");
 
     // Valid calls - trailing non-digits or hex prefixes
