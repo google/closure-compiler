@@ -4207,6 +4207,159 @@ public final class PureFunctionIdentifierTest extends CompilerTestCase {
         ImmutableList.of("('', namespace.noSideEffects)"));
   }
 
+  @Test
+  public void testExternStubWithNoSideEffects_aloneIsPure() {
+    testSame(
+        externs(
+            """
+            var window;
+            /** @nosideeffects */
+            window.pureStub;
+            """),
+        srcs("window.pureStub();"),
+        postcondition(compiler ->
+            assertThat(noSideEffectCalls)
+                .comparingElementsUsing(JSCompCorrespondences.EQUALITY_WHEN_PARSED_AS_EXPRESSION)
+                .containsExactly("window.pureStub")));
+  }
+
+  @Test
+  public void testExternStubWithNoSideEffects_doesNotPoisonPurePrototypeMethod() {
+    testSame(
+        externs(
+            """
+            var window;
+            /** @constructor */
+            function Obj() {}
+            /** @nosideeffects */
+            Obj.prototype.hasOwnProperty = function(p) {};
+            /** @nosideeffects */
+            window.hasOwnProperty;
+            /** @nosideeffects */
+            Obj.pureStatic = function(v) {};
+            /** @nosideeffects */
+            window.pureStatic;
+            """),
+        srcs(
+            """
+            var o = new Obj();
+            o.hasOwnProperty('a');
+            window.hasOwnProperty('a');
+            Obj.pureStatic('a');
+            window.pureStatic('a');
+            """),
+        postcondition(compiler ->
+            assertThat(noSideEffectCalls)
+                .comparingElementsUsing(JSCompCorrespondences.EQUALITY_WHEN_PARSED_AS_EXPRESSION)
+                .containsExactly(
+                    "o.hasOwnProperty",
+                    "window.hasOwnProperty",
+                    "Obj.pureStatic",
+                    "window.pureStatic")));
+  }
+
+  @Test
+  public void testExternStubWithNoSideEffects_stillImpureIfImpureUserDefExists() {
+    testSame(
+        externs(
+            """
+            var window;
+            /** @nosideeffects */
+            window.pureStub;
+            """),
+        srcs(
+            """
+            var g = 0;
+            var obj = {pureStub: function() { g = 1; }};
+            obj.pureStub();
+            window.pureStub();
+            """),
+        postcondition(compiler -> assertThat(noSideEffectCalls).isEmpty()));
+  }
+
+  @Test
+  public void testExternStubWithoutNoSideEffects_isImpure() {
+    testSame(
+        externs(
+            """
+            var window;
+            window.impureStub;
+            /** @throws {Error} */
+            window.throwingStub;
+            /** @modifies {this} */
+            window.mutatingStub;
+            """),
+        srcs(
+            """
+            window.impureStub();
+            window.throwingStub();
+            window.mutatingStub();
+            """),
+        postcondition(compiler -> assertThat(noSideEffectCalls).isEmpty()));
+  }
+
+  @Test
+  public void testExternWindowStub_impureGlobalReassignmentPropagatesToWindowCall() {
+    testSame(
+        externs(
+            """
+            var window;
+            /** @nosideeffects */
+            function pureGlobal() {}
+            /** @nosideeffects */
+            window.pureGlobal;
+            """),
+        srcs(
+            """
+            var g = 0;
+            pureGlobal = function() { g = 1; };
+            window.pureGlobal();
+            """),
+        postcondition(compiler -> assertThat(noSideEffectCalls).isEmpty()));
+  }
+
+  @Test
+  public void testExternThisStub_impureGlobalReassignmentPropagatesToThisCall() {
+    testSame(
+        externs(
+            """
+            /** @nosideeffects */
+            function pureGlobal() {}
+            /** @nosideeffects */
+            this.pureGlobal;
+            """),
+        srcs(
+            """
+            var g = 0;
+            pureGlobal = function() { g = 1; };
+            this.pureGlobal();
+            """),
+        postcondition(compiler -> assertThat(noSideEffectCalls).isEmpty()));
+  }
+
+  @Test
+  public void testExternNonWindowStub_doesNotAliasUnrelatedGlobal() {
+    testSame(
+        externs(
+            """
+            /** @constructor */
+            function Foo() {}
+            /** @nosideeffects */
+            Foo.prototype.pureStub;
+            """),
+        srcs(
+            """
+            var g = 0;
+            function pureStub() { g = 1; }
+            var f = new Foo();
+            f.pureStub();
+            """),
+        postcondition(compiler ->
+            assertThat(noSideEffectCalls)
+                .comparingElementsUsing(JSCompCorrespondences.EQUALITY_WHEN_PARSED_AS_EXPRESSION)
+                .containsExactly("f.pureStub")));
+  }
+
   void assertCallableExpressionPure(boolean purity, String expression) {
     expression = "(" + expression + ")";
     String directInvocation = expression + "()";

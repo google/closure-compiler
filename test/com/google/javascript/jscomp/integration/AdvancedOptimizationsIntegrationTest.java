@@ -3888,4 +3888,91 @@ public final class AdvancedOptimizationsIntegrationTest extends IntegrationTestC
         }
         """);
   }
+
+  @Test
+  public void testDeclaredGlobalExternsOnWindow_doesNotPoisonPureMethods() {
+    CompilerOptions options = createCompilerOptions();
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    options.setComputeFunctionSideEffects(true);
+    externs =
+        ImmutableList.<SourceFile>builder()
+            .addAll(externs)
+            .add(
+                SourceFile.fromCode(
+                    "extra_externs.js",
+                    """
+                    /**
+                     * @constructor
+                     * @nosideeffects
+                     */
+                    function CustomObj() {}
+                    /**
+                     * @param {string} p
+                     * @return {boolean}
+                     * @nosideeffects
+                     */
+                    CustomObj.prototype.pureMethod = function(p) {};
+                    /**
+                     * @param {string} p
+                     * @return {boolean}
+                     * @nosideeffects
+                     */
+                    function pureMethod(p) {}
+                    /**
+                     * @param {*} v
+                     * @return {boolean}
+                     * @nosideeffects
+                     */
+                    function pureGlobal(v) {}
+                    """))
+            .build();
+
+    test(
+        options,
+        """
+        function f(a) {
+          (new CustomObj()).pureMethod(a);
+          window.pureMethod(a);
+          window.pureGlobal(a);
+        }
+        window['f'] = f;
+        """,
+        "window.f = function() {};");
+  }
+
+  @Test
+  public void testDeclaredGlobalExternsOnWindow_reassignedGlobalNotRemoved() {
+    CompilerOptions options = createCompilerOptions();
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    options.setComputeFunctionSideEffects(true);
+    externs =
+        ImmutableList.<SourceFile>builder()
+            .addAll(externs)
+            .add(
+                SourceFile.fromCode(
+                    "extra_externs.js",
+                    """
+                    /**
+                     * @param {*} v
+                     * @return {boolean}
+                     * @nosideeffects
+                     */
+                    function pureGlobal(v) {}
+                    """))
+            .build();
+
+    test(
+        options,
+        """
+        pureGlobal = function(v) { window['sideEffect'](v); return true; };
+        function f(a) {
+          window.pureGlobal(a);
+        }
+        window['f'] = f;
+        """,
+        """
+        pureGlobal = function(a) { window.sideEffect(a); return !0; };
+        window.f = function(a) { window.pureGlobal(a); };
+        """);
+  }
 }

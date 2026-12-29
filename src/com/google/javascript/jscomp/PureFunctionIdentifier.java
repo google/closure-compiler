@@ -528,7 +528,9 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
     // there are some we're missing. Overlooking a single R-value would invalidate the analysis.
 
     boolean invalid = false;
+    boolean hasPureExternStub = false;
     List<ImmutableList<Node>> rvaluesAssignedToName = new ArrayList<>();
+    @Nullable AmbiguatedFunctionSummary aliasedGlobalSummary = null;
     for (Node reference : references) {
       // Eliminate any references that we're sure are R-values themselves. Otherwise
       // there's a high probability we'll inspect an R-value for futher R-values. We wouldn't
@@ -537,6 +539,31 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
         // For anything that might be an L-reference, get the expression being assigned to it.
         Node rvalue = NodeUtil.getRValueOfLValue(reference);
         if (rvalue == null) {
+          JSDocInfo jsdoc = reference.isFromExterns() ? NodeUtil.getBestJSDocInfo(reference) : null;
+          if (jsdoc != null
+              && jsdoc.isNoSideEffects()
+              && !jsdoc.modifiesThis()
+              && !jsdoc.hasSideEffectsArgumentsAnnotation()
+              && jsdoc.getThrowsAnnotations().isEmpty()) {
+            hasPureExternStub = true;
+            // DeclaredGlobalExternsOnWindow emits bare `window.<name>;` / `this.<name>;` stubs for
+            // global extern functions. Link `<name>` -> `.<name>` in reverseCallGraph so global
+            // reassignments (e.g. `pureGlobal = impureFn`) propagate impurity to
+            // `window.pureGlobal()`.
+            if (aliasedGlobalSummary == null && reference.isGetProp()) {
+              Node receiver = reference.getFirstChild();
+              boolean isTopLevelThis =
+                  receiver.isThis()
+                      && reference.getParent().isExprResult()
+                      && reference.getGrandparent().isScript();
+              if (isTopLevelThis
+                  || receiver.matchesName("window")
+                  || receiver.matchesName("globalThis")) {
+                aliasedGlobalSummary = summariesByName.get(reference.getString());
+              }
+            }
+            continue;
+          }
           invalid = true;
           break;
         } else {
@@ -564,7 +591,7 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
       }
     }
 
-    if (rvaluesAssignedToName.isEmpty() || invalid) {
+    if ((rvaluesAssignedToName.isEmpty() && !hasPureExternStub) || invalid) {
       // Any of:
       // - There are no L-values with this name.
       // - There's a an L-value and we can't find the associated R-values.
@@ -587,6 +614,12 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
                 summaryForName.graphNode);
           }
         }
+      }
+      if (aliasedGlobalSummary != null) {
+        reverseCallGraph.connect(
+            aliasedGlobalSummary.graphNode,
+            SideEffectPropagation.forAlias(),
+            summaryForName.graphNode);
       }
     }
   }
