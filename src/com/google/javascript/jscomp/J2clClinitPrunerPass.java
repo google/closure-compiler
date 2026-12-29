@@ -20,9 +20,9 @@ import static com.google.common.base.Preconditions.checkNotNull;
 import static com.google.common.base.Preconditions.checkState;
 
 import com.google.common.base.Strings;
-import com.google.common.collect.HashMultimap;
 import com.google.common.collect.ImmutableSet;
-import com.google.common.collect.Multimap;
+import com.google.common.collect.LinkedHashMultimap;
+import com.google.common.collect.SetMultimap;
 import com.google.javascript.jscomp.NodeTraversal.AbstractPostOrderCallback;
 import com.google.javascript.rhino.Node;
 import java.util.ArrayDeque;
@@ -65,7 +65,7 @@ public class J2clClinitPrunerPass implements CompilerPass {
       return;
     }
 
-    Multimap<String, Node> clinitReferences = collectClinitReferences(root);
+    SetMultimap<String, Node> clinitReferences = collectClinitReferences(root);
     do {
       List<Node> newChangedScopes = cleanEmptyClinitReferences(clinitReferences);
       pruneEmptyClinits(root, newChangedScopes);
@@ -118,8 +118,8 @@ public class J2clClinitPrunerPass implements CompilerPass {
         : node;
   }
 
-  private Multimap<String, Node> collectClinitReferences(Node root) {
-    final Multimap<String, Node> clinitReferences = HashMultimap.create();
+  private SetMultimap<String, Node> collectClinitReferences(Node root) {
+    final SetMultimap<String, Node> clinitReferences = LinkedHashMultimap.create();
     NodeTraversal.traverse(
         compiler,
         root,
@@ -135,24 +135,26 @@ public class J2clClinitPrunerPass implements CompilerPass {
     return clinitReferences;
   }
 
-  private List<Node> cleanEmptyClinitReferences(Multimap<String, Node> clinitReferences) {
+  private List<Node> cleanEmptyClinitReferences(SetMultimap<String, Node> clinitReferences) {
     final List<Node> newChangedScopes = new ArrayList<>();
     // resolveReplacement step above should not require any particular iteration order of the
     // emptiedClinitMethods but we are using LinkedHashMap to be extra safe.
     for (Entry<String, Node> clinitReplacementEntry : emptiedClinitMethods.entrySet()) {
       String clinitName = clinitReplacementEntry.getKey();
-      Node replacement = clinitReplacementEntry.getValue();
+      final Node replacement = clinitReplacementEntry.getValue();
 
       Collection<Node> references = clinitReferences.removeAll(clinitName);
+      String replacementClinitName =
+          (replacement != null && !references.isEmpty()) ? getClinitMethodName(replacement) : null;
       for (Node reference : references) {
         Node changedScope = ChangeTracker.getEnclosingChangeScopeRoot(reference.getParent());
         if (replacement == null) {
           NodeUtil.deleteFunctionCall(reference, compiler);
         } else {
-          replacement = replacement.cloneTree();
-          reference.replaceWith(replacement);
+          Node clonedReplacement = replacement.cloneTree();
+          reference.replaceWith(clonedReplacement);
           compiler.reportChangeToChangeScope(changedScope);
-          clinitReferences.put(getClinitMethodName(replacement), replacement);
+          clinitReferences.put(replacementClinitName, clonedReplacement);
         }
         newChangedScopes.add(changedScope);
       }

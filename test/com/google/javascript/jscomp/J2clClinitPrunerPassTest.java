@@ -15,7 +15,13 @@
  */
 package com.google.javascript.jscomp;
 
+import static com.google.javascript.rhino.testing.NodeSubject.assertNode;
+
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.Iterables;
+import com.google.javascript.jscomp.testing.CodeSubTree;
+import com.google.javascript.rhino.Node;
+import java.util.function.Consumer;
 import org.junit.Before;
 import org.junit.Ignore;
 import org.junit.Test;
@@ -25,10 +31,17 @@ import org.junit.runners.JUnit4;
 @RunWith(JUnit4.class)
 public class J2clClinitPrunerPassTest extends CompilerTestCase {
 
+  private Consumer<Compiler> prePass = compiler -> {};
+
   @Override
   protected CompilerPass getProcessor(Compiler compiler) {
-    return new J2clClinitPrunerPass(
-        compiler, compiler.getChangeTracker().getChangedScopeNodesForPass("J2clClinitPrunerPass"));
+    return (externs, root) -> {
+      prePass.accept(compiler);
+      new J2clClinitPrunerPass(
+              compiler,
+              compiler.getChangeTracker().getChangedScopeNodesForPass("J2clClinitPrunerPass"))
+          .process(externs, root);
+    };
   }
 
   @Override
@@ -43,6 +56,7 @@ public class J2clClinitPrunerPassTest extends CompilerTestCase {
   public void setUp() throws Exception {
     super.setUp();
 
+    prePass = compiler -> {};
     enableNormalize();
     // TODO(bradfordcsmith): Stop normalizing the expected output or document why it is necessary.
     enableNormalizeExpectedOutput();
@@ -771,5 +785,82 @@ public class J2clClinitPrunerPassTest extends CompilerTestCase {
           }
         }
         """);
+  }
+
+  @Test
+  public void testFoldClinit_doesNotLeakOriginalNameAcrossCallSites() {
+    prePass =
+        compiler ->
+            findClinitCall(compiler, "callerWithOriginalName", "someChildClass.$clinit")
+                .setOriginalName("f_logger");
+
+    test(
+        """
+        var someClass = {};
+        someClass.$clinit = function() {
+          someClass.$clinit = function() {};
+          somefn();
+        };
+        var someChildClass = {};
+        someChildClass.$clinit = function() {
+          someChildClass.$clinit = function() {};
+          someClass.$clinit();
+        };
+        function callerBefore1() { someChildClass.$clinit(); }
+        function callerBefore2() { someChildClass.$clinit(); }
+        function callerBefore3() { someChildClass.$clinit(); }
+        function callerBefore4() { someChildClass.$clinit(); }
+        function callerWithOriginalName() { someChildClass.$clinit(); }
+        function callerAfter1() { someChildClass.$clinit(); }
+        function callerAfter2() { someChildClass.$clinit(); }
+        function callerAfter3() { someChildClass.$clinit(); }
+        function callerAfter4() { someChildClass.$clinit(); }
+        """,
+        """
+        var someClass = {};
+        someClass.$clinit = function() {
+          someClass.$clinit = function() {};
+          somefn();
+        };
+        var someChildClass = {};
+        someChildClass.$clinit = function() {
+          someClass.$clinit();
+        };
+        function callerBefore1() { someClass.$clinit(); }
+        function callerBefore2() { someClass.$clinit(); }
+        function callerBefore3() { someClass.$clinit(); }
+        function callerBefore4() { someClass.$clinit(); }
+        function callerWithOriginalName() { someClass.$clinit(); }
+        function callerAfter1() { someClass.$clinit(); }
+        function callerAfter2() { someClass.$clinit(); }
+        function callerAfter3() { someClass.$clinit(); }
+        function callerAfter4() { someClass.$clinit(); }
+        """);
+
+    Compiler lastCompiler = getLastCompiler();
+    assertNode(findClinitCall(lastCompiler, "callerWithOriginalName", "someClass.$clinit"))
+        .hasOriginalName("f_logger");
+    for (String caller :
+        ImmutableList.of(
+            "callerBefore1",
+            "callerBefore2",
+            "callerBefore3",
+            "callerBefore4",
+            "callerAfter1",
+            "callerAfter2",
+            "callerAfter3",
+            "callerAfter4")) {
+      assertNode(findClinitCall(lastCompiler, caller, "someClass.$clinit"))
+          .hasOriginalNameThat()
+          .isNull();
+    }
+  }
+
+  private static Node findClinitCall(Compiler compiler, String functionName, String clinitQName) {
+    Node callee =
+        Iterables.getOnlyElement(
+            CodeSubTree.findFunctionDefinition(compiler, functionName)
+                .findMatchingQNameReferences(clinitQName));
+    return callee.getParent();
   }
 }
