@@ -3066,6 +3066,20 @@ public final class InlineVariablesTest extends CompilerTestCase {
   }
 
   @Test
+  public void testDoesNotInlineVarInitializerBeforeRead() {
+    // A var initializer executes in source order even though the declaration is hoisted. The
+    // value read by `before` is therefore undefined, rather than the later initializer value.
+    testSame(
+        """
+        function f() {
+          var before = later;
+          var later = 5;
+          return before;
+        }
+        """);
+  }
+
+  @Test
   public void testNeverAssignedVar_referencedInEarlierArrowFunction() {
     // TODO(b/581117790): `var` has no temporal dead zone, so a never-assigned `var` is
     // unconditionally `undefined` throughout its hoist scope, but StandardVarExpert assumes

@@ -67,7 +67,14 @@ public final class ReferenceCollection implements Iterable<Reference>, Serializa
     checkState(references.get(0).isDeclaration());
     BasicBlock initBlock = init.getBasicBlock();
     for (int i = 1; i < size; i++) {
-      if (!initBlock.provablyExecutesBefore(references.get(i).getBasicBlock())) {
+      Reference reference = references.get(i);
+      if (!initBlock.provablyExecutesBefore(reference.getBasicBlock())
+          || (initBlock == reference.getBasicBlock()
+              && !init.isHoistedFunction()
+              && Objects.equals(init.getInputId(), reference.getInputId())
+              && init.getNode().getSourceOffset() >= 0
+              && reference.getNode().getSourceOffset() >= 0
+              && init.getNode().getSourceOffset() > reference.getNode().getSourceOffset())) {
         return false;
       }
     }
