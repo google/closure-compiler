@@ -30,10 +30,8 @@ import static com.google.javascript.jscomp.ClosurePrimitiveErrors.INVALID_REQUIR
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.MoreObjects;
 import com.google.common.base.Strings;
-import com.google.common.collect.HashMultimap;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
-import com.google.common.collect.Multimap;
 import com.google.common.collect.Sets;
 import com.google.javascript.jscomp.CompilerOptions.LanguageMode;
 import com.google.javascript.jscomp.modules.ModuleMetadataMap.ModuleMetadata;
@@ -675,7 +673,6 @@ public final class ClosureRewriteModule implements CompilerPass {
   private static final class GlobalRewriteState {
     private final Map<String, ScriptDescription> scriptDescriptionsByGoogModuleNamespace =
         new LinkedHashMap<>();
-    private final Multimap<Node, String> namespaceIdsByScriptNode = HashMultimap.create();
     private final Set<String> providedNamespaces = new LinkedHashSet<>();
 
     boolean containsModule(String namespaceId) {
@@ -903,9 +900,7 @@ public final class ClosureRewriteModule implements CompilerPass {
     currentScript.namespaceId = namespaceId;
     currentScript.contentsPrefix = toModuleContentsPrefix(namespaceId);
 
-    Node scriptNode = NodeUtil.getEnclosingScript(currentScript.rootNode);
     rewriteState.scriptDescriptionsByGoogModuleNamespace.put(namespaceId, currentScript);
-    rewriteState.namespaceIdsByScriptNode.put(scriptNode, namespaceId);
   }
 
   private void recordGoogDeclareLegacyNamespace() {
@@ -933,10 +928,8 @@ public final class ClosureRewriteModule implements CompilerPass {
       t.report(namespaceIdNode, INVALID_PROVIDE_CALL);
     }
 
-    Node scriptNode = NodeUtil.getEnclosingScript(call);
     // Log legacy namespaces and prefixes.
     rewriteState.providedNamespaces.add(namespaceId);
-    rewriteState.namespaceIdsByScriptNode.put(scriptNode, namespaceId);
     updateLegacyScriptNamespacesAndPrefixes(namespaceId);
   }
 
