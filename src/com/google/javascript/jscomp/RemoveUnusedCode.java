@@ -1736,14 +1736,16 @@ class RemoveUnusedCode implements CompilerPass {
   private VarInfo getVarInfo(Var var) {
     checkNotNull(var);
     boolean isGlobal = var.isGlobal();
-    if (var.isExtern()) {
+    if (var.isArguments()) {
+      // No point in logging that we cannot remove "arguments".
+      // Check before isExtern() because the implicit `arguments` Var has a null input, which makes
+      // isExtern() return true.
+      return canonicalUnremovableVarInfo;
+    } else if (var.isExtern()) {
       unremovableLog.log(() -> String.format("%s: extern", var.getName()));
       return canonicalUnremovableVarInfo;
     } else if (codingConvention.isExported(var.getName(), /* local= */ !isGlobal)) {
       unremovableLog.log(() -> String.format("%s: exported by convention", var.getName()));
-      return canonicalUnremovableVarInfo;
-    } else if (var.isArguments()) {
-      // No point in logging that we cannot remove "arguments"
       return canonicalUnremovableVarInfo;
     } else {
       VarInfo varInfo = varInfoMap.get(var);

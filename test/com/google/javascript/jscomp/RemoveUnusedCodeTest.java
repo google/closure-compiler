@@ -18,20 +18,28 @@ package com.google.javascript.jscomp;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkNotNull;
+import static com.google.common.truth.Truth.assertThat;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.stream.Collectors.joining;
 
 import com.google.errorprone.annotations.CanIgnoreReturnValue;
 import com.google.javascript.jscomp.testing.JSChunkGraphBuilder;
 import com.google.javascript.jscomp.testing.TestExternsBuilder;
 import com.google.javascript.rhino.Node;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.stream.Collector;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 
@@ -45,8 +53,12 @@ import org.junit.runners.JUnit4;
 @RunWith(JUnit4.class)
 public final class RemoveUnusedCodeTest extends CompilerTestCase {
 
+  @Rule public final TemporaryFolder tempFolder = new TemporaryFolder();
+
   private boolean removeGlobal;
+  private boolean removeLocalVars;
   private boolean preserveFunctionExpressionNames;
+  private @Nullable Path debugLogDirectoryOverride;
 
   public RemoveUnusedCodeTest() {
     // Set up externs to be used in the test cases.
@@ -107,16 +119,21 @@ public final class RemoveUnusedCodeTest extends CompilerTestCase {
     enableNormalizeExpectedOutput();
     enableGatherExternProperties();
     removeGlobal = true;
+    removeLocalVars = true;
     preserveFunctionExpressionNames = false;
     disambiguateProperties = false;
     hasRegExpGlobalReferences = null;
     useTypesForLocalOptimization = false;
+    debugLogDirectoryOverride = null;
   }
 
   @Override
   protected CompilerOptions getOptions() {
     CompilerOptions options = super.getOptions();
     options.setUseTypesForLocalOptimization(useTypesForLocalOptimization);
+    if (debugLogDirectoryOverride != null) {
+      options.setDebugLogDirectory(debugLogDirectoryOverride);
+    }
     return options;
   }
 
@@ -129,7 +146,7 @@ public final class RemoveUnusedCodeTest extends CompilerTestCase {
           compiler.setHasRegExpGlobalReferences(hasRegExpGlobalReferences);
         }
         new RemoveUnusedCode.Builder(compiler)
-            .removeLocalVars(true)
+            .removeLocalVars(removeLocalVars)
             .removeGlobals(removeGlobal)
             .removeUnusedPolyfills(true)
             .preserveFunctionExpressionNames(preserveFunctionExpressionNames)
@@ -4366,5 +4383,27 @@ public final class RemoveUnusedCodeTest extends CompilerTestCase {
         function f() {}
         alert(f);
         """);
+  }
+
+  @Test
+  public void testArgumentsNotLoggedAsExternWhenNotRemovingLocalVars() throws IOException {
+    debugLogDirectoryOverride = tempFolder.newFolder().toPath();
+    removeLocalVars = false;
+
+    testSame("function f(x) { alert(arguments, externVar); } alert(f);");
+
+    Path logDir = debugLogDirectoryOverride.resolve("RemoveUnusedCode");
+    List<Path> unremovableLogs;
+    try (Stream<Path> files = Files.list(logDir)) {
+      unremovableLogs =
+          files.filter(p -> p.getFileName().toString().endsWith("_unremovable.log")).toList();
+    }
+    assertThat(unremovableLogs).isNotEmpty();
+    StringBuilder combinedLog = new StringBuilder();
+    for (Path logFile : unremovableLogs) {
+      combinedLog.append(Files.readString(logFile, UTF_8));
+    }
+    assertThat(combinedLog.toString()).contains("externVar: extern");
+    assertThat(combinedLog.toString()).doesNotContain("arguments: extern");
   }
 }
