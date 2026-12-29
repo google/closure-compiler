@@ -46,8 +46,13 @@ public final class LateEs6ToEs3ConverterTest extends CompilerTestCase {
       $jscomp.createTemplateTagFirstArgWithRaw = function(anotherArray, rawArrayStrings) {};
       """;
 
+  // Kept out of RUNTIME_STUBS so that the tagged template literal insertion-position tests, which
+  // compile RUNTIME_STUBS as source, keep asserting the position they care about.
+  private static final String TO_STRING_VALUE_STUB =
+      "$jscomp.toStringValue = function(value) {};\n";
+
   public LateEs6ToEs3ConverterTest() {
-    super(MINIMAL_EXTERNS + RUNTIME_STUBS);
+    super(MINIMAL_EXTERNS + RUNTIME_STUBS + TO_STRING_VALUE_STUB);
   }
 
   @Before
@@ -390,14 +395,26 @@ public final class LateEs6ToEs3ConverterTest extends CompilerTestCase {
     test("`hello\r\nworld`", "'hello\\nworld'");
     test("`hello\n\nworld`", "'hello\\n\\nworld'");
     test("`hello\\r\\nworld`", "'hello\\r\\nworld'");
-    test("`${world}`", "'' + world");
-    test("`hello ${world}`", "'hello ' + world");
-    test("`${hello} world`", "hello + ' world'");
-    test("`${hello}${world}`", "'' + hello + world");
-    test("`${a} b ${c} d ${e}`", "a + ' b ' + c + ' d ' + e");
-    test("`hello ${a + b}`", "'hello ' + (a + b)");
-    test("`hello ${a, b, c}`", "'hello ' + (a, b, c)");
-    test("`hello ${a ? b : c}${a * b}`", "'hello ' + (a ? b : c) + (a * b)");
+    // A substitution whose value may be an object goes through ToString, which the concatenation
+    // cannot express; one the compiler already knows is a primitive concatenates directly.
+    test("`${world}`", "'' + $jscomp.toStringValue(world)");
+    test("`hello ${world}`", "'hello ' + $jscomp.toStringValue(world)");
+    test("`${hello} world`", "$jscomp.toStringValue(hello) + ' world'");
+    test(
+        "`${hello}${world}`",
+        "'' + $jscomp.toStringValue(hello) + $jscomp.toStringValue(world)");
+    test(
+        "`${a} b ${c} d ${e}`",
+        """
+        $jscomp.toStringValue(a) + ' b ' + $jscomp.toStringValue(c) + ' d '
+            + $jscomp.toStringValue(e)
+        """);
+    test("`hello ${a + b}`", "'hello ' + $jscomp.toStringValue(a + b)");
+    test("`hello ${a, b, c}`", "'hello ' + $jscomp.toStringValue((a, b, c))");
+    test(
+        "`hello ${a ? b : c}${a * b}`",
+        "'hello ' + $jscomp.toStringValue(a ? b : c) + (a * b)");
+    test("`hello ${1}${'x'}${true}${null}${void 0}`", "'hello ' + 1 + 'x' + true + null + void 0");
   }
 
   /**

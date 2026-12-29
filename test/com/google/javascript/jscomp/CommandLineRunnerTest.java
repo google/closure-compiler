@@ -3138,8 +3138,12 @@ public final class CommandLineRunnerTest {
           a.raw=b;
           Object.freeze && (Object.freeze(a), Object.freeze(b));
           return a
+        };
+        $jscomp.toStringValue=function(a){
+          var b=typeof a;
+          return b=="object"||b=="function"?String(a):""+a
         }
-        var Foo,x=""+Foo
+        var Foo,x=""+$jscomp.toStringValue(Foo)
         """);
 
     test(
@@ -3153,6 +3157,10 @@ public final class CommandLineRunnerTest {
           a.raw=b;
           Object.freeze && (Object.freeze(a), Object.freeze(b));
           return a
+        };
+        $jscomp.toStringValue=function(a){
+          var b=typeof a;
+          return b=="object"||b=="function"?String(a):""+a
         }
         var x="${Foo}"
         """);
@@ -3168,8 +3176,12 @@ public final class CommandLineRunnerTest {
           a.raw=b;
           Object.freeze && (Object.freeze(a), Object.freeze(b));
           return a
+        };
+        $jscomp.toStringValue=function(a){
+          var b=typeof a;
+          return b=="object"||b=="function"?String(a):""+a
         }
-        var Foo,x=Foo+"${Foo}"
+        var Foo,x=$jscomp.toStringValue(Foo)+"${Foo}"
         """);
     test(
         "let Foo; const x = `\\${Foo}${Foo}`;",
@@ -3182,8 +3194,12 @@ public final class CommandLineRunnerTest {
           a.raw=b;
           Object.freeze && (Object.freeze(a), Object.freeze(b));
           return a
+        };
+        $jscomp.toStringValue=function(a){
+          var b=typeof a;
+          return b=="object"||b=="function"?String(a):""+a
         }
-        var Foo,x="${Foo}"+Foo
+        var Foo,x="${Foo}"+$jscomp.toStringValue(Foo)
         """);
   }
 

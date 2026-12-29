@@ -24,6 +24,7 @@ import com.google.javascript.jscomp.js.RuntimeJsLibManager.JsLibField;
 import com.google.javascript.rhino.JSDocInfo;
 import com.google.javascript.rhino.Node;
 import com.google.javascript.rhino.StaticScope;
+import com.google.javascript.rhino.jstype.JSTypeNative;
 
 /**
  * Helper class for transpiling ES6 template literals.
@@ -36,6 +37,7 @@ class Es6TemplateLiterals {
   private final StaticScope namespace;
   private final JsLibField createTemplateTagFirstArg;
   private final JsLibField createTemplateTagFirstArgWithRaw;
+  private final JsLibField toStringValue;
 
   Es6TemplateLiterals(AbstractCompiler compiler) {
     this.compiler = compiler;
@@ -47,10 +49,12 @@ class Es6TemplateLiterals {
         runtimeJsLibManager.getJsLibField("$jscomp.createTemplateTagFirstArg");
     this.createTemplateTagFirstArgWithRaw =
         runtimeJsLibManager.getJsLibField("$jscomp.createTemplateTagFirstArgWithRaw");
+    this.toStringValue = runtimeJsLibManager.getJsLibField("$jscomp.toStringValue");
   }
 
   /**
-   * Converts `${a} b ${c} d ${e}` to (a + " b " + c + " d " + e)
+   * Converts `${a} b ${c} d ${e}` to ($jscomp.toStringValue(a) + " b " +
+   * $jscomp.toStringValue(c) + " d " + $jscomp.toStringValue(e))
    *
    * @param n A TEMPLATELIT node that is not prefixed with a tag
    */
@@ -66,7 +70,9 @@ class Es6TemplateLiterals {
         n.replaceWith(firstStr);
       } else {
         // Add the first string with the first substitution expression
-        Node add = astFactory.createAdd(firstStr, n.removeFirstChild().removeFirstChild());
+        Node add =
+            astFactory.createAdd(
+                firstStr, coerceToString(n.removeFirstChild().removeFirstChild()));
         // Process the rest of the template literal
         for (int i = 2; i < length; i++) {
           Node child = n.removeFirstChild();
@@ -85,12 +91,32 @@ class Es6TemplateLiterals {
                   add,
                   child.isTemplateLitString()
                       ? astFactory.createString(child.getCookedString())
-                      : child.removeFirstChild());
+                      : coerceToString(child.removeFirstChild()));
         }
         n.replaceWith(add.srcrefTreeIfMissing(n));
       }
     }
     t.reportCodeChange();
+  }
+
+  /**
+   * Stringifies a substitution expression the way ToString does.
+   *
+   * <p>A template literal runs ToString on each substitution, which runs ToPrimitive with the
+   * string hint and so reaches `toString` before `valueOf`; the concatenation this pass lowers to
+   * runs ToPrimitive with the default hint and reaches `valueOf` first. A value the compiler
+   * already knows to be a primitive stringifies the same either way, so it keeps concatenating
+   * directly.
+   */
+  private Node coerceToString(Node substitution) {
+    return switch (NodeUtil.getKnownValueType(substitution)) {
+      case NULL, VOID, NUMBER, BIGINT, STRING, BOOLEAN -> substitution;
+      case OBJECT, UNDETERMINED ->
+          astFactory.createCall(
+              astFactory.createQName(this.namespace, this.toStringValue),
+              type(JSTypeNative.STRING_TYPE, StandardColors.STRING),
+              substitution);
+    };
   }
 
   /**

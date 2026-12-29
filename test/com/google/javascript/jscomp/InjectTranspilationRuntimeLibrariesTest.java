@@ -162,7 +162,10 @@ public class InjectTranspilationRuntimeLibrariesTest {
   public void testTaggedTemplateFirstArgCreaterInjected() {
     ImmutableSet<String> injected = parseAndRunInjectionPass("function tag(...a) {}; tag`hello`;");
     assertThat(injected)
-        .containsExactly("es6/util/createtemplatetagfirstarg", "es6/util/restarguments");
+        .containsExactly(
+            "es6/util/createtemplatetagfirstarg",
+            "es6/util/tostringvalue",
+            "es6/util/restarguments");
   }
 
   @Test

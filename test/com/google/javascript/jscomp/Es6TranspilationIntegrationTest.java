@@ -2682,14 +2682,26 @@ $jscomp.inherits(FooPromise, Promise);
     test("`hello\r\nworld`", "'hello\\nworld'");
     test("`hello\n\nworld`", "'hello\\n\\nworld'");
     test("`hello\\r\\nworld`", "'hello\\r\\nworld'");
-    test("`${world}`", "'' + world");
-    test("`hello ${world}`", "'hello ' + world");
-    test("`${hello} world`", "hello + ' world'");
-    test("`${hello}${world}`", "'' + hello + world");
-    test("`${a} b ${c} d ${e}`", "a + ' b ' + c + ' d ' + e");
-    test("`hello ${a + b}`", "'hello ' + (a + b)");
-    test("`hello ${a, b, c}`", "'hello ' + (a, b, c)");
-    test("`hello ${a ? b : c}${a * b}`", "'hello ' + (a ? b : c) + (a * b)");
+    // A substitution whose value may be an object goes through ToString, which the concatenation
+    // cannot express; one the compiler already knows is a primitive concatenates directly.
+    test("`${world}`", "'' + $jscomp.toStringValue(world)");
+    test("`hello ${world}`", "'hello ' + $jscomp.toStringValue(world)");
+    test("`${hello} world`", "$jscomp.toStringValue(hello) + ' world'");
+    test(
+        "`${hello}${world}`",
+        "'' + $jscomp.toStringValue(hello) + $jscomp.toStringValue(world)");
+    test(
+        "`${a} b ${c} d ${e}`",
+        """
+        $jscomp.toStringValue(a) + ' b ' + $jscomp.toStringValue(c) + ' d '
+            + $jscomp.toStringValue(e)
+        """);
+    test("`hello ${a + b}`", "'hello ' + $jscomp.toStringValue(a + b)");
+    test("`hello ${a, b, c}`", "'hello ' + $jscomp.toStringValue((a, b, c))");
+    test(
+        "`hello ${a ? b : c}${a * b}`",
+        "'hello ' + $jscomp.toStringValue(a ? b : c) + (a * b)");
+    test("`hello ${1}${'x'}${true}${null}${void 0}`", "'hello ' + 1 + 'x' + true + null + void 0");
   }
 
   @Test
