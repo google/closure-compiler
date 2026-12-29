@@ -369,7 +369,11 @@ class PeepholeFoldConstants extends AbstractPeepholeOptimization {
           replacementNode = IR.falseNode();
         }
       } else if (right.isName() && Objects.equals(right.getString(), "Object")) {
-        replacementNode = IR.trueNode();
+        // An object literal with a `__proto__` key sets its own [[Prototype]] during
+        // PropertyDefinitionEvaluation, so it need not inherit from Object.prototype.
+        if (!left.isObjectLit() || !objectLiteralHasProtoKey(left)) {
+          replacementNode = IR.trueNode();
+        }
       }
 
       if (replacementNode != null) {
@@ -2056,6 +2060,12 @@ class PeepholeFoldConstants extends AbstractPeepholeOptimization {
       return n;
     }
 
+    if (name.equals("__proto__") && objectLiteralHasProtoKey(left)) {
+      // The key set [[Prototype]] instead of defining an own property, so the read goes through the
+      // inherited accessor. `({__proto__: 1}).__proto__` is Object.prototype, not 1.
+      return n;
+    }
+
     // find the last definition in the object literal
     Node key = null;
     Node value = null;
@@ -2190,7 +2200,29 @@ class PeepholeFoldConstants extends AbstractPeepholeOptimization {
             || (key.isComputedProp() && key.getBooleanProp(Node.COMPUTED_PROP_GETTER)));
   }
 
+  /**
+   * Whether {@code objectLiteral} has a {@code __proto__} string key, which sets [[Prototype]]
+   * during PropertyDefinitionEvaluation instead of defining an own property.
+   *
+   * <p>Computed keys, methods and accessors named {@code __proto__} define own properties, so they
+   * are not reported here. Shorthand {@code {__proto__}} defines an own property too, but is
+   * reported conservatively.
+   */
+  private static boolean objectLiteralHasProtoKey(Node objectLiteral) {
+    for (Node child = objectLiteral.getFirstChild(); child != null; child = child.getNext()) {
+      if (child.isStringKey() && child.getString().equals("__proto__")) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private static boolean isSafeToFlattenObjectLitSpread(Node innerLit) {
+    if (objectLiteralHasProtoKey(innerLit)) {
+      // Spreading the inner literal copies its own enumerable properties, and a `__proto__` key
+      // defines none. Moving that key into the outer literal would set the outer [[Prototype]].
+      return false;
+    }
     for (Node prop = innerLit.getFirstChild(); prop != null; prop = prop.getNext()) {
       // Object spread converts all properties to regular data properties. This step evaluates
       // any getters and omits any setters. See https://tc39.es/ecma262/#sec-copydataproperties.

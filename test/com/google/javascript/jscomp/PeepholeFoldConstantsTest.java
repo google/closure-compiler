@@ -1889,6 +1889,22 @@ public final class PeepholeFoldConstantsTest extends CompilerTestCase {
   }
 
   @Test
+  public void testDontFoldObjectSpread_withProtoKey() {
+    numRepetitions = 1;
+
+    // Spreading `{__proto__: v}` copies nothing, because the key sets the inner literal's
+    // [[Prototype]] rather than defining an own property. Flattening it would instead set the
+    // outer literal's [[Prototype]].
+    testSame("x = {...{__proto__: null}}");
+    testSame("x = {...{'__proto__': null}}");
+    testSame("x = {a, ...{__proto__: null}}");
+    testSame("x = {...{__proto__: null, b: 1}}");
+
+    // A computed key named `__proto__` is an own property, so flattening keeps it one.
+    test("x = {...{['__proto__']: null}}", "x = {['__proto__']: null}");
+  }
+
+  @Test
   public void testDontFoldObjectSpread_withComputedGetterSetter() {
     numRepetitions = 1;
 
@@ -2021,6 +2037,23 @@ public final class PeepholeFoldConstantsTest extends CompilerTestCase {
 
     // An unknown value should never be folded.
     testSame("x instanceof Foo");
+  }
+
+  @Test
+  public void testDontFoldInstanceOfObject_withProtoKey() {
+    // A `__proto__` key sets the literal's [[Prototype]], so it may not inherit from
+    // Object.prototype.
+    testSame("({__proto__: null}) instanceof Object");
+    testSame("({'__proto__': null}) instanceof Object");
+    testSame("({__proto__: null, a: 1}) instanceof Object");
+    testSame("({a: 1, __proto__: null}) instanceof Object");
+
+    // Keys named `__proto__` that define own properties keep inheriting from Object.prototype.
+    test("({['__proto__']: null}) instanceof Object", "true");
+    test("({__proto__() {}}) instanceof Object", "true");
+
+    // A nested `__proto__` key says nothing about the outer literal.
+    test("({a: {__proto__: null}}) instanceof Object", "true");
   }
 
   @Test
@@ -2437,6 +2470,21 @@ public final class PeepholeFoldConstantsTest extends CompilerTestCase {
     test("var x = ({ a: 1, set ['a'](v) {} }).a;", "var x = void 0;");
     test("var x = ({ a: 1, set b(v) {} }).a;", "var x = 1;");
     test("var x = ({ set a(v) {}, a: 2 }).a;", "var x = 2;");
+  }
+
+  @Test
+  public void testDontFoldObjectLiteralProtoRef() {
+    // Reading `__proto__` goes through the inherited accessor, which reports Object.prototype when
+    // the key's value was neither an object nor null.
+    testSame("var x = ({__proto__: 1}).__proto__");
+    testSame("var x = ({__proto__: null}).__proto__");
+    testSame("var x = ({'__proto__': null})['__proto__']");
+
+    // A computed key named `__proto__` defines an own property, which is readable.
+    test("var x = ({['__proto__']: 1}).__proto__", "var x = 1");
+
+    // Other properties of a literal with a `__proto__` key still fold.
+    test("var x = ({__proto__: null, a: 1}).a", "var x = 1");
   }
 
   @Test
