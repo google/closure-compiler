@@ -28,7 +28,7 @@
  */
 
 /**
- * @param {number|!ArrayBufferView|!Array<number>|!ArrayBuffer|!SharedArrayBuffer|null}
+ * @param {number|!ArrayBufferView|!ReadonlyArray<number>|!ArrayBuffer|!SharedArrayBuffer|null}
  *     lengthOrArrayOrBuffer
  *     NOTE: We require that at least this first argument be present even though
  *         the ECMAScript spec allows it to be absent, because this is better
@@ -359,7 +359,7 @@ Int8Array.prototype.toString = function() {};
 Int8Array.prototype[Symbol.iterator] = function() {};
 
 /**
- * @param {number|!ArrayBufferView|!Array<number>|!ArrayBuffer|!SharedArrayBuffer|null}
+ * @param {number|!ArrayBufferView|!ReadonlyArray<number>|!ArrayBuffer|!SharedArrayBuffer|null}
  *     lengthOrArrayOrBuffer
  *     NOTE: We require that at least this first argument be present even though
  *         the ECMAScript spec allows it to be absent, because this is better
@@ -690,7 +690,7 @@ Uint8ClampedArray.prototype.toString = function() {};
 Uint8ClampedArray.prototype[Symbol.iterator] = function() {};
 
 /**
- * @param {number|!ArrayBufferView|!Array<number>|!ArrayBuffer|!SharedArrayBuffer|null}
+ * @param {number|!ArrayBufferView|!ReadonlyArray<number>|!ArrayBuffer|!SharedArrayBuffer|null}
  *     lengthOrArrayOrBuffer
  *     NOTE: We require that at least this first argument be present even though
  *         the ECMAScript spec allows it to be absent, because this is better
@@ -1021,7 +1021,7 @@ Int16Array.prototype.toString = function() {};
 Int16Array.prototype[Symbol.iterator] = function() {};
 
 /**
- * @param {number|!ArrayBufferView|!Array<number>|!ArrayBuffer|!SharedArrayBuffer|null}
+ * @param {number|!ArrayBufferView|!ReadonlyArray<number>|!ArrayBuffer|!SharedArrayBuffer|null}
  *     lengthOrArrayOrBuffer
  *     NOTE: We require that at least this first argument be present even though
  *         the ECMAScript spec allows it to be absent, because this is better
@@ -1352,7 +1352,7 @@ Uint16Array.prototype.toString = function() {};
 Uint16Array.prototype[Symbol.iterator] = function() {};
 
 /**
- * @param {number|!ArrayBufferView|!Array<number>|!ArrayBuffer|!SharedArrayBuffer|null}
+ * @param {number|!ArrayBufferView|!ReadonlyArray<number>|!ArrayBuffer|!SharedArrayBuffer|null}
  *     lengthOrArrayOrBuffer
  *     NOTE: We require that at least this first argument be present even though
  *         the ECMAScript spec allows it to be absent, because this is better
@@ -1683,7 +1683,7 @@ Int32Array.prototype.toString = function() {};
 Int32Array.prototype[Symbol.iterator] = function() {};
 
 /**
- * @param {number|!ArrayBufferView|!Array<number>|!ArrayBuffer|!SharedArrayBuffer|null}
+ * @param {number|!ArrayBufferView|!ReadonlyArray<number>|!ArrayBuffer|!SharedArrayBuffer|null}
  *     lengthOrArrayOrBuffer
  *     NOTE: We require that at least this first argument be present even though
  *         the ECMAScript spec allows it to be absent, because this is better
@@ -2014,7 +2014,7 @@ Uint32Array.prototype.toString = function() {};
 Uint32Array.prototype[Symbol.iterator] = function() {};
 
 /**
- * @param {number|!ArrayBufferView|!Array<number>|!ArrayBuffer|!SharedArrayBuffer|null}
+ * @param {number|!ArrayBufferView|!ReadonlyArray<number>|!ArrayBuffer|!SharedArrayBuffer|null}
  *     lengthOrArrayOrBuffer
  *     NOTE: We require that at least this first argument be present even though
  *         the ECMAScript spec allows it to be absent, because this is better
@@ -2345,7 +2345,7 @@ Float16Array.prototype.toString = function() {};
 Float16Array.prototype[Symbol.iterator] = function() {};
 
 /**
- * @param {number|!ArrayBufferView|!Array<number>|!ArrayBuffer|!SharedArrayBuffer|null}
+ * @param {number|!ArrayBufferView|!ReadonlyArray<number>|!ArrayBuffer|!SharedArrayBuffer|null}
  *     lengthOrArrayOrBuffer
  *     NOTE: We require that at least this first argument be present even though
  *         the ECMAScript spec allows it to be absent, because this is better
@@ -2676,7 +2676,7 @@ Float32Array.prototype.toString = function() {};
 Float32Array.prototype[Symbol.iterator] = function() {};
 
 /**
- * @param {number|!ArrayBufferView|!Array<number>|!ArrayBuffer|!SharedArrayBuffer|null}
+ * @param {number|!ArrayBufferView|!ReadonlyArray<number>|!ArrayBuffer|!SharedArrayBuffer|null}
  *     lengthOrArrayOrBuffer
  *     NOTE: We require that at least this first argument be present even though
  *         the ECMAScript spec allows it to be absent, because this is better
@@ -3007,7 +3007,7 @@ Float64Array.prototype.toString = function() {};
 Float64Array.prototype[Symbol.iterator] = function() {};
 
 /**
- * @param {number|!ArrayBufferView|!Array<number>|!ArrayBuffer|!SharedArrayBuffer|null}
+ * @param {number|!ArrayBufferView|!ReadonlyArray<number>|!ArrayBuffer|!SharedArrayBuffer|null}
  *     lengthOrArrayOrBuffer
  *     NOTE: We require that at least this first argument be present even though
  *         the ECMAScript spec allows it to be absent, because this is better
@@ -3481,7 +3481,7 @@ Uint8Array.prototype.toBase64 = function(options) {};
 Uint8Array.prototype.toHex = function() {};
 
 /**
- * @param {number|!ArrayBufferView|!Array<bigint>|!ArrayBuffer|!SharedArrayBuffer|null}
+ * @param {number|!ArrayBufferView|!ReadonlyArray<bigint>|!ArrayBuffer|!SharedArrayBuffer|null}
  *     lengthOrArrayOrBuffer
  *     NOTE: We require that at least this first argument be present even though
  *         the ECMAScript spec allows it to be absent, because this is better
@@ -3802,7 +3802,7 @@ BigInt64Array.prototype.toString = function() {};
 BigInt64Array.prototype[Symbol.iterator] = function() {};
 
 /**
- * @param {number|!ArrayBufferView|!Array<bigint>|!ArrayBuffer|!SharedArrayBuffer|null}
+ * @param {number|!ArrayBufferView|!ReadonlyArray<bigint>|!ArrayBuffer|!SharedArrayBuffer|null}
  *     lengthOrArrayOrBuffer
  *     NOTE: We require that at least this first argument be present even though
  *         the ECMAScript spec allows it to be absent, because this is better

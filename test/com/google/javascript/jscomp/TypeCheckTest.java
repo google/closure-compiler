@@ -23938,6 +23938,33 @@ override: number
   }
 
   @Test
+  public void testTypedArrayConstructorAcceptsReadonlyArray() {
+    newTest()
+        .addSource(
+            """
+            function f(/** !ReadonlyArray<number> */ values) {
+              new Uint8Array(values);
+            }
+            """)
+        .includeDefaultExterns()
+        .run();
+  }
+
+  @Test
+  public void testTypedArrayConstructorRejectsReadonlyArrayWithWrongElementType() {
+    newTest()
+        .addSource(
+            """
+            function f(/** !ReadonlyArray<string> */ values) {
+              new Uint8Array(values);
+            }
+            """)
+        .includeDefaultExterns()
+        .addDiagnostic(TypeValidator.TYPE_MISMATCH_WARNING)
+        .run();
+  }
+
+  @Test
   public void testTemplateMap5() {
     newTest()
         .addExterns(EXTERNS_WITH_IARRAYLIKE_DECLS)
