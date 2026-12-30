@@ -5662,11 +5662,19 @@ async function abc() {
           return arr;
         };
         $jscomp.arrayFromIterable = function(iterable) {
-          if (iterable instanceof Array) {
-            return iterable;
-          } else {
-            return $jscomp.arrayFromIterator($jscomp.makeIterator(iterable));
+          var arrayIterator =
+              typeof Symbol != "undefined" && Symbol.iterator && Array.prototype[Symbol.iterator];
+          var readableByIndex = iterable instanceof Array &&
+              (!arrayIterator || iterable[Symbol.iterator] === arrayIterator);
+          if (readableByIndex) {
+            var length = iterable.length;
+            var copy = Array(length);
+            for (var i = 0; i < length; i++) {
+              copy[i] = iterable[i];
+            }
+            return copy;
           }
+          return $jscomp.arrayFromIterator($jscomp.makeIterator(iterable));
         };
         function foo(a, ...rest) {
           return bar.apply(null, (0, $jscomp.arrayFromIterable)(rest));

@@ -33,17 +33,18 @@ $jscomp.polyfill('Promise.any', function(orig) {
   var aggregate_error_msg = 'All promises were rejected';
 
   /**
-   * Convert all iterables to an array to be able to filter them using `.map`.
+   * Convert all iterables to a dense array to be able to filter them using
+   * `.map`.
    * @param {!Iterable<VALUE>} iterable
    * @return {!Array<VALUE>}
    * @template VALUE
    */
   function resolvingArray(iterable) {
-    if (iterable instanceof Array) {
-      return iterable;
-    } else {
-      return Array.from(iterable);
-    }
+    // Promise.any reads its argument through the iterator protocol, so an array
+    // that replaced Symbol.iterator must not be read by index, and the `.map()`
+    // below skips holes, so the result also has to be dense. Array.from gives
+    // both.
+    return Array.from(iterable);
   }
 
   /**

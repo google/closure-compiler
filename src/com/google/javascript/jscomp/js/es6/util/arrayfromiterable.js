@@ -26,11 +26,28 @@
  * @param {string|!Array<T>|!Iterable<T>|!Arguments} iterable
  * @return {!Array<T>}
  * @template T
+ * @suppress {reportUnknownTypes}
  */
 $jscomp.arrayFromIterable = function(iterable) {
-  if (iterable instanceof Array) {
-    return iterable;
-  } else {
-    return $jscomp.arrayFromIterator($jscomp.makeIterator(iterable));
+  // Spread reads values through the iterable's own iterator, so an array that
+  // replaced Symbol.iterator cannot be read by index. Callers also pass this
+  // result to Array.prototype.concat, which reads it by index and consults
+  // Symbol.isConcatSpreadable, so even a plain array has to be copied into a
+  // dense array that carries neither holes nor the original's own
+  // Symbol.isConcatSpreadable property.
+  // NOTE: Disabling typechecking because [] not allowed on @struct.
+  var arrayIterator = typeof Symbol != 'undefined' && Symbol.iterator &&
+      (/** @type {?} */ (Array.prototype)[Symbol.iterator]);
+  var readableByIndex = iterable instanceof Array &&
+      (!arrayIterator ||
+       (/** @type {?} */ (iterable)[Symbol.iterator]) === arrayIterator);
+  if (readableByIndex) {
+    var length = iterable.length;
+    var copy = Array(length);
+    for (var i = 0; i < length; i++) {
+      copy[i] = iterable[i];
+    }
+    return copy;
   }
+  return $jscomp.arrayFromIterator($jscomp.makeIterator(iterable));
 };
