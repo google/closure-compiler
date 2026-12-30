@@ -16,6 +16,7 @@
 
 'require es6/object/is';
 'require util/polyfill';
+'require util/tointegerorinfinity';
 
 $jscomp.polyfill('Array.prototype.includes', function(orig) {
   if (orig) return orig;
@@ -37,8 +38,10 @@ $jscomp.polyfill('Array.prototype.includes', function(orig) {
     if (array instanceof String) {
       array = /** @type {!IArrayLike} */ (String(array));
     }
-    var len = array.length;
-    var i = opt_fromIndex || 0;
+    var len = +array.length;
+    // Implements ToLength.
+    len = len > 0 ? Math.min(Math.floor(len), 9007199254740991) : 0;
+    var i = $jscomp.toIntegerOrInfinity(opt_fromIndex);
     if (i < 0) {
       i = Math.max(i + len, 0);
     }
