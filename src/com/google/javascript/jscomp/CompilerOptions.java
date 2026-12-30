@@ -1288,12 +1288,13 @@ public class CompilerOptions {
   /**
    * Assume that code does not depend on iterators being closed (i.e. having their {@code return()}
    * method called) when a {@code for-of} loop exits early via {@code break}, {@code return}, or a
-   * thrown exception.
+   * thrown exception, or when an array destructuring pattern doesn't consume the whole iterable
+   * it destructures.
    *
-   * <p>When {@code true}, transpiled {@code for-of} loops are not wrapped in a {@code try/finally}
-   * that calls {@code $jscomp.iteratorClose}, which reduces code size. This is only observable for
-   * iterators that define a {@code return()} method, such as generators and some user-defined
-   * iterables; array and string iterators are unaffected.
+   * <p>When {@code true}, transpiled {@code for-of} loops and array destructuring are not wrapped
+   * in a {@code try/finally} that calls {@code $jscomp.iteratorClose}, which reduces code size.
+   * This is only observable for iterators that define a {@code return()} method, such as
+   * generators and some user-defined iterables; array and string iterators are unaffected.
    */
   private boolean assumeForOfIteratorCloseIsNotNeeded = false;
 

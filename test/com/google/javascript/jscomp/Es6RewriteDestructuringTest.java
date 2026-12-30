@@ -108,8 +108,14 @@ public class Es6RewriteDestructuringTest extends CompilerTestCase {
                  $jscomp$destructuring$var0$unused = ($jscomp$destructuring$var1 => {
                    var $jscomp$destructuring$var2 =
                        (0, $jscomp.makeIterator)($jscomp$destructuring$var1);
-                   b = $jscomp$destructuring$var2.next().value;
-                   c = $jscomp$destructuring$var2.next().value;
+                   try {
+                     var $jscomp$destructuring$var3 = $jscomp$destructuring$var2.next();
+                     b = $jscomp$destructuring$var3.value;
+                     $jscomp$destructuring$var3 = $jscomp$destructuring$var2.next();
+                     c = $jscomp$destructuring$var3.value;
+                   } finally {
+                     $jscomp.iteratorClose($jscomp$destructuring$var2, $jscomp$destructuring$var3);
+                   }
                    return $jscomp$destructuring$var1;
                  })([a, 3]);
              b < c; a--, b++) {
@@ -474,9 +480,16 @@ public class Es6RewriteDestructuringTest extends CompilerTestCase {
           var $jscomp$destructuring$var1 = $jscomp$destructuring$var0
           var $jscomp$destructuring$var2 =
               (0, $jscomp.makeIterator)($jscomp$destructuring$var1.k);
-          x = $jscomp$destructuring$var2.next().value;
-          y = $jscomp$destructuring$var2.next().value;
-          z = $jscomp$destructuring$var2.next().value;
+          try {
+            var $jscomp$destructuring$var3 = $jscomp$destructuring$var2.next();
+            x = $jscomp$destructuring$var3.value;
+            $jscomp$destructuring$var3 = $jscomp$destructuring$var2.next();
+            y = $jscomp$destructuring$var3.value;
+            $jscomp$destructuring$var3 = $jscomp$destructuring$var2.next();
+            z = $jscomp$destructuring$var3.value;
+          } finally {
+            $jscomp.iteratorClose($jscomp$destructuring$var2, $jscomp$destructuring$var3);
+          }
         }
         """);
 
@@ -576,8 +589,14 @@ public class Es6RewriteDestructuringTest extends CompilerTestCase {
         var x;
         var y;
         var $jscomp$destructuring$var0 = (0, $jscomp.makeIterator)(z());
-        x = $jscomp$destructuring$var0.next().value;
-        y = $jscomp$destructuring$var0.next().value;
+        try {
+          var $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+          x = $jscomp$destructuring$var1.value;
+          $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+          y = $jscomp$destructuring$var1.value;
+        } finally {
+          $jscomp.iteratorClose($jscomp$destructuring$var0, $jscomp$destructuring$var1);
+        }
         """);
 
     test(
@@ -589,8 +608,14 @@ public class Es6RewriteDestructuringTest extends CompilerTestCase {
         var x;
         var y;
         var $jscomp$destructuring$var0 = (0, $jscomp.makeIterator)(z());
-        x = $jscomp$destructuring$var0.next().value;
-        y = $jscomp$destructuring$var0.next().value;
+        try {
+          var $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+          x = $jscomp$destructuring$var1.value;
+          $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+          y = $jscomp$destructuring$var1.value;
+        } finally {
+          $jscomp.iteratorClose($jscomp$destructuring$var0, $jscomp$destructuring$var1);
+        }
         """);
 
     test(
@@ -602,13 +627,81 @@ public class Es6RewriteDestructuringTest extends CompilerTestCase {
         var a;
         var b;
         var $jscomp$destructuring$var0 = (0, $jscomp.makeIterator)(c());
-        a = $jscomp$destructuring$var0.next().value;
-        b = $jscomp$destructuring$var0.next().value;
+        try {
+          var $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+          a = $jscomp$destructuring$var1.value;
+          $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+          b = $jscomp$destructuring$var1.value;
+        } finally {
+          $jscomp.iteratorClose($jscomp$destructuring$var0, $jscomp$destructuring$var1);
+        }
         var x;
         var y;
-        var $jscomp$destructuring$var1 = (0, $jscomp.makeIterator)(z());
-        x = $jscomp$destructuring$var1.next().value;
-        y = $jscomp$destructuring$var1.next().value;
+        var $jscomp$destructuring$var2 = (0, $jscomp.makeIterator)(z());
+        try {
+          var $jscomp$destructuring$var3 = $jscomp$destructuring$var2.next();
+          x = $jscomp$destructuring$var3.value;
+          $jscomp$destructuring$var3 = $jscomp$destructuring$var2.next();
+          y = $jscomp$destructuring$var3.value;
+        } finally {
+          $jscomp.iteratorClose($jscomp$destructuring$var2, $jscomp$destructuring$var3);
+        }
+        """);
+  }
+
+  @Test
+  public void testArrayDestructuring_empty() {
+    test(
+        "var [] = foo();",
+        """
+        var $jscomp$destructuring$var0 = (0, $jscomp.makeIterator)(foo());
+        try {
+          var $jscomp$destructuring$var1 = {};
+        } finally {
+          $jscomp.iteratorClose($jscomp$destructuring$var0, $jscomp$destructuring$var1);
+        }
+        """);
+  }
+
+  @Test
+  public void testArrayDestructuring_constStubDeclaredBeforeTryFinally() {
+    test(
+        "function f(it) { const [a] = it; return a; }",
+        """
+        function f(it) {
+          let a;
+          var $jscomp$destructuring$var0 = (0, $jscomp.makeIterator)(it);
+          try {
+            var $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+            a = $jscomp$destructuring$var1.value;
+          } finally {
+            $jscomp.iteratorClose($jscomp$destructuring$var0, $jscomp$destructuring$var1);
+          }
+          return a;
+        }
+        """);
+  }
+
+  @Test
+  public void testArrayDestructuring_defaultValueCanReadEarlierSiblingBinding() {
+    test(
+        "function f(it) { const [a, b = a] = it; return [a, b]; }",
+        """
+        function f(it) {
+          let a;
+          let b;
+          var $jscomp$destructuring$var0 = (0, $jscomp.makeIterator)(it);
+          try {
+            var $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+            a = $jscomp$destructuring$var1.value;
+            $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+            var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.value;
+            b = $jscomp$destructuring$var2 === void 0 ? a : $jscomp$destructuring$var2;
+          } finally {
+            $jscomp.iteratorClose($jscomp$destructuring$var0, $jscomp$destructuring$var1);
+          }
+          return [a, b];
+        }
         """);
   }
 
@@ -618,22 +711,32 @@ public class Es6RewriteDestructuringTest extends CompilerTestCase {
         "var a; [a=1] = b();",
         """
         var a;
-        var $jscomp$destructuring$var0 = (0, $jscomp.makeIterator)(b())
-        var $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next().value
-        a = ($jscomp$destructuring$var1 === void 0) ?
-            1 :
-            $jscomp$destructuring$var1;
+        var $jscomp$destructuring$var0 = (0, $jscomp.makeIterator)(b());
+        try {
+          var $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+          var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.value;
+          a = ($jscomp$destructuring$var2 === void 0) ?
+              1 :
+              $jscomp$destructuring$var2;
+        } finally {
+          $jscomp.iteratorClose($jscomp$destructuring$var0, $jscomp$destructuring$var1);
+        }
         """);
 
     test(
         "var [a=1] = b();",
         """
         var a;
-        var $jscomp$destructuring$var0 = (0, $jscomp.makeIterator)(b())
-        var $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next().value
-        a = ($jscomp$destructuring$var1 === void 0) ?
-            1 :
-            $jscomp$destructuring$var1;
+        var $jscomp$destructuring$var0 = (0, $jscomp.makeIterator)(b());
+        try {
+          var $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+          var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.value;
+          a = ($jscomp$destructuring$var2 === void 0) ?
+              1 :
+              $jscomp$destructuring$var2;
+        } finally {
+          $jscomp.iteratorClose($jscomp$destructuring$var0, $jscomp$destructuring$var1);
+        }
         """);
 
     test(
@@ -643,12 +746,19 @@ public class Es6RewriteDestructuringTest extends CompilerTestCase {
         var b;
         var c;
         var $jscomp$destructuring$var0=(0, $jscomp.makeIterator)(d());
-        a = $jscomp$destructuring$var0.next().value;
-        var $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next().value;
-        b = ($jscomp$destructuring$var1 === void 0) ?
-            1 :
-            $jscomp$destructuring$var1;
-        c=$jscomp$destructuring$var0.next().value
+        try {
+          var $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+          a = $jscomp$destructuring$var1.value;
+          $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+          var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.value;
+          b = ($jscomp$destructuring$var2 === void 0) ?
+              1 :
+              $jscomp$destructuring$var2;
+          $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+          c = $jscomp$destructuring$var1.value;
+        } finally {
+          $jscomp.iteratorClose($jscomp$destructuring$var0, $jscomp$destructuring$var1);
+        }
         """);
 
     test(
@@ -657,12 +767,22 @@ public class Es6RewriteDestructuringTest extends CompilerTestCase {
             """
             var a;
             var $jscomp$destructuring$var0 = (0, $jscomp.makeIterator)([]);
-            var $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next().value;
-            var $jscomp$destructuring$var2 = (0, $jscomp.makeIterator)(
-                $jscomp$destructuring$var1 === void 0
-                    ? ['b']
-                    : $jscomp$destructuring$var1);
-            a = $jscomp$destructuring$var2.next().value
+            try {
+              var $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+              var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.value;
+              var $jscomp$destructuring$var3 = (0, $jscomp.makeIterator)(
+                  $jscomp$destructuring$var2 === void 0
+                      ? ['b']
+                      : $jscomp$destructuring$var2);
+              try {
+                var $jscomp$destructuring$var4 = $jscomp$destructuring$var3.next();
+                a = $jscomp$destructuring$var4.value;
+              } finally {
+                $jscomp.iteratorClose($jscomp$destructuring$var3, $jscomp$destructuring$var4);
+              }
+            } finally {
+              $jscomp.iteratorClose($jscomp$destructuring$var0, $jscomp$destructuring$var1);
+            }
             """));
   }
 
@@ -674,8 +794,14 @@ public class Es6RewriteDestructuringTest extends CompilerTestCase {
         function f($jscomp$destructuring$var0) {
           var x; var y;
           var $jscomp$destructuring$var1 = (0, $jscomp.makeIterator)($jscomp$destructuring$var0);
-          x = $jscomp$destructuring$var1.next().value;
-          y = $jscomp$destructuring$var1.next().value;
+          try {
+            var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+            x = $jscomp$destructuring$var2.value;
+            $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+            y = $jscomp$destructuring$var2.value;
+          } finally {
+            $jscomp.iteratorClose($jscomp$destructuring$var1, $jscomp$destructuring$var2);
+          }
           use(x);
           use(y);
         }
@@ -687,9 +813,15 @@ public class Es6RewriteDestructuringTest extends CompilerTestCase {
         function f($jscomp$destructuring$var0) {
           var x; var y;
           var $jscomp$destructuring$var1 = (0, $jscomp.makeIterator)($jscomp$destructuring$var0);
-          x = $jscomp$destructuring$var1.next().value;
-          $jscomp$destructuring$var1.next();
-          y = $jscomp$destructuring$var1.next().value;
+          try {
+            var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+            x = $jscomp$destructuring$var2.value;
+            $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+            $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+            y = $jscomp$destructuring$var2.value;
+          } finally {
+            $jscomp.iteratorClose($jscomp$destructuring$var1, $jscomp$destructuring$var2);
+          }
           use(x);
           use(y);
         }
@@ -704,14 +836,24 @@ public class Es6RewriteDestructuringTest extends CompilerTestCase {
         var z = 1;
         var a;
         var $jscomp$destructuring$var0 = (0, $jscomp.makeIterator)(foo());
-        var $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next().value;
-        a = $jscomp$destructuring$var1 === void 0 ?
-            'default' : $jscomp$destructuring$var1;
+        try {
+          var $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+          var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.value;
+          a = $jscomp$destructuring$var2 === void 0 ?
+              'default' : $jscomp$destructuring$var2;
+        } finally {
+          $jscomp.iteratorClose($jscomp$destructuring$var0, $jscomp$destructuring$var1);
+        }
 
         var x = 0;
         var c;
-        var $jscomp$destructuring$var2 = (0, $jscomp.makeIterator)(bar());
-        c = $jscomp$destructuring$var2.next().value;
+        var $jscomp$destructuring$var3 = (0, $jscomp.makeIterator)(bar());
+        try {
+          var $jscomp$destructuring$var4 = $jscomp$destructuring$var3.next();
+          c = $jscomp$destructuring$var4.value;
+        } finally {
+          $jscomp.iteratorClose($jscomp$destructuring$var3, $jscomp$destructuring$var4);
+        }
 
         A: B: for (; true; c++) {}
         """);
@@ -724,14 +866,26 @@ public class Es6RewriteDestructuringTest extends CompilerTestCase {
         """
         {
           const z = 1;
+          let a;
           var $jscomp$destructuring$var0 = (0, $jscomp.makeIterator)(foo());
-          var $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next().value;
-          const a = $jscomp$destructuring$var1 === void 0 ?
-              'default' : $jscomp$destructuring$var1;
+          try {
+            var $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+            var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.value;
+            a = $jscomp$destructuring$var2 === void 0 ?
+                'default' : $jscomp$destructuring$var2;
+          } finally {
+            $jscomp.iteratorClose($jscomp$destructuring$var0, $jscomp$destructuring$var1);
+          }
           {
             const x = 0;
-            var $jscomp$destructuring$var2 = (0, $jscomp.makeIterator)(bar());
-            const c = $jscomp$destructuring$var2.next().value;
+            let c;
+            var $jscomp$destructuring$var3 = (0, $jscomp.makeIterator)(bar());
+            try {
+              var $jscomp$destructuring$var4 = $jscomp$destructuring$var3.next();
+              c = $jscomp$destructuring$var4.value;
+            } finally {
+              $jscomp.iteratorClose($jscomp$destructuring$var3, $jscomp$destructuring$var4);
+            }
             A: B: for (; true; c++) {}
           }
         }
@@ -748,19 +902,28 @@ public class Es6RewriteDestructuringTest extends CompilerTestCase {
                    $jscomp$destructuring$var0$unused = ($jscomp$destructuring$var1 => {
                      var $jscomp$destructuring$var2 =
                          (0, $jscomp.makeIterator)($jscomp$destructuring$var1);
-                     var $jscomp$destructuring$var3 =
-                         $jscomp$destructuring$var2.next().value;
-                     a = $jscomp$destructuring$var3 === void 0 ?
-                         'default' :
-                         $jscomp$destructuring$var3;
+                     try {
+                       var $jscomp$destructuring$var3 = $jscomp$destructuring$var2.next();
+                       var $jscomp$destructuring$var4 = $jscomp$destructuring$var3.value;
+                       a = $jscomp$destructuring$var4 === void 0 ?
+                           'default' :
+                           $jscomp$destructuring$var4;
+                     } finally {
+                       $jscomp.iteratorClose($jscomp$destructuring$var2, $jscomp$destructuring$var3);
+                     }
                      return $jscomp$destructuring$var1;
                    })(foo()),
                    x = 0, c,
-                   $jscomp$destructuring$var4$unused = ($jscomp$destructuring$var5 => {
-                     var $jscomp$destructuring$var6 =
-                         (0, $jscomp.makeIterator)($jscomp$destructuring$var5);
-                     c = $jscomp$destructuring$var6.next().value;
-                     return $jscomp$destructuring$var5;
+                   $jscomp$destructuring$var5$unused = ($jscomp$destructuring$var6 => {
+                     var $jscomp$destructuring$var7 =
+                         (0, $jscomp.makeIterator)($jscomp$destructuring$var6);
+                     try {
+                       var $jscomp$destructuring$var8 = $jscomp$destructuring$var7.next();
+                       c = $jscomp$destructuring$var8.value;
+                     } finally {
+                       $jscomp.iteratorClose($jscomp$destructuring$var7, $jscomp$destructuring$var8);
+                     }
+                     return $jscomp$destructuring$var6;
                    })(bar());
                    true; c++) {}
         """);
@@ -858,8 +1021,14 @@ function f(first, ...$jscomp$destructuring$var0) {
           var x;
           var y;
           var $jscomp$destructuring$var0 = (0, $jscomp.makeIterator)(arguments);
-          x = $jscomp$destructuring$var0.next().value;
-          y = $jscomp$destructuring$var0.next().value;
+          try {
+            var $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+            x = $jscomp$destructuring$var1.value;
+            $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+            y = $jscomp$destructuring$var1.value;
+          } finally {
+            $jscomp.iteratorClose($jscomp$destructuring$var0, $jscomp$destructuring$var1);
+          }
         }
         """);
   }
@@ -873,10 +1042,16 @@ function f(first, ...$jscomp$destructuring$var0) {
         var b;
         var c;
         var $jscomp$destructuring$var0 = (0, $jscomp.makeIterator)(foo());
-        a = $jscomp$destructuring$var0.next().value;
-        var $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next().value;
-        b = $jscomp$destructuring$var1.b;
-        c = $jscomp$destructuring$var1.c
+        try {
+          var $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+          a = $jscomp$destructuring$var1.value;
+          $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+          var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.value;
+          b = $jscomp$destructuring$var2.b;
+          c = $jscomp$destructuring$var2.c;
+        } finally {
+          $jscomp.iteratorClose($jscomp$destructuring$var0, $jscomp$destructuring$var1);
+        }
         """);
 
     test(
@@ -888,8 +1063,14 @@ function f(first, ...$jscomp$destructuring$var0) {
         var $jscomp$destructuring$var0 = foo();
         a = $jscomp$destructuring$var0.a;
         var $jscomp$destructuring$var1 = (0, $jscomp.makeIterator)($jscomp$destructuring$var0.b);
-        c = $jscomp$destructuring$var1.next().value;
-        d = $jscomp$destructuring$var1.next().value
+        try {
+          var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+          c = $jscomp$destructuring$var2.value;
+          $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+          d = $jscomp$destructuring$var2.value;
+        } finally {
+          $jscomp.iteratorClose($jscomp$destructuring$var1, $jscomp$destructuring$var2);
+        }
         """);
   }
 
@@ -914,9 +1095,15 @@ function f(first, ...$jscomp$destructuring$var0) {
         expected(
             """
             for (const $jscomp$destructuring$var0 of []) {
+              let x;
               var $jscomp$destructuring$var1 =
                   (0, $jscomp.makeIterator)($jscomp$destructuring$var0);
-              const x = $jscomp$destructuring$var1.next().value;
+              try {
+                var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+                x = $jscomp$destructuring$var2.value;
+              } finally {
+                $jscomp.iteratorClose($jscomp$destructuring$var1, $jscomp$destructuring$var2);
+              }
               {
                 const y = 0;
               }
@@ -931,9 +1118,15 @@ function f(first, ...$jscomp$destructuring$var0) {
         expected(
             """
             for (const $jscomp$destructuring$var0 in {}) {
+              let x;
               var $jscomp$destructuring$var1 =
                   (0, $jscomp.makeIterator)($jscomp$destructuring$var0);
-              const x = $jscomp$destructuring$var1.next().value;
+              try {
+                var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+                x = $jscomp$destructuring$var2.value;
+              } finally {
+                $jscomp.iteratorClose($jscomp$destructuring$var1, $jscomp$destructuring$var2);
+              }
               {
                 const y = 0;
               }
@@ -1180,8 +1373,14 @@ function f(first, ...$jscomp$destructuring$var0) {
             x = ($jscomp$destructuring$var0 => {
               var $jscomp$destructuring$var1 =
                   (0, $jscomp.makeIterator)($jscomp$destructuring$var0);
-              a = $jscomp$destructuring$var1.next().value;
-              b = $jscomp$destructuring$var1.next().value;
+              try {
+                var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+                a = $jscomp$destructuring$var2.value;
+                $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+                b = $jscomp$destructuring$var2.value;
+              } finally {
+                $jscomp.iteratorClose($jscomp$destructuring$var1, $jscomp$destructuring$var2);
+              }
               return $jscomp$destructuring$var0;
             })([1, 2]);
             """));
@@ -1204,8 +1403,14 @@ function f(first, ...$jscomp$destructuring$var0) {
               x = ($jscomp$destructuring$var0 => {
                 var $jscomp$destructuring$var1 =
                     (0, $jscomp.makeIterator)($jscomp$destructuring$var0);
-                a = $jscomp$destructuring$var1.next().value;
-                b = $jscomp$destructuring$var1.next().value;
+                try {
+                  var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+                  a = $jscomp$destructuring$var2.value;
+                  $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+                  b = $jscomp$destructuring$var2.value;
+                } finally {
+                  $jscomp.iteratorClose($jscomp$destructuring$var1, $jscomp$destructuring$var2);
+                }
                 return $jscomp$destructuring$var0;
               })([1, 2]);
             };
@@ -1225,8 +1430,13 @@ function f(first, ...$jscomp$destructuring$var0) {
             for (;; ($jscomp$destructuring$var0 => {
                   var $jscomp$destructuring$var1 =
                       (0, $jscomp.makeIterator)($jscomp$destructuring$var0);
-                  $jscomp$destructuring$var1.next();
-                  prefix = $jscomp$destructuring$var1.next().value;
+                  try {
+                    var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+                    $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+                    prefix = $jscomp$destructuring$var2.value;
+                  } finally {
+                    $jscomp.iteratorClose($jscomp$destructuring$var1, $jscomp$destructuring$var2);
+                  }
                   return $jscomp$destructuring$var0;
                 })(/\\.?([^.]+)$/.exec(prefix))) {
             }
@@ -1246,8 +1456,13 @@ function f(first, ...$jscomp$destructuring$var0) {
             for (;; ($jscomp$destructuring$var0 => {
                   var $jscomp$destructuring$var1 =
                       (0, $jscomp.makeIterator)($jscomp$destructuring$var0);
-                  $jscomp$destructuring$var1.next();
-                  prefix = $jscomp$destructuring$var1.next().value;
+                  try {
+                    var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+                    $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+                    prefix = $jscomp$destructuring$var2.value;
+                  } finally {
+                    $jscomp.iteratorClose($jscomp$destructuring$var1, $jscomp$destructuring$var2);
+                  }
                   return $jscomp$destructuring$var0;
                 })(/\\.?([^.]+)$/.exec(prefix))) {
               console.log(prefix);
@@ -1268,7 +1483,12 @@ function f(first, ...$jscomp$destructuring$var0) {
             for (; x < 3; (($jscomp$destructuring$var0) => {
                var $jscomp$destructuring$var1 =
                    (0, $jscomp.makeIterator)($jscomp$destructuring$var0);
-               x = $jscomp$destructuring$var1.next().value;
+               try {
+                 var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+                 x = $jscomp$destructuring$var2.value;
+               } finally {
+                 $jscomp.iteratorClose($jscomp$destructuring$var1, $jscomp$destructuring$var2);
+               }
                return $jscomp$destructuring$var0;
              })([3, 4])){
             console.log(x);
@@ -1334,9 +1554,19 @@ function f(first, ...$jscomp$destructuring$var0) {
             """
             var x;
             var $jscomp$destructuring$var0 = (0, $jscomp.makeIterator)([[1]]);
-            var $jscomp$destructuring$var1 =
-            (0, $jscomp.makeIterator)($jscomp$destructuring$var0.next().value);
-            x = $jscomp$destructuring$var1.next().value;
+            try {
+              var $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+              var $jscomp$destructuring$var2 =
+                  (0, $jscomp.makeIterator)($jscomp$destructuring$var1.value);
+              try {
+                var $jscomp$destructuring$var3 = $jscomp$destructuring$var2.next();
+                x = $jscomp$destructuring$var3.value;
+              } finally {
+                $jscomp.iteratorClose($jscomp$destructuring$var2, $jscomp$destructuring$var3);
+              }
+            } finally {
+              $jscomp.iteratorClose($jscomp$destructuring$var0, $jscomp$destructuring$var1);
+            }
             """));
 
     test(
@@ -1347,13 +1577,30 @@ function f(first, ...$jscomp$destructuring$var0) {
             var y;
             var z;
             var $jscomp$destructuring$var0 = (0, $jscomp.makeIterator)([[1,2],[3]]);
-            var $jscomp$destructuring$var1 =
-            (0, $jscomp.makeIterator)($jscomp$destructuring$var0.next().value);
-            x = $jscomp$destructuring$var1.next().value;
-            y = $jscomp$destructuring$var1.next().value;
-            var $jscomp$destructuring$var2 =
-            (0, $jscomp.makeIterator)($jscomp$destructuring$var0.next().value);
-            z = $jscomp$destructuring$var2.next().value;
+            try {
+              var $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+              var $jscomp$destructuring$var2 =
+                  (0, $jscomp.makeIterator)($jscomp$destructuring$var1.value);
+              try {
+                var $jscomp$destructuring$var3 = $jscomp$destructuring$var2.next();
+                x = $jscomp$destructuring$var3.value;
+                $jscomp$destructuring$var3 = $jscomp$destructuring$var2.next();
+                y = $jscomp$destructuring$var3.value;
+              } finally {
+                $jscomp.iteratorClose($jscomp$destructuring$var2, $jscomp$destructuring$var3);
+              }
+              $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+              var $jscomp$destructuring$var4 =
+                  (0, $jscomp.makeIterator)($jscomp$destructuring$var1.value);
+              try {
+                var $jscomp$destructuring$var5 = $jscomp$destructuring$var4.next();
+                z = $jscomp$destructuring$var5.value;
+              } finally {
+                $jscomp.iteratorClose($jscomp$destructuring$var4, $jscomp$destructuring$var5);
+              }
+            } finally {
+              $jscomp.iteratorClose($jscomp$destructuring$var0, $jscomp$destructuring$var1);
+            }
             """));
 
     test(
@@ -1364,11 +1611,23 @@ function f(first, ...$jscomp$destructuring$var0) {
             var y;
             var z;
             var $jscomp$destructuring$var0 = (0, $jscomp.makeIterator)([[1,2],3]);
-            var $jscomp$destructuring$var1 =
-            (0, $jscomp.makeIterator)($jscomp$destructuring$var0.next().value);
-            x = $jscomp$destructuring$var1.next().value;
-            y = $jscomp$destructuring$var1.next().value;
-            z = $jscomp$destructuring$var0.next().value;
+            try {
+              var $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+              var $jscomp$destructuring$var2 =
+                  (0, $jscomp.makeIterator)($jscomp$destructuring$var1.value);
+              try {
+                var $jscomp$destructuring$var3 = $jscomp$destructuring$var2.next();
+                x = $jscomp$destructuring$var3.value;
+                $jscomp$destructuring$var3 = $jscomp$destructuring$var2.next();
+                y = $jscomp$destructuring$var3.value;
+              } finally {
+                $jscomp.iteratorClose($jscomp$destructuring$var2, $jscomp$destructuring$var3);
+              }
+              $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+              z = $jscomp$destructuring$var1.value;
+            } finally {
+              $jscomp.iteratorClose($jscomp$destructuring$var0, $jscomp$destructuring$var1);
+            }
             """));
   }
 
@@ -1386,8 +1645,14 @@ function f(first, ...$jscomp$destructuring$var0) {
         try {
           throw [];
         } catch ($jscomp$destructuring$var0) {
+           let x;
            var $jscomp$destructuring$var1 = (0, $jscomp.makeIterator)($jscomp$destructuring$var0);
-           let x = $jscomp$destructuring$var1.next().value;
+           try {
+             var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+             x = $jscomp$destructuring$var2.value;
+           } finally {
+             $jscomp.iteratorClose($jscomp$destructuring$var1, $jscomp$destructuring$var2);
+           }
         }
         """);
 
@@ -1403,10 +1668,21 @@ function f(first, ...$jscomp$destructuring$var0) {
         try {
           throw [[]];
         } catch ($jscomp$destructuring$var0) {
+           let x;
            var $jscomp$destructuring$var1 = (0, $jscomp.makeIterator)($jscomp$destructuring$var0);
-           var $jscomp$destructuring$var2 =
-        (0, $jscomp.makeIterator)($jscomp$destructuring$var1.next().value);
-           let x = $jscomp$destructuring$var2.next().value;
+           try {
+             var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+             var $jscomp$destructuring$var3 =
+                 (0, $jscomp.makeIterator)($jscomp$destructuring$var2.value);
+             try {
+               var $jscomp$destructuring$var4 = $jscomp$destructuring$var3.next();
+               x = $jscomp$destructuring$var4.value;
+             } finally {
+               $jscomp.iteratorClose($jscomp$destructuring$var3, $jscomp$destructuring$var4);
+             }
+           } finally {
+             $jscomp.iteratorClose($jscomp$destructuring$var1, $jscomp$destructuring$var2);
+           }
         }
         """);
   }
@@ -1735,7 +2011,12 @@ function f(first, ...$jscomp$destructuring$var0) {
         for (let a = 0, b = ($jscomp$destructuring$var0 => {
                           var $jscomp$destructuring$var1 =
                               (0, $jscomp.makeIterator)($jscomp$destructuring$var0);
-                          z = $jscomp$destructuring$var1.next().value;
+                          try {
+                            var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+                            z = $jscomp$destructuring$var2.value;
+                          } finally {
+                            $jscomp.iteratorClose($jscomp$destructuring$var1, $jscomp$destructuring$var2);
+                          }
                           return $jscomp$destructuring$var0;
                         })(y);
              ;) {
@@ -1756,7 +2037,12 @@ function f(first, ...$jscomp$destructuring$var0) {
           for (let a = 0, b = ($jscomp$destructuring$var0 => {
                             var $jscomp$destructuring$var1 =
                                 (0, $jscomp.makeIterator)($jscomp$destructuring$var0);
-                            z = $jscomp$destructuring$var1.next().value;
+                            try {
+                              var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+                              z = $jscomp$destructuring$var2.value;
+                            } finally {
+                              $jscomp.iteratorClose($jscomp$destructuring$var1, $jscomp$destructuring$var2);
+                            }
                             return $jscomp$destructuring$var0;
                           })(yield y);
                ;) {
@@ -1775,7 +2061,12 @@ function f(first, ...$jscomp$destructuring$var0) {
           for (let a = 0, b = ($jscomp$destructuring$var0 => {
                             var $jscomp$destructuring$var1 =
                                 (0, $jscomp.makeIterator)($jscomp$destructuring$var0);
-                            z = $jscomp$destructuring$var1.next().value;
+                            try {
+                              var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next();
+                              z = $jscomp$destructuring$var2.value;
+                            } finally {
+                              $jscomp.iteratorClose($jscomp$destructuring$var1, $jscomp$destructuring$var2);
+                            }
                             return $jscomp$destructuring$var0;
                           })(await y());
                ;) {
@@ -2169,18 +2460,33 @@ function f(first, ...$jscomp$destructuring$var0) {
         """
         var a;
         var $jscomp$destructuring$var0 = (0, $jscomp.makeIterator)(foo());
-        a = $jscomp$destructuring$var0.next().value;
+        try {
+          var $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+          a = $jscomp$destructuring$var1.value;
+        } finally {
+          $jscomp.iteratorClose($jscomp$destructuring$var0, $jscomp$destructuring$var1);
+        }
         // var [{b}] = foo();
         var b;
-        var $jscomp$destructuring$var1 = (0, $jscomp.makeIterator)(foo());
-        var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.next().value;
-        b = $jscomp$destructuring$var2.b;
+        var $jscomp$destructuring$var2 = (0, $jscomp.makeIterator)(foo());
+        try {
+          var $jscomp$destructuring$var3 = $jscomp$destructuring$var2.next();
+          var $jscomp$destructuring$var4 = $jscomp$destructuring$var3.value;
+          b = $jscomp$destructuring$var4.b;
+        } finally {
+          $jscomp.iteratorClose($jscomp$destructuring$var2, $jscomp$destructuring$var3);
+        }
         // var [{...c}] = foo();
         var c;
-        var $jscomp$destructuring$var3 = (0, $jscomp.makeIterator)(foo());
-        var $jscomp$destructuring$var4 = $jscomp$destructuring$var3.next().value;
-        var $jscomp$destructuring$var5 = (0, $jscomp.assign)({},$jscomp$destructuring$var4);
-        c = $jscomp$destructuring$var5
+        var $jscomp$destructuring$var5 = (0, $jscomp.makeIterator)(foo());
+        try {
+          var $jscomp$destructuring$var6 = $jscomp$destructuring$var5.next();
+          var $jscomp$destructuring$var7 = $jscomp$destructuring$var6.value;
+          var $jscomp$destructuring$var8 = (0, $jscomp.assign)({},$jscomp$destructuring$var7);
+          c = $jscomp$destructuring$var8;
+        } finally {
+          $jscomp.iteratorClose($jscomp$destructuring$var5, $jscomp$destructuring$var6);
+        }
         """);
   }
 
@@ -2228,9 +2534,14 @@ function f(first, ...$jscomp$destructuring$var0) {
         // var [{...c}] = foo();
         var c;
         var $jscomp$destructuring$var0 = (0, $jscomp.makeIterator)(foo());
-        var $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next().value;
-        var $jscomp$destructuring$var2 = (0, $jscomp.assign)({},$jscomp$destructuring$var1);
-        c = $jscomp$destructuring$var2
+        try {
+          var $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+          var $jscomp$destructuring$var2 = $jscomp$destructuring$var1.value;
+          var $jscomp$destructuring$var3 = (0, $jscomp.assign)({},$jscomp$destructuring$var2);
+          c = $jscomp$destructuring$var3;
+        } finally {
+          $jscomp.iteratorClose($jscomp$destructuring$var0, $jscomp$destructuring$var1);
+        }
         """);
   }
 
@@ -2279,8 +2590,14 @@ function f(first, ...$jscomp$destructuring$var0) {
         expected(
             """
             function takesIterable(iterableVar) {
+              let a;
               var $jscomp$destructuring$var0 = (0, $jscomp.makeIterator)(iterableVar);
-              const a = $jscomp$destructuring$var0.next().value;
+              try {
+                var $jscomp$destructuring$var1 = $jscomp$destructuring$var0.next();
+                a = $jscomp$destructuring$var1.value;
+              } finally {
+                $jscomp.iteratorClose($jscomp$destructuring$var0, $jscomp$destructuring$var1);
+              }
             }
             """));
 
@@ -2293,17 +2610,20 @@ function f(first, ...$jscomp$destructuring$var0) {
         .hasColorThat()
         .isEqualTo(lastCompiler.getColorRegistry().get(StandardColors.ITERATOR_ID));
 
-    // `a` is a number
-    Node aName = getNodeMatchingQName(lastCompiler.getJsRoot(), "a");
-    assertNode(aName).hasColorThat().isEqualTo(StandardColors.NUMBER);
+    // `a` is a number, both at its `let a;` stub and at `a = ...value` below
+    ImmutableList<Node> aNames = getAllNodesMatchingQName(lastCompiler.getJsRoot(), "a");
+    assertThat(aNames).hasSize(2);
+    for (Node aName : aNames) {
+      assertNode(aName).hasColorThat().isEqualTo(StandardColors.NUMBER);
+    }
 
-    // `$jscomp$destructuring$var0.next().value` is a number
-    Node destructuringVarNextDotValue = aName.getOnlyChild();
-    assertNode(destructuringVarNextDotValue).hasColorThat().isEqualTo(StandardColors.NUMBER);
+    // `a = $jscomp$destructuring$var1.value` is a number
+    Node destructuringVarValue = aNames.get(1).getNext();
+    assertNode(destructuringVarValue).hasColorThat().isEqualTo(StandardColors.NUMBER);
 
-    // `$jscomp$destructuring$var0.next()` is an IIterableResult<number>
-    Node destructuringVarNextCall = destructuringVarNextDotValue.getFirstChild();
-    assertNode(destructuringVarNextCall).hasColorThat().isEqualTo(StandardColors.UNKNOWN);
+    // `$jscomp$destructuring$var1` is an IIterableResult<number>
+    Node destructuringVar1 = destructuringVarValue.getFirstChild();
+    assertNode(destructuringVar1).hasColorThat().isEqualTo(StandardColors.UNKNOWN);
   }
 
   @Test

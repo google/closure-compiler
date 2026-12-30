@@ -84,14 +84,22 @@ public class InjectTranspilationRuntimeLibrariesTest {
   @Test
   public void testMakeIteratorAndAssignInjectedForObjectPatternRest() {
     ImmutableSet<String> injected = parseAndRunInjectionPass("const {a, ...rest} = something();");
-    assertThat(injected).containsExactly("es6/util/makeiterator", "es6/util/assign");
+    assertThat(injected)
+        .containsExactly("es6/util/makeiterator", "es6/util/assign", "es6/util/iteratorclose");
   }
 
   @Test
   public void testMakeIteratorAndAssignInjectedForObjectPatternRest_es6Out_doesNotInjectAssign() {
     languageOut = LanguageMode.ECMASCRIPT_2015;
     ImmutableSet<String> injected = parseAndRunInjectionPass("const {a, ...rest} = something();");
-    assertThat(injected).containsExactly("es6/util/makeiterator");
+    assertThat(injected).containsExactly("es6/util/makeiterator", "es6/util/iteratorclose");
+  }
+
+  @Test
+  public void testObjectPatternRest_assumeIteratorCloseIsNotNeeded_doesNotInjectIteratorClose() {
+    assumeForOfIteratorCloseIsNotNeeded = true;
+    ImmutableSet<String> injected = parseAndRunInjectionPass("const {a, ...rest} = something();");
+    assertThat(injected).containsExactly("es6/util/makeiterator", "es6/util/assign");
   }
 
   @Test
@@ -126,6 +134,14 @@ public class InjectTranspilationRuntimeLibrariesTest {
   public void testArrayPattern_injectsMakeIterator() {
     ImmutableSet<String> injected = parseAndRunInjectionPass("var [a] = [];");
 
+    assertThat(injected).containsExactly("es6/util/makeiterator", "es6/util/iteratorclose");
+  }
+
+  @Test
+  public void testArrayPattern_assumeIteratorCloseIsNotNeeded_doesNotInjectIteratorClose() {
+    assumeForOfIteratorCloseIsNotNeeded = true;
+    ImmutableSet<String> injected = parseAndRunInjectionPass("var [a] = [];");
+
     assertThat(injected).containsExactly("es6/util/makeiterator");
   }
 
@@ -140,7 +156,9 @@ public class InjectTranspilationRuntimeLibrariesTest {
   public void testArrayPatternRest_injectsArrayFromIterator() {
     ImmutableSet<String> injected = parseAndRunInjectionPass("var [...a] = [];");
 
-    assertThat(injected).containsExactly("es6/util/makeiterator", "es6/util/arrayfromiterator");
+    assertThat(injected)
+        .containsExactly(
+            "es6/util/makeiterator", "es6/util/arrayfromiterator", "es6/util/iteratorclose");
   }
 
   @Test

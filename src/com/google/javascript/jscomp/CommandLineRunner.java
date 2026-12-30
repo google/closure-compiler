@@ -915,9 +915,10 @@ public class CommandLineRunner extends AbstractCommandLineRunner<Compiler, Compi
         handler = BooleanOptionHandler.class,
         usage =
             "Assume that code does not depend on an iterator's return() method being called when a"
-                + " for-of loop exits early (via break, return or throw). When transpiling for-of"
-                + " loops, this omits the try/finally that closes the iterator, reducing code"
-                + " size.")
+                + " for-of loop exits early (via break, return or throw), or when an array"
+                + " destructuring pattern doesn't consume the whole iterable it destructures."
+                + " When transpiling, this omits the try/finally that closes the iterator,"
+                + " reducing code size.")
     private boolean assumeForOfIteratorCloseIsNotNeeded = false;
 
     @Option(

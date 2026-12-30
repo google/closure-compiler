@@ -105,8 +105,11 @@ public final class InjectTranspilationRuntimeLibraries implements CompilerPass {
       runtimeLibs.injectLibForField("$jscomp.makeIterator");
     }
 
-    if (mustBeCompiledAway.contains(Feature.FOR_OF)
+    if ((mustBeCompiledAway.contains(Feature.FOR_OF)
+            || mustBeCompiledAway.contains(Feature.ARRAY_DESTRUCTURING)
+            || mustBeCompiledAway.contains(Feature.OBJECT_PATTERN_REST))
         && !compiler.getOptions().getAssumeForOfIteratorCloseIsNotNeeded()) {
+      // Also injects for rest-ending and bare-object-rest patterns that never need it; dropped at ADVANCED.
       runtimeLibs.injectLibForField("$jscomp.iteratorClose");
     }
 
