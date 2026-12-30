@@ -46,7 +46,19 @@ $jscomp.reflectGet =
      * @suppress {reportUnknownTypes}
      */
     function(target, propertyKey, opt_receiver) {
-      if (arguments.length <= 2) {
+      // Per ECMA-262 Reflect.get: a non-Object target throws a TypeError,
+      // rather than being boxed (as target[propertyKey] would) or silently
+      // yielding undefined from the descriptor walk below.
+      if (target == null ||
+          (typeof target !== 'object' && typeof target !== 'function')) {
+        throw new TypeError('Reflect.get called on non-object');
+      }
+      if (arguments.length <= 2 || opt_receiver === target) {
+        // Reading through the target itself also preserves Proxy 'get'
+        // traps when the receiver is the target; the descriptor walk
+        // below would bypass them. A distinct receiver cannot be given
+        // to a Proxy trap without native Reflect.get, so that case keeps
+        // the descriptor-walk behaviour.
         return target[propertyKey];
       }
       var property = $jscomp.findDescriptor(target, propertyKey);
