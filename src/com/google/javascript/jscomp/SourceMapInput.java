@@ -60,7 +60,9 @@ public final class SourceMapInput {
             && !consumer.getFile().isEmpty()
             && consumer.getOriginalSources().size() == 1
             && consumer.getOriginalSources().contains(consumer.getFile())
+            && consumer.getOriginalSourcesContent() != null
             && consumer.getOriginalSourcesContent().size() == 1
+            && consumer.getOriginalNames() != null
             && consumer.getOriginalNames().isEmpty()
             && consumer.getLineCount() == -1) {
           consumer = null;

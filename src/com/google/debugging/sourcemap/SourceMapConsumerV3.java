@@ -194,8 +194,8 @@ public final class SourceMapConsumerV3 implements SourceMapConsumer, SourceMappi
     return sourcesContent == null ? null : Arrays.asList(sourcesContent);
   }
 
-  public List<String> getOriginalNames() {
-    return Arrays.asList(names);
+  public @Nullable List<String> getOriginalNames() {
+    return names == null ? null : Arrays.asList(names);
   }
 
   public @Nullable String getFile() {
