@@ -4341,6 +4341,177 @@ public final class PureFunctionIdentifierTest extends CompilerTestCase {
   }
 
   @Test
+  public void testExternWindowStub_impureComputedReassignmentPropagatesToWindowCall() {
+    testSame(
+        externs(
+            """
+            var window;
+            var globalThis;
+            /** @nosideeffects */
+            function pureGlobal() {}
+            /** @nosideeffects */
+            window.pureGlobal;
+            """),
+        srcs(
+            """
+            var g = 0;
+            window['pureGlobal'] = function() { g = 1; };
+            globalThis['pureGlobal'] = function() { g = 2; };
+            window.pureGlobal();
+            """),
+        postcondition(compiler -> assertThat(noSideEffectCalls).isEmpty()));
+  }
+
+  @Test
+  public void testExternWindowStub_pureComputedReassignmentKeepsWindowCallPure() {
+    testSame(
+        externs(
+            """
+            var window;
+            /** @nosideeffects */
+            function pureGlobal() {}
+            /** @nosideeffects */
+            window.pureGlobal;
+            """),
+        srcs(
+            """
+            window['pureGlobal'] = function() {};
+            window.pureGlobal();
+            """),
+        postcondition(
+            compiler ->
+                assertThat(noSideEffectCalls)
+                    .comparingElementsUsing(
+                        JSCompCorrespondences.EQUALITY_WHEN_PARSED_AS_EXPRESSION)
+                    .containsExactly("window.pureGlobal")));
+  }
+
+  @Test
+  public void testExternWindowStub_unknownComputedReassignmentPropagatesToWindowCall() {
+    testSame(
+        externs(
+            """
+            var window;
+            /** @nosideeffects */
+            function pureGlobal() {}
+            /** @nosideeffects */
+            window.pureGlobal;
+            """),
+        srcs(
+            """
+            window['pureGlobal'] = window.unknownFn;
+            window.pureGlobal();
+            """),
+        postcondition(compiler -> assertThat(noSideEffectCalls).isEmpty()));
+  }
+
+  @Test
+  public void testComputedReassignment_impureRhsPoisonsPureMethod() {
+    assertNoPureCalls(
+        """
+        var g = 0;
+        var obj = {pureMethod: function() {}};
+        obj['pureMethod'] = function() { g = 1; };
+        obj.pureMethod();
+        """);
+  }
+
+  @Test
+  public void testExternWindowStub_definePropertyReassignmentPropagatesToWindowCall() {
+    disableTypeCheck();
+    testSame(
+        externs(
+            """
+            var window;
+            /** @nosideeffects */
+            function pureGlobal() {}
+            /** @nosideeffects */
+            window.pureGlobal;
+            """),
+        srcs(
+            """
+            var g = 0;
+            Object.defineProperty(window, 'pureGlobal', {
+              value: function() { g = 1; },
+              configurable: true,
+              writable: true
+            });
+            window.pureGlobal();
+            """),
+        postcondition(compiler -> assertThat(noSideEffectCalls).isEmpty()));
+  }
+
+  @Test
+  public void testExternWindowStub_definePropertiesReassignmentPropagatesToWindowCall() {
+    disableTypeCheck();
+    testSame(
+        externs(
+            """
+            var window;
+            /** @nosideeffects */
+            function pureGlobal() {}
+            /** @nosideeffects */
+            window.pureGlobal;
+            """),
+        srcs(
+            """
+            var g = 0;
+            Object.defineProperties(window, {
+              'pureGlobal': {
+                value: function() { g = 1; },
+                configurable: true,
+                writable: true
+              }
+            });
+            window.pureGlobal();
+            """),
+        postcondition(compiler -> assertThat(noSideEffectCalls).isEmpty()));
+  }
+
+  @Test
+  public void testExternWindowStub_reflectSetReassignmentPropagatesToWindowCall() {
+    disableTypeCheck();
+    testSame(
+        externs(
+            """
+            var window;
+            var Reflect;
+            /** @nosideeffects */
+            function pureGlobal() {}
+            /** @nosideeffects */
+            window.pureGlobal;
+            """),
+        srcs(
+            """
+            var g = 0;
+            Reflect.set(window, 'pureGlobal', function() { g = 1; });
+            window.pureGlobal();
+            """),
+        postcondition(compiler -> assertThat(noSideEffectCalls).isEmpty()));
+  }
+
+  @Test
+  public void testExternWindowStub_quotedObjectAssignReassignmentPropagatesToWindowCall() {
+    disableTypeCheck();
+    testSame(
+        externs(
+            """
+            var window;
+            /** @nosideeffects */
+            function pureGlobal() {}
+            /** @nosideeffects */
+            window.pureGlobal;
+            """),
+        srcs(
+            """
+            var g = 0;
+            Object.assign(window, {'pureGlobal': function() { g = 1; }});
+            window.pureGlobal();
+            """),
+        postcondition(compiler -> assertThat(noSideEffectCalls).isEmpty()));
+  }
+
+  @Test
   public void testExternNonWindowStub_doesNotAliasUnrelatedGlobal() {
     testSame(
         externs(

@@ -3977,6 +3977,42 @@ public final class AdvancedOptimizationsIntegrationTest extends IntegrationTestC
   }
 
   @Test
+  public void testDeclaredGlobalExternsOnWindow_computedReassignedGlobalNotRemoved() {
+    CompilerOptions options = createCompilerOptions();
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    options.setComputeFunctionSideEffects(true);
+    externs =
+        ImmutableList.<SourceFile>builder()
+            .addAll(externs)
+            .add(
+                SourceFile.fromCode(
+                    "extra_externs.js",
+                    """
+                    /**
+                     * @param {*} v
+                     * @return {boolean}
+                     * @nosideeffects
+                     */
+                    function pureGlobal(v) {}
+                    """))
+            .build();
+
+    test(
+        options,
+        """
+        window['pureGlobal'] = function(v) { window['sideEffect'](v); return true; };
+        function f(a) {
+          window.pureGlobal(a);
+        }
+        window['f'] = f;
+        """,
+        """
+        window.pureGlobal = function(a) { window.sideEffect(a); return !0; };
+        window.f = function(a) { window.pureGlobal(a); };
+        """);
+  }
+
+  @Test
   public void testDeadEs5ObjectSpread_eliminatedWhenGettersArePure() {
     CompilerOptions options = createCompilerOptions();
     CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);

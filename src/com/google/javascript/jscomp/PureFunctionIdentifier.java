@@ -132,6 +132,15 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
   private final List<Node> allFunctionCalls = new ArrayList<>();
 
   /**
+   * Property names (with {@link #PROP_NAME_PREFIX}) written through a literal-name form that the
+   * {@code ReferenceMap} does not record as a property reference, such as {@code
+   * Object.defineProperty(obj, 'foo', ...)} or {@code Reflect.set(obj, 'foo', ...)}. The value
+   * being installed is not analyzed, so these names are conservatively treated as impure. Writes
+   * through a non-literal (computed at runtime) name are not tracked here.
+   */
+  private final Set<String> propNamesWithIndirectLiteralWrites = new LinkedHashSet<>();
+
+  /**
    * A graph linking the summary of a function callee to the summaries of its callers.
    *
    * <p>Each node represents an aggregate summary of every function with a particular name. The edge
@@ -195,7 +204,7 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
         !hasProcessed, "PureFunctionIdentifier::process may only be called once per instance.");
     this.hasProcessed = true;
 
-    populateDatastructuresForAnalysisTraversal(references);
+    populateDatastructuresForAnalysisTraversal(references, externs, root);
 
     NodeTraversal.traverse(compiler, externs, new ExternFunctionAnnotationAnalyzer());
     checkState(root.isRoot() || root.isScript(), root);
@@ -488,7 +497,8 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
    * analyzes the bodies of located functions for side-effects. That traversal is separate because
    * it needs access to scopes and also depends on global knowledge of functions.
    */
-  private void populateDatastructuresForAnalysisTraversal(ReferenceMap referenceMap) {
+  private void populateDatastructuresForAnalysisTraversal(
+      ReferenceMap referenceMap, Node externs, Node root) {
     // Merge the prop and name references into a single multimap since only the name matters.
     ArrayListMultimap<String, Node> referencesByName = ArrayListMultimap.create();
     for (Map.Entry<String, ? extends List<Node>> entry : referenceMap.getNameReferences()) {
@@ -497,6 +507,7 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
     for (Map.Entry<String, ? extends List<Node>> entry : referenceMap.getPropReferences()) {
       referencesByName.putAll(PROP_NAME_PREFIX + entry.getKey(), entry.getValue());
     }
+    collectLiteralComputedAndIndirectWrites(externs, root, referencesByName);
     // Empty function names cause a crash during analysis that is better to detect here.
     // Additionally, functions require a name to be invoked in a statically analyzable way; there's
     // no value in tracking the set of anonymous functions.
@@ -515,6 +526,96 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
   }
 
   /**
+   * Records literal-name property writes that the {@code ReferenceMap} does not collect.
+   *
+   * <p>The {@code ReferenceMap} only records {@code GETPROP} property references, so {@code
+   * window['pureGlobal'] = impureFn} was invisible to this analysis even though the plain {@code
+   * pureGlobal = impureFn} and {@code window.pureGlobal = impureFn} forms are tracked. A computed
+   * assignment with a string-literal key is therefore added as an ordinary L-value reference for
+   * that property name, so its right-hand side is analyzed exactly like a {@code GETPROP}
+   * assignment: a pure right-hand side keeps the name pure, while an impure or unknown one poisons
+   * it.
+   *
+   * <p>Indirect literal-name writes whose installed value is not analyzed here ({@code
+   * Object.defineProperty}, {@code Object.defineProperties}, {@code Reflect.set}, and quoted keys
+   * in an {@code Object.assign} source literal, which the {@code ReferenceMap} also skips) are
+   * recorded in {@link #propNamesWithIndirectLiteralWrites} and conservatively treated as impure.
+   * Writes through a name computed at runtime are not tracked.
+   */
+  private void collectLiteralComputedAndIndirectWrites(
+      Node externs, Node root, ArrayListMultimap<String, Node> referencesByName) {
+    NodeTraversal.traverseRoots(
+        compiler,
+        new NodeTraversal.Callback() {
+          @Override
+          public boolean shouldTraverse(NodeTraversal traversal, Node node, Node parent) {
+            return true;
+          }
+
+          @Override
+          public void visit(NodeTraversal traversal, Node node, Node parent) {
+            if (node.isGetElem()
+                && parent != null
+                && NodeUtil.isAssignmentOp(parent)
+                && node.isFirstChildOf(parent)) {
+              Node key = node.getSecondChild();
+              if (key.isStringLit() && !key.getString().isEmpty()) {
+                referencesByName.put(PROP_NAME_PREFIX + key.getString(), node);
+              }
+              return;
+            }
+            if (!node.isCall()) {
+              return;
+            }
+            if (NodeUtil.isObjectDefinePropertyDefinition(node)) {
+              Node name = node.getChildAtIndex(2);
+              if (name.isStringLit() && !name.getString().isEmpty()) {
+                propNamesWithIndirectLiteralWrites.add(PROP_NAME_PREFIX + name.getString());
+              }
+            } else if (NodeUtil.isObjectDefinePropertiesDefinition(node)) {
+              Node props = node.getChildAtIndex(2);
+              if (props.isObjectLit()) {
+                for (Node key = props.getFirstChild(); key != null; key = key.getNext()) {
+                  if (key.isStringKey() && !key.getString().isEmpty()) {
+                    propNamesWithIndirectLiteralWrites.add(PROP_NAME_PREFIX + key.getString());
+                  }
+                }
+              }
+            } else if (isCallToGlobalProperty(node, "Reflect", "set")
+                && node.getChildCount() >= 4) {
+              Node name = node.getChildAtIndex(2);
+              if (name.isStringLit() && !name.getString().isEmpty()) {
+                propNamesWithIndirectLiteralWrites.add(PROP_NAME_PREFIX + name.getString());
+              }
+            } else if (isCallToGlobalProperty(node, "Object", "assign")) {
+              // Unquoted source keys are already recorded as definitions by the ReferenceMap;
+              // quoted keys are skipped there, so record only those here.
+              for (int i = 2; i < node.getChildCount(); i++) {
+                Node source = node.getChildAtIndex(i);
+                if (!source.isObjectLit()) {
+                  continue;
+                }
+                for (Node key = source.getFirstChild(); key != null; key = key.getNext()) {
+                  if (key.isQuotedStringKey() && !key.getString().isEmpty()) {
+                    propNamesWithIndirectLiteralWrites.add(PROP_NAME_PREFIX + key.getString());
+                  }
+                }
+              }
+            }
+          }
+        },
+        externs,
+        root);
+  }
+
+  private static boolean isCallToGlobalProperty(Node call, String globalName, String propName) {
+    Node callee = call.getFirstChild();
+    return callee.isGetProp()
+        && callee.getString().equals(propName)
+        && callee.getFirstChild().matchesName(globalName);
+  }
+
+  /**
    * For a name and its set of references, record the set of functions that may define that name or
    * skiplist the name if there are unclear definitions.
    *
@@ -527,7 +628,9 @@ class PureFunctionIdentifier implements OptimizeCalls.CallGraphCompilerPass {
     // Make sure we get absolutely every R-value assigned to `name` or at the very least detect
     // there are some we're missing. Overlooking a single R-value would invalidate the analysis.
 
-    boolean invalid = false;
+    // An indirect literal-name write (e.g. Object.defineProperty) may have installed an
+    // unknown value under this name, so the name cannot be treated as pure.
+    boolean invalid = propNamesWithIndirectLiteralWrites.contains(name);
     boolean hasPureExternStub = false;
     List<ImmutableList<Node>> rvaluesAssignedToName = new ArrayList<>();
     @Nullable AmbiguatedFunctionSummary aliasedGlobalSummary = null;
