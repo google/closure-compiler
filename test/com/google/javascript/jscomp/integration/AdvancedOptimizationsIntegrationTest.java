@@ -3495,6 +3495,71 @@ public final class AdvancedOptimizationsIntegrationTest extends IntegrationTestC
   }
 
   @Test
+  public void testRequireInlining_functionWithInnerFunction() {
+    externs =
+        ImmutableList.of(
+            new TestExternsBuilder()
+                .addArray()
+                .addExtra("var window;")
+                .buildExternsFile("externs.js"));
+    CompilerOptions options = createCompilerOptions();
+    options.setLanguageOut(LanguageMode.ECMASCRIPT_2020);
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setTypeBasedOptimizationOptions(options);
+
+    // `loopBody` can be inlined after `inner` has been.
+    test(
+        options,
+        """
+        function outside(queue) {
+          /** @requireInlining */
+          const loopBody = (entry) => {
+            const inner = () => { window['value'] = entry.length; };
+            inner();
+          };
+          for (const entry of queue) loopBody(entry);
+        }
+        outside(window['queue']);
+        """,
+        "var a = window.queue; for (let b of a) window.value = b.length;");
+
+    // The inner function has to stay here, so `loopBody` can't be inlined.
+    assertRequiredInliningFails(
+        options,
+        """
+        function outside(queue) {
+          /** @requireInlining */
+          const loopBody = (entry) => {
+            window['callbacks'].push(() => entry);
+          };
+          for (const entry of queue) loopBody(entry);
+        }
+        outside(window['queue']);
+        """);
+
+    // Variable inlining moves `addCallback` to its only call, without its JSDoc.
+    assertRequiredInliningFails(
+        options,
+        """
+        /** @requireInlining */
+        const addCallback = () => {
+          const x = window['x']();
+          window['callbacks'].push(() => x);
+        };
+        const wrapper = () => { addCallback(); };
+        wrapper();
+        """);
+  }
+
+  private void assertRequiredInliningFails(CompilerOptions options, String original) {
+    Compiler compiler = compile(options, original);
+    assertThat(compiler.getWarnings()).isEmpty();
+    assertThat(compiler.getErrors()).hasSize(1);
+    assertThat(compiler.getErrors().get(0).description())
+        .isEqualTo("function annotated @requireInlining cannot be inlined: HAS_LOCAL_NAMES");
+  }
+
+  @Test
   public void
       testShouldValidateRequiredInlings_throwsIfSetWithoutSufficientlyAdvancedOptimizations() {
     CompilerOptions options = createCompilerOptions();

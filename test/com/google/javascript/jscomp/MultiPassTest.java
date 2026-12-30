@@ -458,7 +458,8 @@ public final class MultiPassTest extends CompilerTestCase {
                         compiler.getUniqueNameIdSupplier(),
                         CompilerOptions.Reach.ALL,
                         true,
-                        CompilerOptions.UNLIMITED_FUN_SIZE_AFTER_INLINING))
+                        CompilerOptions.UNLIMITED_FUN_SIZE_AFTER_INLINING,
+                        new InlineFunctions.IneligibleRequiredInlinings()))
             .build());
   }
 
