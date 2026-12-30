@@ -1341,6 +1341,11 @@ public final class PeepholeFoldConstantsTest extends CompilerTestCase {
     testSame("x = (p2 + 'a') + (1 + p1)");
     testSame("x = (p2 + 'a') + (1 + p1 + p2)");
     testSame("x = (p2 + 'a') + (1 + (p1 + p2))");
+    testSame("x = p1 + 'a' + /b/");
+    testSame("x = p1 + 'a' + [/b/]");
+    testSame("x = p1 + 'a' + {b: 1}");
+    testSame("x = p1 + 'a' + /b/ + 'c'");
+    testSame("x = p1 + 'a' + (/b/ + 'c')");
   }
 
   @Test

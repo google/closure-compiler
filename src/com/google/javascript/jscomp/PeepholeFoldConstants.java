@@ -642,8 +642,10 @@ class PeepholeFoldConstants extends AbstractPeepholeOptimization {
                   && NodeUtil.isStringResult(rightGrandparent.getSecondChild()))
               // Dangling literal term has no typecasting side effects; fold it!
               || (rr == null);
-      if (foldIsTypeSafe) {
-        String result = left.getString() + NodeUtil.getStringValue(right);
+      // The string value isn't known for some literals, e.g. regular expressions
+      String rightString = foldIsTypeSafe ? getSideEffectFreeStringValue(right) : null;
+      if (rightString != null) {
+        String result = left.getString() + rightString;
         // If the right parent is the root, shift the left parent up so as not to overwrite the tree
         // Otherwise, shift the right parent up
         if (rightParent.getSecondChild().equals(right)) {
