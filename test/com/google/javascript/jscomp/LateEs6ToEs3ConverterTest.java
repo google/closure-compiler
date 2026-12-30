@@ -662,6 +662,25 @@ public final class LateEs6ToEs3ConverterTest extends CompilerTestCase {
   }
 
   @Test
+  public void testComputedPropertyInLabeledLoopHeader() {
+    test(
+        "a: b: while ({[foo]: bar}) { continue a; }",
+        """
+        var COMP_PROP_VAR$0;
+        a: b: for (; (COMP_PROP_VAR$0 = {}, ((0, $jscomp.createDataProperty)(
+            COMP_PROP_VAR$0, foo, bar), COMP_PROP_VAR$0)); ) { continue a; }
+        """);
+
+    test(
+        "a: for (x in {[foo]: bar}) { continue a; }",
+        """
+        var COMP_PROP_VAR$0;
+        a: for (x in (COMP_PROP_VAR$0 = {}, ((0, $jscomp.createDataProperty)(
+            COMP_PROP_VAR$0, foo, bar), COMP_PROP_VAR$0))) { continue a; }
+        """);
+  }
+
+  @Test
   public void testComputedPropertyInLoopBody() {
     test(
         "while (true) { var x = {[foo]: bar}; }",
