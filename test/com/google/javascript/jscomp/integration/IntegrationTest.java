@@ -6074,6 +6074,25 @@ async function abc() {
   }
 
   @Test
+  public void testDomMatrixOptionalInitializer() throws Exception {
+    CompilerOptions options = createCompilerOptions();
+    options.setChecksOnly(true);
+    options.setCheckTypes(true);
+    options.setEnvironment(CompilerOptions.Environment.BROWSER);
+    externs = AbstractCommandLineRunner.getBuiltinExterns(options.getEnvironment());
+
+    testNoWarnings(
+        options,
+        """
+        new DOMMatrix();
+        new DOMMatrixReadOnly();
+        new DOMMatrix("scale(2)");
+        new DOMMatrixReadOnly([1, 0, 0, 1, 8, 12]);
+        """);
+    test(options, "new DOMMatrix(5);", DiagnosticGroups.CHECK_TYPES);
+  }
+
+  @Test
   public void testIssueB115431419() {
     CompilerOptions options = createCompilerOptions();
     CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);

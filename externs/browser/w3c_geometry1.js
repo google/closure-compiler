@@ -390,7 +390,7 @@ DOMPointInit.prototype.w;
 /**
  * @constructor
  * @implements {DOMMatrixInit}
- * @param {string|Array<number>} init
+ * @param {(string|Array<number>)=} init
  * @see https://www.w3.org/TR/geometry-1/#dommatrixreadonly
  */
 function DOMMatrixReadOnly(init) {}
@@ -689,7 +689,7 @@ DOMMatrixReadOnly.prototype.toFloat64Array = function() {};
 /**
  * @constructor
  * @extends {DOMMatrixReadOnly}
- * @param {string|Array<number>} init
+ * @param {(string|Array<number>)=} init
  * @see https://www.w3.org/TR/geometry-1/#dommatrix
  */
 function DOMMatrix(init) {}
