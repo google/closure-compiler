@@ -136,6 +136,11 @@ final class SourceMapJsonLexer {
       if (c == '"') {
         break;
       }
+      if (c < 0x20) {
+        // JSON strings must escape control characters (RFC 8259 section 7); a raw
+        // newline/control here means the input is not valid JSON.
+        throw new SourceMapParseException("Unescaped control character in string");
+      }
       if (c == '\\') {
         hasEscape = true;
         pos++;
@@ -161,11 +166,16 @@ final class SourceMapJsonLexer {
     if (pos < length && json.charAt(pos) == '-') {
       pos++;
     }
+    int digitStart = pos;
     while (pos < length && json.charAt(pos) >= '0' && json.charAt(pos) <= '9') {
       pos++;
     }
-    if (start == pos) {
+    if (digitStart == pos) {
       throw new SourceMapParseException("Expected integer");
+    }
+    if (pos - digitStart > 1 && json.charAt(digitStart) == '0') {
+      // JSON numbers may not have leading zeroes (e.g. "03" is not valid JSON).
+      throw new SourceMapParseException("Invalid integer: " + json.substring(start, pos));
     }
     try {
       return Integer.parseInt(json, start, pos, 10);
@@ -266,21 +276,62 @@ final class SourceMapJsonLexer {
     } else if (c == 'n' && json.startsWith("null", pos)) {
       pos += 4;
     } else if (c == '-' || (c >= '0' && c <= '9')) {
-      if (c == '-') {
-        pos++;
-      }
-      while (pos < length
-          && ((json.charAt(pos) >= '0' && json.charAt(pos) <= '9')
-              || json.charAt(pos) == '.'
-              || json.charAt(pos) == 'e'
-              || json.charAt(pos) == 'E'
-              || json.charAt(pos) == '+'
-              || json.charAt(pos) == '-')) {
-        pos++;
-      }
+      skipNumber();
     } else {
       throw new SourceMapParseException("Unexpected character: " + c);
     }
+  }
+
+  /**
+   * Consumes one JSON number: {@code -?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?} (RFC 8259
+   * section 6). Anything else (leading zeroes, a bare {@code -}, {@code 1e}, {@code 1-2-3}, ...)
+   * is rejected instead of being silently skipped as part of an unknown field.
+   */
+  private void skipNumber() throws SourceMapParseException {
+    int start = pos;
+    if (pos < length && json.charAt(pos) == '-') {
+      pos++;
+    }
+    if (pos >= length || !isDigit(json.charAt(pos))) {
+      throw invalidNumber(start);
+    }
+    if (json.charAt(pos) == '0') {
+      pos++;
+    } else {
+      while (pos < length && isDigit(json.charAt(pos))) {
+        pos++;
+      }
+    }
+    if (pos < length && json.charAt(pos) == '.') {
+      pos++;
+      if (pos >= length || !isDigit(json.charAt(pos))) {
+        throw invalidNumber(start);
+      }
+      while (pos < length && isDigit(json.charAt(pos))) {
+        pos++;
+      }
+    }
+    if (pos < length && (json.charAt(pos) == 'e' || json.charAt(pos) == 'E')) {
+      pos++;
+      if (pos < length && (json.charAt(pos) == '+' || json.charAt(pos) == '-')) {
+        pos++;
+      }
+      if (pos >= length || !isDigit(json.charAt(pos))) {
+        throw invalidNumber(start);
+      }
+      while (pos < length && isDigit(json.charAt(pos))) {
+        pos++;
+      }
+    }
+  }
+
+  private SourceMapParseException invalidNumber(int start) {
+    return new SourceMapParseException(
+        "Invalid number: " + json.substring(start, Math.min(length, pos + 1)));
+  }
+
+  private static boolean isDigit(char c) {
+    return c >= '0' && c <= '9';
   }
 
   void checkComma() throws SourceMapParseException {
