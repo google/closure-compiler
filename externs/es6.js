@@ -392,6 +392,12 @@ RegExp.escape = function(string) {};
 
 /**
  * @type {boolean}
+ * @see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/RegExp/hasIndices
+ */
+RegExp.prototype.hasIndices;
+
+/**
+ * @type {boolean}
  * @see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/RegExp/unicodeSets
  */
 RegExp.prototype.unicodeSets;
