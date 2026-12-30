@@ -36,7 +36,10 @@ $jscomp.polyfill('Math.hypot', function(orig) {
     var i, z, sum, max;
     // Note: we need to normalize the numbers in case of over/underflow.
     for (max = 0, i = 0; i < arguments.length; i++) {
-      max = Math.max(max, Math.abs(arguments[i]));
+      z = Math.abs(arguments[i]);
+      // Infinity wins over any other argument, including NaN.
+      if (z === Infinity) return z;
+      max = Math.max(max, z);
     }
     // TODO(sdh): Document where these constants come from.
     if (max > 1e100 || max < 1e-100) {
