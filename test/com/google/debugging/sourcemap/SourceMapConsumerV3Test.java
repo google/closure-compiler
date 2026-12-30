@@ -384,6 +384,52 @@ public final class SourceMapConsumerV3Test {
   }
 
   @Test
+  public void testParseFastRejectsInvalidJson() {
+    // SourceMapObjectParser.parseFast must not accept input that is not valid JSON,
+    // even in fields it otherwise ignores.
+    String base =
+        "{\"version\":3,\"file\":\"a.js\",\"sources\":[\"a.js\"],\"names\":[],"
+            + "\"mappings\":\"AAAA\"%s}";
+    for (String json :
+        new String[] {
+          // Raw control characters in a string (must be escaped in JSON).
+          "{\"version\":3,\"file\":\"a\nb.js\",\"sources\":[],\"names\":[],\"mappings\":\"\"}",
+          "{\"version\":3,\"file\":\"a\u0001b.js\",\"sources\":[],\"names\":[],\"mappings\":\"\"}",
+          // Malformed numbers in an unknown (skipped) field.
+          String.format(base, ",\"unknown\":1-2-3"),
+          String.format(base, ",\"unknown\":01"),
+          String.format(base, ",\"unknown\":1e"),
+          String.format(base, ",\"unknown\":1+2"),
+          String.format(base, ",\"unknown\":-"),
+          String.format(base, ",\"unknown\":1..2"),
+          String.format(base, ",\"unknown\":1e+"),
+          String.format(base, ",\"unknown\":--1"),
+          String.format(base, ",\"unknown\":1."),
+          // Leading zero in a known integer field.
+          "{\"version\":03,\"sources\":[],\"names\":[],\"mappings\":\"\"}",
+          // Negative section offset.
+          "{\"version\":3,\"sections\":[{\"offset\":{\"line\":-1,\"column\":-2},"
+              + "\"url\":\"x.map\"}]}",
+        }) {
+      assertThrows(SourceMapParseException.class, () -> SourceMapObjectParser.parseFast(json));
+    }
+  }
+
+  @Test
+  public void testParseFastAcceptsValidJsonEdgeCases() throws Exception {
+    // Valid numbers in unknown fields, escaped control characters, the XSSI prefix and a
+    // zero section offset must keep parsing.
+    SourceMapObjectParser.parseFast(
+        "{\"version\":3,\"file\":\"a\\nb.js\",\"sources\":[],\"names\":[],\"mappings\":\"\","
+            + "\"unknown\":[0,-0,10,-12.5e+3,1E-9,0.5]}");
+    SourceMapObjectParser.parseFast(
+        ")]}'\n{\"version\":3,\"sources\":[],\"names\":[],\"mappings\":\"\"}");
+    SourceMapObjectParser.parseFast(
+        "{\"version\":3,\"sections\":[{\"offset\":{\"line\":0,\"column\":0},"
+            + "\"url\":\"x.map\"}]}");
+  }
+
+  @Test
   public void testParseMissingAndNullNamesSucceeds() throws Exception {
     for (String json :
         new String[] {

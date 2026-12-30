@@ -107,6 +107,13 @@ public class SourceMapObjectParser {
     JsonObject offset = offsetElement.getAsJsonObject();
     int line = getStrictInt(offset, "line");
     int column = getStrictInt(offset, "column");
+    if (line < 0 || column < 0) {
+      throw new SourceMapParseException(
+          "Invalid map format: section offset must be non-negative, got line="
+              + line
+              + ", column="
+              + column);
+    }
 
     if (section.has("map") && section.has("url")) {
       throw new SourceMapParseException(
