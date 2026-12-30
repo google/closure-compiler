@@ -17,9 +17,7 @@
 package com.google.javascript.jscomp.integration;
 
 import com.google.javascript.jscomp.CheckLevel;
-import com.google.javascript.jscomp.ClosureRewriteModule;
 import com.google.javascript.jscomp.CompilerOptions;
-import com.google.javascript.jscomp.DiagnosticGroup;
 import com.google.javascript.jscomp.DiagnosticGroups;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -49,9 +47,9 @@ public final class EsModuleIntegrationTest extends IntegrationTestCase {
         new String[] {"console.log('one'); export {};", "import './m0.js'; console.log('two');"});
   }
 
-  // Reproduction test for b/563543213 (https://github.com/google/closure-compiler/issues/4344):
-  // Duplicate top-level `var` declarations in ES modules currently trigger a fatal
-  // JSC_ILLEGAL_MODULE_RENAMING_CONFLICT when type checking is enabled.
+  // Regression test for b/563543213 (https://github.com/google/closure-compiler/issues/4344):
+  // Duplicate top-level `var` declarations in ES modules used to trigger a fatal
+  // JSC_ILLEGAL_MODULE_RENAMING_CONFLICT when type checking was enabled.
   @Test
   public void testDuplicateVarInEsModule_basic() {
     CompilerOptions options = new CompilerOptions();
@@ -66,12 +64,19 @@ public final class EsModuleIntegrationTest extends IntegrationTestCase {
         var a = 2;
         use(a);
         """,
-        DiagnosticGroup.forType(ClosureRewriteModule.ILLEGAL_MODULE_RENAMING_CONFLICT));
+        """
+        import.meta.url;
+        var a$$module$i0 = 1;
+        a$$module$i0 = 2;
+        use(a$$module$i0);
+        var module$i0 = {};
+        export {};
+        """);
   }
 
-  // Reproduction test for b/563543213 (https://github.com/google/closure-compiler/issues/4344):
-  // Repeated `for (var i = ...)` loops in ES modules currently trigger a fatal
-  // JSC_ILLEGAL_MODULE_RENAMING_CONFLICT when type checking is enabled.
+  // Regression test for b/563543213 (https://github.com/google/closure-compiler/issues/4344):
+  // Repeated `for (var i = ...)` loops in ES modules used to trigger a fatal
+  // JSC_ILLEGAL_MODULE_RENAMING_CONFLICT when type checking was enabled.
   @Test
   public void testDuplicateVarInEsModule_forLoop() {
     CompilerOptions options = new CompilerOptions();
@@ -85,6 +90,12 @@ public final class EsModuleIntegrationTest extends IntegrationTestCase {
         for (var i = 0; i < 10; ++i) { use(i); }
         for (var i = 0; i < 10; ++i) { use(i); }
         """,
-        DiagnosticGroup.forType(ClosureRewriteModule.ILLEGAL_MODULE_RENAMING_CONFLICT));
+        """
+        import.meta.url;
+        for (var i$$module$i0 = 0; i$$module$i0 < 10; ++i$$module$i0) { use(i$$module$i0); }
+        for (i$$module$i0 = 0; i$$module$i0 < 10; ++i$$module$i0) { use(i$$module$i0); }
+        var module$i0 = {};
+        export {};
+        """);
   }
 }

@@ -1024,6 +1024,22 @@ public final class Es6RewriteModulesTest extends CompilerTestCase {
   }
 
   @Test
+  public void testRedeclaredGlobalVar() {
+    // https://github.com/google/closure-compiler/issues/4344
+    testModules(
+        """
+        for (var i = 0; i < 10; ++i) {}
+        for (var i = 0; i < 10; ++i) {}
+        export {};
+        """,
+        """
+        for (var i$$module$testcode = 0; i$$module$testcode < 10; ++i$$module$testcode) {}
+        for (var i$$module$testcode = 0; i$$module$testcode < 10; ++i$$module$testcode) {}
+        /** @const */ var module$testcode = {};
+        """);
+  }
+
+  @Test
   public void testRenameImportedReference() {
     testModules(
         """
