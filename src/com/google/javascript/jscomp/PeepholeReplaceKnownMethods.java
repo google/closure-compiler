@@ -652,8 +652,9 @@ class PeepholeReplaceKnownMethods extends AbstractPeepholeOptimization {
       // parseFloat logic
       String stringVal;
       if (NodeUtil.isNumericLiteral(firstArg)) {
-        Double checkVal = getSideEffectFreeNumberValue(firstArg);
-        Node numericNode = NodeUtil.numberNode(checkVal, n);
+        double value = NodeUtil.getNumericLiteralValue(firstArg);
+        // parseFloat converts its argument to a string first, so numeric -0 becomes "0".
+        Node numericNode = NodeUtil.numberNode(value == 0 ? 0 : value, n);
         n.replaceWith(numericNode);
         reportChangeToEnclosingScope(numericNode);
         return numericNode;
