@@ -93,9 +93,12 @@ public class DiagnosticGroups {
   }
 
   public static DiagnosticGroup registerGroup(String name, DiagnosticType... types) {
-    DiagnosticGroup group = new DiagnosticGroup(name, types);
-    groupsByName.put(name, group);
-    return group;
+    return registerGroup(name, /* showSuppressionHint= */ false, types);
+  }
+
+  private static DiagnosticGroup registerGroup(
+      String name, boolean showSuppressionHint, DiagnosticType... types) {
+    return registerGroup(name, new DiagnosticGroup(name, showSuppressionHint, types));
   }
 
   static DiagnosticGroup registerGroup(String name, DiagnosticGroup... groups) {
@@ -367,6 +370,7 @@ public class DiagnosticGroups {
   public static final DiagnosticGroup CHECK_USELESS_CODE =
       DiagnosticGroups.registerGroup(
           "uselessCode",
+          /* showSuppressionHint= */ true,
           CheckSideEffects.USELESS_CODE_ERROR,
           CheckUnreachableCode.UNREACHABLE_CODE);
 
