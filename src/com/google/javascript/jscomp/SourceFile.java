@@ -50,7 +50,6 @@ import java.util.List;
 import java.util.function.Supplier;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
-import java.util.zip.ZipInputStream;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -548,25 +547,46 @@ public final class SourceFile implements StaticSourceFile {
   public static List<SourceFile> fromZipInput(
       String zipName, InputStream input, Charset inputCharset) throws IOException {
     validateCharset(inputCharset);
-    final String absoluteZipPath = new File(zipName).getAbsolutePath();
-    List<SourceFile> sourceFiles = new ArrayList<>();
-
-    try (ZipInputStream in = new ZipInputStream(input, inputCharset)) {
-      ZipEntry zipEntry;
-      while ((zipEntry = in.getNextEntry()) != null) {
-        String entryName = zipEntry.getName();
-        if (!entryName.endsWith(".js")) { // Only accept js files
-          continue;
-        }
-        sourceFiles.add(
-            builder()
-                .withCharset(inputCharset)
-                .withOriginalPath(zipName + BANG_SLASH + entryName)
-                .withZipEntryPath(absoluteZipPath, entryName)
-                .build());
-      }
+    // Buffer the stream and validate it with ZipFile, exactly as fromZipFile does.
+    // ZipInputStream.getNextEntry() returns null for empty, non-ZIP, and some
+    // truncated inputs, so the old implementation silently returned an empty (or
+    // partial) list for corrupt archives instead of failing with ZipException.
+    // Entry contents are preloaded from the stream: the old implementation only
+    // enumerated entry names and then lazily re-read them from zipName on disk, so
+    // a stream whose bytes did not come from that path returned SourceFiles that
+    // read the wrong file (or threw NoSuchFileException if it did not exist).
+    byte[] zipBytes;
+    try (input) {
+      zipBytes = input.readAllBytes();
     }
-    return sourceFiles;
+    Path tempZip = Files.createTempFile("closure-source-", ".zip");
+    try {
+      Files.write(tempZip, zipBytes);
+      List<SourceFile> sourceFiles = new ArrayList<>();
+      try (ZipFile zipFile = new ZipFile(tempZip.toFile(), inputCharset)) {
+        Enumeration<? extends ZipEntry> entries = zipFile.entries();
+        while (entries.hasMoreElements()) {
+          ZipEntry zipEntry = entries.nextElement();
+          String entryName = zipEntry.getName();
+          if (!entryName.endsWith(".js")) { // Only accept js files
+            continue;
+          }
+          String code;
+          try (InputStream entryInput = zipFile.getInputStream(zipEntry)) {
+            code = new String(entryInput.readAllBytes(), inputCharset);
+          }
+          sourceFiles.add(
+              builder()
+                  .withCharset(inputCharset)
+                  .withOriginalPath(zipName + BANG_SLASH + entryName)
+                  .withContent(code)
+                  .build());
+        }
+      }
+      return sourceFiles;
+    } finally {
+      Files.deleteIfExists(tempZip);
+    }
   }
 
   public static SourceFile fromFile(String fileName, Charset charset) {

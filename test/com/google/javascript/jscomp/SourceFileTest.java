@@ -30,6 +30,8 @@ import com.google.javascript.jscomp.serialization.SourceFileProto;
 import com.google.javascript.rhino.IR;
 import com.google.javascript.rhino.Node;
 import com.google.javascript.rhino.StaticSourceFile.SourceKind;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -358,6 +360,65 @@ public final class SourceFileTest {
     SourceFile sourceFile = Iterables.getOnlyElement(sourceFiles);
     assertThat(sourceFile.getName()).isEqualTo(jsZipPath + "!/foo.js");
     assertThat(sourceFile.getCode()).isEqualTo(expectedContent);
+  }
+
+  @Test
+  public void testSourceFileFromZipInputRejectsCorruptArchives() throws IOException {
+    // Parity with testSourceFileFromZipFileRejectsCorruptArchives: empty,
+    // non-ZIP, and truncated inputs must fail fast with ZipException instead of
+    // silently returning an empty or partial list.
+    assertThrows(
+        ZipException.class,
+        () -> SourceFile.fromZipInput("dummy.zip", new ByteArrayInputStream(new byte[0]), UTF_8));
+
+    assertThrows(
+        ZipException.class,
+        () ->
+            SourceFile.fromZipInput(
+                "dummy.zip", new ByteArrayInputStream("not a zip file".getBytes(UTF_8)), UTF_8));
+
+    byte[] validZip = zipBytesWithContent("// <program goes here>");
+    byte[] truncatedZip = new byte[validZip.length / 2];
+    System.arraycopy(validZip, 0, truncatedZip, 0, truncatedZip.length);
+    assertThrows(
+        ZipException.class,
+        () -> SourceFile.fromZipInput("dummy.zip", new ByteArrayInputStream(truncatedZip), UTF_8));
+
+    // A valid empty archive (EOCD record only) is not corrupt: no entries.
+    ByteArrayOutputStream emptyZip = new ByteArrayOutputStream();
+    try (ZipOutputStream zos = new ZipOutputStream(emptyZip)) {
+      // Valid empty archive with central directory and EOCD record.
+    }
+    assertThat(
+            SourceFile.fromZipInput(
+                "dummy.zip", new ByteArrayInputStream(emptyZip.toByteArray()), UTF_8))
+        .isEmpty();
+  }
+
+  @Test
+  public void testSourceFileFromZipInputUsesStreamContents() throws IOException {
+    // The returned SourceFiles must carry the stream's bytes, not lazily re-read
+    // zipName from disk: here zipName does not exist on disk at all.
+    String expectedContent = "// <program goes here>";
+    List<SourceFile> sourceFiles =
+        SourceFile.fromZipInput(
+            "/nonexistent/dummy.zip",
+            new ByteArrayInputStream(zipBytesWithContent(expectedContent)),
+            UTF_8);
+
+    SourceFile sourceFile = Iterables.getOnlyElement(sourceFiles);
+    assertThat(sourceFile.getName()).isEqualTo("/nonexistent/dummy.zip!/foo.js");
+    assertThat(sourceFile.getCode()).isEqualTo(expectedContent);
+  }
+
+  private static byte[] zipBytesWithContent(String content) throws IOException {
+    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+    try (ZipOutputStream zos = new ZipOutputStream(bytes)) {
+      zos.putNextEntry(new ZipEntry("foo.js"));
+      zos.write(content.getBytes(UTF_8));
+      zos.closeEntry();
+    }
+    return bytes.toByteArray();
   }
 
   @Test
