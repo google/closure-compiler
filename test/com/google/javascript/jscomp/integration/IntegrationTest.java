@@ -6039,6 +6039,25 @@ async function abc() {
   }
 
   @Test
+  public void testReflectConstructArgumentList() throws Exception {
+    CompilerOptions options = createCompilerOptions();
+    options.setChecksOnly(true);
+    options.setCheckTypes(true);
+    options.setEnvironment(CompilerOptions.Environment.CUSTOM);
+    externs = AbstractCommandLineRunner.getBuiltinExterns(options.getEnvironment());
+
+    testNoWarnings(
+        options,
+        """
+        function makeDate() {
+          return Reflect.construct(Date, arguments);
+        }
+        Reflect.construct(Date, [2025, 0, 1]);
+        """);
+    test(options, "Reflect.construct(Date, {});", DiagnosticGroups.CHECK_TYPES);
+  }
+
+  @Test
   public void testPerformanceEventTimingExterns() throws Exception {
     CompilerOptions options = createCompilerOptions();
     CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);

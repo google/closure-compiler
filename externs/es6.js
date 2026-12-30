@@ -1975,7 +1975,7 @@ Reflect.apply = function(targetFn, thisArg, argList) {};
 
 /**
  * @param {function(new: ?, ...?)} targetConstructorFn
- * @param {!Array<?>} argList
+ * @param {!Array<?>|!Arguments} argList
  * @param {function(new: TARGET, ...?)=} opt_newTargetConstructorFn
  * @return {TARGET}
  * @template TARGET
