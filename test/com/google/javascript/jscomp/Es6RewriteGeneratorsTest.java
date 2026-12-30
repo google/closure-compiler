@@ -647,6 +647,33 @@ public final class Es6RewriteGeneratorsTest extends CompilerTestCase {
   }
 
   @Test
+  public void testInfiniteForLoopStartingWithLoop() {
+    rewriteGeneratorBody(
+        "for (;;) { do { yield 1; } while (i); }",
+        """
+        if (GEN_CONTEXT$0.getNextAddressJsc() == 1) {
+          return GEN_CONTEXT$0.yield(1, 7);
+        }
+        if (i) {
+          return GEN_CONTEXT$0.jumpTo(1);
+        }
+        return GEN_CONTEXT$0.jumpTo(1);
+        """);
+
+    rewriteGeneratorBody(
+        "for (;;) { for (;;) { yield 1; if (i) break; } }",
+        """
+        if (GEN_CONTEXT$0.getNextAddressJsc() == 1) {
+          return GEN_CONTEXT$0.yield(1, 8);
+        }
+        if (i) {
+          return GEN_CONTEXT$0.jumpTo(1);
+        }
+        return GEN_CONTEXT$0.jumpTo(1);
+        """);
+  }
+
+  @Test
   public void testWhileLoops() {
     rewriteGeneratorBodyWithVars(
         "var i = 0; while (i < 10) { i++; i++; i++; } yield i;",
