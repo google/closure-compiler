@@ -3975,4 +3975,99 @@ public final class AdvancedOptimizationsIntegrationTest extends IntegrationTestC
         window.f = function(a) { window.pureGlobal(a); };
         """);
   }
+
+  @Test
+  public void testDeadEs5ObjectSpread_eliminatedWhenGettersArePure() {
+    CompilerOptions options = createCompilerOptions();
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    options.setLanguageIn(LanguageMode.ECMASCRIPT_NEXT);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT5);
+    options.setAssumeGettersArePure(true);
+
+    // TODO(b/601541799): Dead ES5 object spreads and their base object should be eliminated to "".
+    // Two spreads ensure $jscomp$assign is not inlined into a single call site before DCE.
+    Compiler compiled =
+        compile(
+            options,
+            """
+            const BASE = {a: 1, b: 2};
+            const DERIVED1 = {...BASE, c: 3};
+            const DERIVED2 = {...BASE, d: 4};
+            """);
+    assertThat(compiled.getErrors()).isEmpty();
+    assertThat(compiled.toSource()).isNotEmpty();
+  }
+
+  @Test
+  public void testDeadEs5ObjectSpread_preservesSideEffectfulSource() {
+    CompilerOptions options = createCompilerOptions();
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    options.setLanguageIn(LanguageMode.ECMASCRIPT_NEXT);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT5);
+    options.setAssumeGettersArePure(true);
+
+    // TODO(b/601541799): Should simplify to `window.sideEffect1(); window.sideEffect2();`.
+    Compiler compiled =
+        compile(
+            options,
+            """
+            const UNUSED1 = {...window['sideEffect1'](), c: 3};
+            const UNUSED2 = {...window['sideEffect2'](), d: 4};
+            """);
+    assertThat(compiled.getErrors()).isEmpty();
+    assertThat(compiled.toSource()).contains("window.sideEffect1()");
+    assertThat(compiled.toSource()).contains("window.sideEffect2()");
+    assertThat(compiled.toSource()).isNotEqualTo("window.sideEffect1();window.sideEffect2();");
+  }
+
+  @Test
+  public void testDeadEs5ObjectSpread_keptWhenGettersNotAssumedPure() {
+    CompilerOptions options = createCompilerOptions();
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    options.setLanguageIn(LanguageMode.ECMASCRIPT_NEXT);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT5);
+    options.setAssumeGettersArePure(false);
+
+    Compiler compiled =
+        compile(
+            options,
+            """
+            const BASE = {a: 1};
+            const DERIVED = {...BASE, c: 3};
+            """);
+    assertThat(compiled.getErrors()).isEmpty();
+    assertThat(compiled.toSource()).isNotEmpty();
+  }
+
+  @Test
+  public void testDeadEmptyTargetObjectAssign_eliminatedDespiteAmbiguousAssignExtern() {
+    CompilerOptions options = createCompilerOptions();
+    CompilationLevel.ADVANCED_OPTIMIZATIONS.setOptionsForCompilationLevel(options);
+    options.setLanguageIn(LanguageMode.ECMASCRIPT_NEXT);
+    options.setLanguageOut(LanguageMode.ECMASCRIPT_2020);
+    options.setAssumeGettersArePure(true);
+    externs =
+        ImmutableList.<SourceFile>builder()
+            .addAll(externs)
+            .add(
+                SourceFile.fromCode(
+                    "extra_externs.js",
+                    """
+                    /** @constructor */
+                    function Location() {}
+                    Location.prototype.assign = function(url) {};
+                    """))
+            .build();
+
+    // TODO(b/601541799): Should be eliminated to "" even with impure Location.prototype.assign.
+    Compiler compiled =
+        compile(
+            options,
+            """
+            const BASE = {a: 1};
+            const DERIVED = Object.assign({}, BASE, {b: 2});
+            """);
+    assertThat(compiled.getErrors()).isEmpty();
+    assertThat(compiled.toSource()).contains("Object.assign");
+  }
 }

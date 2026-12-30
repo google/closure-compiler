@@ -360,7 +360,17 @@ public final class AstAnalyzerTest {
           kase().js("function f(x = 0) { };").token(DEFAULT_VALUE).expect(false),
 
           // Dynamic import can mutate global state
-          kase().js("import('./module.js')").token(DYNAMIC_IMPORT).expect(true));
+          kase().js("import('./module.js')").token(DYNAMIC_IMPORT).expect(true),
+
+          // Empty-target Object.assign and $jscomp.assign allocate a fresh object, so
+          // mayEffectMutableState (checkForNewObjects = true) must remain true.
+          kase().js("Object.assign({}, base)").token(CALL).assumeGettersArePure(true).expect(true),
+          kase().js("$jscomp.assign({}, base)").token(CALL).assumeGettersArePure(true).expect(true),
+          kase()
+              .js("$jscomp$assign({}, base)")
+              .token(CALL)
+              .assumeGettersArePure(true)
+              .expect(true));
     }
 
     @Test
@@ -752,7 +762,49 @@ public final class AstAnalyzerTest {
           kase().expect(false).token(GETPROP).js("class C { #x; m(o) { o.#x; } }"),
           kase().expect(false).token(OPTCHAIN_GETPROP).js("class C { #x; m(o) { o?.#x; } }"),
           kase().expect(false).token(GETPROP).js("class C { #x; m() { this.#x; } }"),
-          kase().expect(false).token(IN).js("class C { #x; m(o) { #x in o; } }"));
+          kase().expect(false).token(IN).js("class C { #x; m(o) { #x in o; } }"),
+
+          // Empty-target Object.assign and $jscomp.assign / $jscomp$assign calls.
+          // TODO(b/601541799): Should be false when assumeGettersArePure && assumeBuiltinsPure.
+          kase().expect(true).assumeGettersArePure(true).js("Object.assign({})"),
+          kase().expect(true).assumeGettersArePure(true).js("Object.assign({}, base, {a: 1})"),
+          kase().expect(true).assumeGettersArePure(true).js("$jscomp.assign({}, base, {a: 1})"),
+          kase().expect(true).assumeGettersArePure(true).js("$jscomp$assign({}, base, {a: 1})"),
+          kase().expect(true).assumeGettersArePure(true).js("Object.assign({}, ...[base])"),
+          // Negative/safety cases: missing, null, non-local, or non-empty target, disabled
+          // assumptions, side-effectful source arguments, optional chaining, or other receivers.
+          kase().expect(true).assumeGettersArePure(true).js("Object.assign()"),
+          kase().expect(true).assumeGettersArePure(true).js("Object.assign(null, base)"),
+          kase().expect(true).assumeGettersArePure(true).js("Object.assign(existing, base)"),
+          kase().expect(true).assumeGettersArePure(true).js("$jscomp.assign(existing, base)"),
+          kase().expect(true).assumeGettersArePure(true).js("$jscomp$assign(existing, base)"),
+          kase().expect(true).assumeGettersArePure(true).js("Object.assign({a: 1}, base)"),
+          kase().expect(true).assumeGettersArePure(false).js("Object.assign({}, base)"),
+          kase().expect(true).assumeGettersArePure(false).js("$jscomp.assign({}, base)"),
+          kase().expect(true).assumeGettersArePure(false).js("$jscomp$assign({}, base)"),
+          kase()
+              .expect(true)
+              .assumeGettersArePure(true)
+              .assumeBuiltinsPure(false)
+              .js("Object.assign({}, base)"),
+          kase()
+              .expect(true)
+              .assumeGettersArePure(true)
+              .assumeBuiltinsPure(false)
+              .js("$jscomp.assign({}, base)"),
+          kase()
+              .expect(true)
+              .assumeGettersArePure(true)
+              .assumeBuiltinsPure(false)
+              .js("$jscomp$assign({}, base)"),
+          kase()
+              .expect(true)
+              .assumeGettersArePure(true)
+              .js("Object.assign({}, sideEffect(), {a: 1})"),
+          kase().expect(true).assumeGettersArePure(true).js("Object.assign({}, ...impureIterable)"),
+          kase().expect(true).assumeGettersArePure(true).js("Object.assign?.({}, base)"),
+          kase().expect(true).assumeGettersArePure(true).js("Object?.assign({}, base)"),
+          kase().expect(true).assumeGettersArePure(true).js("other.assign({}, base)"));
     }
   }
 

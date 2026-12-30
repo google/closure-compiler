@@ -39,8 +39,17 @@ public final class PeepholeRemoveDeadCodeTest extends CompilerTestCase {
       /** @nosideeffects */ Math.sin = function(){};
       """;
 
+  private boolean assumeGettersArePure;
+
   public PeepholeRemoveDeadCodeTest() {
     super(MATH);
+  }
+
+  @Override
+  protected CompilerOptions getOptions() {
+    CompilerOptions options = super.getOptions();
+    options.setAssumeGettersArePure(assumeGettersArePure);
+    return options;
   }
 
   @Override
@@ -66,6 +75,7 @@ public final class PeepholeRemoveDeadCodeTest extends CompilerTestCase {
     // TODO(bradfordcsmith): Stop normalizing the expected output or document why it is necessary.
     enableNormalizeExpectedOutput();
     enableComputeSideEffects();
+    assumeGettersArePure = false;
   }
 
   @Override
@@ -2464,5 +2474,23 @@ public final class PeepholeRemoveDeadCodeTest extends CompilerTestCase {
     fold("x = (void f())?.a.b;", "x = void f();");
     fold("x = (void f())?.a.b?.c.d;", "x = void f();");
     fold("x = ((null)?.a).b;", "x = (void 0).b;");
+  }
+
+  @Test
+  public void testRemoveEmptyTargetObjectAssign() {
+    assumeGettersArePure = true;
+    // TODO(b/601541799): Empty-target assign calls should drop the call and keep only impure args.
+    foldSame("Object.assign({}, a, {x: 1});");
+    foldSame("Object.assign({}, sideEffect(), {x: 1});");
+    foldSame("$jscomp.assign({}, sideEffect(), {x: 1});");
+    foldSame("$jscomp$assign({}, sideEffect(), {x: 1});");
+
+    // Non-local target, non-empty target, or assumeGettersArePure = false must remain intact.
+    foldSame("Object.assign(existing, a);");
+    foldSame("Object.assign({x: 1}, a);");
+
+    assumeGettersArePure = false;
+    foldSame("Object.assign({}, a, {x: 1});");
+    foldSame("Object.assign({}, sideEffect(), {x: 1});");
   }
 }

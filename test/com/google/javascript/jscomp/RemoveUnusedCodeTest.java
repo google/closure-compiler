@@ -108,6 +108,7 @@ public final class RemoveUnusedCodeTest extends CompilerTestCase {
   private boolean disambiguateProperties = false;
   private @Nullable Boolean hasRegExpGlobalReferences;
   private boolean useTypesForLocalOptimization;
+  private boolean assumeGettersArePure;
 
   @Override
   @Before
@@ -124,6 +125,7 @@ public final class RemoveUnusedCodeTest extends CompilerTestCase {
     disambiguateProperties = false;
     hasRegExpGlobalReferences = null;
     useTypesForLocalOptimization = false;
+    assumeGettersArePure = false;
     debugLogDirectoryOverride = null;
   }
 
@@ -131,6 +133,7 @@ public final class RemoveUnusedCodeTest extends CompilerTestCase {
   protected CompilerOptions getOptions() {
     CompilerOptions options = super.getOptions();
     options.setUseTypesForLocalOptimization(useTypesForLocalOptimization);
+    options.setAssumeGettersArePure(assumeGettersArePure);
     if (debugLogDirectoryOverride != null) {
       options.setDebugLogDirectory(debugLogDirectoryOverride);
     }
@@ -151,6 +154,7 @@ public final class RemoveUnusedCodeTest extends CompilerTestCase {
             .removeUnusedPolyfills(true)
             .preserveFunctionExpressionNames(preserveFunctionExpressionNames)
             .disambiguateProperties(disambiguateProperties)
+            .assumeGettersArePure(assumeGettersArePure)
             .build()
             .process(externs, root);
       }
@@ -4405,5 +4409,106 @@ public final class RemoveUnusedCodeTest extends CompilerTestCase {
     }
     assertThat(combinedLog.toString()).contains("externVar: extern");
     assertThat(combinedLog.toString()).doesNotContain("arguments: extern");
+  }
+
+  @Test
+  public void testRemoveUnusedEmptyTargetObjectAssign() {
+    assumeGettersArePure = true;
+    String objectAssignExterns =
+        """
+        var Object = {};
+        Object.assign = function(target, var_args) {};
+        function externFunction() {}
+        """;
+    // TODO(b/601541799): Unused base and derived objects should be removed completely (expected
+    // "").
+    test(
+        externs(objectAssignExterns),
+        srcs(
+            """
+            var base = {x: 1};
+            var derived = Object.assign({}, base, {a: 2});
+            """),
+        expected(
+            """
+            var base = {x: 1};
+            Object.assign({}, base, {a: 2});
+            """));
+    test(
+        """
+        var $jscomp = {};
+        $jscomp.assign = function(target, var_args) {};
+        var base = {x: 1};
+        var derived = $jscomp.assign({}, base, {a: 2});
+        """,
+        """
+        var $jscomp = {};
+        $jscomp.assign = function() {};
+        var base = {x: 1};
+        $jscomp.assign({}, base, {a: 2});
+        """);
+    test(
+        """
+        var $jscomp$assign = function(target, var_args) {};
+        var base = {x: 1};
+        var derived = $jscomp$assign({}, base, {a: 2});
+        """,
+        """
+        var $jscomp$assign = function() {};
+        var base = {x: 1};
+        $jscomp$assign({}, base, {a: 2});
+        """);
+    // RemoveUnusedCode drops the unused binding and leaves the side-effectful call for
+    // PeepholeRemoveDeadCode to simplify.
+    test(
+        externs(objectAssignExterns),
+        srcs("var derived = Object.assign({}, externFunction(), {a: 2});"),
+        expected("Object.assign({}, externFunction(), {a: 2});"));
+  }
+
+  @Test
+  public void testKeepNonEmptyOrNonLocalObjectAssign() {
+    String objectAssignExterns =
+        """
+        var Object = {};
+        Object.assign = function(target, var_args) {};
+        function use() {}
+        """;
+    assumeGettersArePure = true;
+    testSame(
+        externs(objectAssignExterns),
+        srcs(
+            """
+            var existing = {};
+            var base = {x: 1};
+            Object.assign(existing, base);
+            use(existing);
+            """));
+    test(
+        externs(objectAssignExterns),
+        srcs(
+            """
+            var base = {x: 1};
+            var derived = Object.assign({a: 1}, base);
+            """),
+        expected(
+            """
+            var base = {x: 1};
+            Object.assign({a: 1}, base);
+            """));
+
+    assumeGettersArePure = false;
+    test(
+        externs(objectAssignExterns),
+        srcs(
+            """
+            var base = {x: 1};
+            var derived = Object.assign({}, base, {a: 2});
+            """),
+        expected(
+            """
+            var base = {x: 1};
+            Object.assign({}, base, {a: 2});
+            """));
   }
 }

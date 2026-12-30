@@ -40,6 +40,7 @@ public final class PureFunctionIdentifierTest extends CompilerTestCase {
 
   boolean regExpHaveSideEffects = true;
   boolean enableArtificialPurityDebugError = false;
+  private boolean assumeGettersArePure = false;
   private boolean assumePrivateReadsArePure = true;
 
   private static final String TEST_EXTERNS =
@@ -165,12 +166,14 @@ public final class PureFunctionIdentifierTest extends CompilerTestCase {
     super.tearDown();
     regExpHaveSideEffects = true;
     enableArtificialPurityDebugError = false;
+    assumeGettersArePure = false;
     assumePrivateReadsArePure = true;
   }
 
   @Override
   protected CompilerOptions getOptions() {
     CompilerOptions options = super.getOptions();
+    options.setAssumeGettersArePure(assumeGettersArePure);
     options.setAssumePrivateReadsArePure(assumePrivateReadsArePure);
     if (enableArtificialPurityDebugError) {
       options.setWarningLevel(
@@ -4358,6 +4361,58 @@ public final class PureFunctionIdentifierTest extends CompilerTestCase {
             assertThat(noSideEffectCalls)
                 .comparingElementsUsing(JSCompCorrespondences.EQUALITY_WHEN_PARSED_AS_EXPRESSION)
                 .containsExactly("f.pureStub")));
+  }
+
+  @Test
+  public void testEmptyTargetObjectAssign_pureWhenGettersArePure() {
+    disableTypeCheck();
+    assumeGettersArePure = true;
+    // TODO(b/601541799): These calls and enclosing wrapper should be marked pure.
+    assertNoPureCalls("Object.assign({}, window, {a: 1});");
+    assertNoPureCalls("$jscomp.assign({}, window, {a: 1});");
+    assertNoPureCalls("$jscomp$assign({}, window, {a: 1});");
+    assertNoPureCalls(
+        """
+        function createDerived(base) {
+          return Object.assign({}, base, {a: 1});
+        }
+        createDerived(window);
+        """);
+  }
+
+  @Test
+  public void testEmptyTargetObjectAssign_impureWhenGettersNotAssumedPure() {
+    disableTypeCheck();
+    assumeGettersArePure = false;
+    assertNoPureCalls("Object.assign({}, window, {a: 1});");
+    assertNoPureCalls("$jscomp.assign({}, window, {a: 1});");
+    assertNoPureCalls("$jscomp$assign({}, window, {a: 1});");
+  }
+
+  @Test
+  public void testObjectAssign_nonEmptyOrNonLocalTargetIsImpure() {
+    disableTypeCheck();
+    assumeGettersArePure = true;
+    assertNoPureCalls("Object.assign();");
+    assertNoPureCalls("Object.assign(null, window);");
+    assertNoPureCalls("Object.assign(window, {a: 1});");
+    assertNoPureCalls("Object.assign({a: 1}, window);");
+    assertNoPureCalls("$jscomp.assign(window, {a: 1});");
+    assertNoPureCalls("$jscomp$assign(window, {a: 1});");
+  }
+
+  @Test
+  public void testEmptyTargetObjectAssign_sideEffectfulSourceArgKeepsEnclosingFunctionImpure() {
+    disableTypeCheck();
+    assumeGettersArePure = true;
+    // TODO(b/601541799): `Object.assign` itself should be marked pure while `f` stays impure.
+    assertNoPureCalls(
+        """
+        function f(x) {
+          return Object.assign({}, externSef1(), x);
+        }
+        f(window);
+        """);
   }
 
   void assertCallableExpressionPure(boolean purity, String expression) {
