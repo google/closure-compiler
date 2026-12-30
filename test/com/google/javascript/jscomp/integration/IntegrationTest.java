@@ -3518,6 +3518,33 @@ public final class IntegrationTest extends IntegrationTestCase {
   }
 
   @Test
+  public void testSpeechRecognitionExterns() throws Exception {
+    CompilerOptions options = createCompilerOptions();
+    options.setChecksOnly(true);
+    options.setCheckTypes(true);
+    options.setEnvironment(CompilerOptions.Environment.BROWSER);
+    externs = AbstractCommandLineRunner.getBuiltinExterns(options.getEnvironment());
+
+    testNoWarnings(
+        options,
+        """
+        /** @param {!MediaStreamTrack} track */
+        function recognize(track) {
+          const recognition = new SpeechRecognition();
+          recognition.processLocally = true;
+          recognition.start();
+          recognition.start(track);
+        }
+        /** @type {!Promise<string>} */
+        const availability = SpeechRecognition.available({langs: ['en-US']});
+        /** @type {!Promise<boolean>} */
+        const installed =
+            SpeechRecognition.install({langs: ['en-US'], processLocally: true, quality: 'command'});
+        """);
+    test(options, "SpeechRecognition.install({});", DiagnosticGroups.CHECK_TYPES);
+  }
+
+  @Test
   public void testAsyncFunctionSuper() {
     CompilerOptions options = createCompilerOptions();
     CompilationLevel.SIMPLE_OPTIMIZATIONS.setOptionsForCompilationLevel(options);

@@ -105,7 +105,10 @@ SpeechRecognition.prototype.maxAlternatives;
 /** @type {string} */
 SpeechRecognition.prototype.serviceURI;
 
-/** @type {function()} */
+/** @type {boolean} */
+SpeechRecognition.prototype.processLocally;
+
+/** @type {function(!MediaStreamTrack=)} */
 SpeechRecognition.prototype.start;
 
 /** @type {function()} */
@@ -113,6 +116,18 @@ SpeechRecognition.prototype.stop;
 
 /** @type {function()} */
 SpeechRecognition.prototype.abort;
+
+/**
+ * @param {!SpeechRecognitionOptions} options
+ * @return {!Promise<SpeechRecognitionAvailabilityStatus>}
+ */
+SpeechRecognition.available = function(options) {};
+
+/**
+ * @param {!SpeechRecognitionOptions} options
+ * @return {!Promise<boolean>}
+ */
+SpeechRecognition.install = function(options) {};
 
 /** @type {?function(!Event)} */
 SpeechRecognition.prototype.onaudiostart;
@@ -146,6 +161,35 @@ SpeechRecognition.prototype.onstart;
 
 /** @type {?function(!Event)} */
 SpeechRecognition.prototype.onend;
+
+/**
+ * @typedef {string}
+ * Valid values: 'unavailable', 'downloadable', 'downloading', 'available'.
+ * @see https://webaudio.github.io/web-speech-api/#enumdef-speechrecognitionavailabilitystatus
+ */
+var SpeechRecognitionAvailabilityStatus;
+
+/**
+ * @typedef {string}
+ * Valid values: 'command', 'dictation', 'conversation'.
+ * @see https://webaudio.github.io/web-speech-api/#enumdef-speechrecognitionquality
+ */
+var SpeechRecognitionQuality;
+
+/**
+ * @record
+ * @see https://webaudio.github.io/web-speech-api/#dictdef-speechrecognitionoptions
+ */
+function SpeechRecognitionOptions() {}
+
+/** @type {!Iterable<string>} */
+SpeechRecognitionOptions.prototype.langs;
+
+/** @type {boolean|undefined} */
+SpeechRecognitionOptions.prototype.processLocally;
+
+/** @type {SpeechRecognitionQuality|undefined} */
+SpeechRecognitionOptions.prototype.quality;
 
 /**
  * @typedef {string}
