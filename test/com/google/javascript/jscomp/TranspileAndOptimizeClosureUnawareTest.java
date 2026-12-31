@@ -490,9 +490,9 @@ public class TranspileAndOptimizeClosureUnawareTest extends CompilerTestCase {
     setLanguageOut(CompilerOptions.LanguageMode.ECMASCRIPT_2015);
     this.mode = NestedCompilerRunner.Mode.TRANSPILE_ONLY;
 
-    // To make injecting runtime library parameters simpler, assume that closure unaware functions
-    // never have rest parameters.
-    Sources parts =
+    // Rest parameters are rejected at parse time so runtime library parameters can be appended
+    // safely to @closureUnaware wrapper functions.
+    test(
         srcs(
             """
             /** @fileoverview @closureUnaware */
@@ -502,11 +502,10 @@ public class TranspileAndOptimizeClosureUnawareTest extends CompilerTestCase {
             (function(...rest) {
               return async function foo() {};
             }).call(undefined, 1, 2);
-            """);
-    var ex = assertThrows(IllegalStateException.class, () -> test(parts));
-    assertThat(ex)
-        .hasMessageThat()
-        .contains("rest parameters not allowed in closureUnaware function");
+            """),
+        error(RhinoErrorReporter.PARSE_ERROR)
+            .withMessageContaining(
+                "@closureUnaware root function parameters must be simple identifiers"));
   }
 
   @Test
@@ -800,5 +799,33 @@ public class TranspileAndOptimizeClosureUnawareTest extends CompilerTestCase {
             mainCompiler, shadowCompiler, ImmutableList.of(callSite));
     pass.process(null, IR.root());
     assertThat(callSite.callNode()).isEqualTo(call);
+  }
+
+  @Test
+  public void testInjectClosureUnawareRuntimeLibraries_rejectsRestParam() {
+    Compiler mainCompiler = new Compiler();
+    Compiler shadowCompiler = new Compiler();
+    CompilerOptions mainOptions = new CompilerOptions();
+    CompilerOptions shadowOptions = ClosureUnawareOptions.convert(new CompilerOptions());
+    mainCompiler.init(ImmutableList.of(), ImmutableList.of(), mainOptions);
+    shadowCompiler.init(ImmutableList.of(), ImmutableList.of(), shadowOptions);
+    shadowCompiler.getRuntimeJsLibManager().injectLibForField("$jscomp.inherits");
+
+    Node call = IR.call(IR.name("fn"));
+    Node fn =
+        IR.function(
+            IR.name("fn"),
+            IR.paramList(IR.iterRest(IR.name("rest"))),
+            IR.block(IR.exprResult(IR.name("$jscomp_inherits"))));
+    InjectClosureUnawareRuntimeLibraries.ClosureUnawareCallSite callSite =
+        new InjectClosureUnawareRuntimeLibraries.ClosureUnawareCallSite(call, fn);
+    InjectClosureUnawareRuntimeLibraries pass =
+        new InjectClosureUnawareRuntimeLibraries(
+            mainCompiler, shadowCompiler, ImmutableList.of(callSite));
+    Node root = IR.root();
+    var ex = assertThrows(IllegalStateException.class, () -> pass.process(null, root));
+    assertThat(ex)
+        .hasMessageThat()
+        .contains("rest parameters not allowed in closureUnaware function");
   }
 }

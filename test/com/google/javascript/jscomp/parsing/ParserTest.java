@@ -9764,6 +9764,52 @@ console.log(new X(1));
   }
 
   @Test
+  public void closureUnawareShadow_rejectsNonSimpleParameters() {
+    mode = LanguageMode.ECMASCRIPT_2022;
+    ImmutableList<String> invalidParamLists =
+        ImmutableList.of("...rest", "a, ...rest", "a = 1", "a = arguments", "{a}", "[a]");
+
+    for (String params : invalidParamLists) {
+      TestErrorReporter errorReporter =
+          new TestErrorReporter()
+              .expectAllErrors(IRFactory.INVALID_CLOSURE_UNAWARE_PARAMETER)
+              .expectAllWarnings(
+                  "@closureUnaware annotation is not allowed in this compilation",
+                  "@closureUnaware annotation is not allowed in this compilation");
+      doParse(
+          String.format(
+              """
+              /** @fileoverview @closureUnaware */
+              /** @closureUnaware */ (function(%s) {}).call(undefined, 1, 2);
+              """,
+              params),
+          errorReporter);
+    }
+  }
+
+  @Test
+  public void closureUnawareShadow_allowsSimpleWrapperParamsAndNestedNonSimpleParams() {
+    mode = LanguageMode.ECMASCRIPT_2022;
+    TestErrorReporter errorReporter =
+        new TestErrorReporter()
+            .expectAllWarnings(
+                "@closureUnaware annotation is not allowed in this compilation",
+                "@closureUnaware annotation is not allowed in this compilation");
+    doParse(
+        """
+        /** @fileoverview @closureUnaware */
+        /** @closureUnaware */ (function(a, b) {
+          function inner(x = 1, {y} = {}, [z] = [], ...rest) {
+            return [a, b, x, y, z, rest];
+          }
+          const arrow = (x = 1, ...ys) => [x, ys];
+          console.log(inner, arrow);
+        }).call(undefined, 1, 2);
+        """,
+        errorReporter);
+  }
+
+  @Test
   public void closureUnawareAnnotation_nestedAsyncGeneratorAndArrowFunctions_succeeds() {
     mode = LanguageMode.ECMASCRIPT_2020;
     expectFeatures(

@@ -619,4 +619,84 @@ public final class ManageClosureUnawareCodeTest extends CompilerTestCase {
               });
             """));
   }
+
+  @Test
+  public void testErrorsOnRestWrapperParameter() {
+    test(
+        srcs(
+            """
+            /**
+             * @fileoverview
+             * @closureUnaware
+             */
+            goog.module('foo.bar.baz_raw');
+            /** @closureUnaware */
+            (function(...rest) {
+              window['foo'] = 5;
+            }).call(globalThis, 1);
+            """),
+        error(RhinoErrorReporter.PARSE_ERROR)
+            .withMessageContaining(
+                "@closureUnaware root function parameters must be simple identifiers"));
+  }
+
+  @Test
+  public void testErrorsOnDefaultWrapperParameter() {
+    test(
+        srcs(
+            """
+            /**
+             * @fileoverview
+             * @closureUnaware
+             */
+            goog.module('foo.bar.baz_raw');
+            /** @closureUnaware */
+            (function(a = 1) {
+              window['foo'] = 5;
+            }).call(globalThis, 1);
+            """),
+        error(RhinoErrorReporter.PARSE_ERROR)
+            .withMessageContaining(
+                "@closureUnaware root function parameters must be simple identifiers"));
+  }
+
+  @Test
+  public void testErrorsOnObjectDestructuredWrapperParameter() {
+    test(
+        srcs(
+            """
+            /**
+             * @fileoverview
+             * @closureUnaware
+             */
+            goog.module('foo.bar.baz_raw');
+            /** @closureUnaware */
+            (function({a}) {
+              window['foo'] = 5;
+            }).call(globalThis, 1);
+            """),
+        error(RhinoErrorReporter.PARSE_ERROR)
+            .withMessageContaining(
+                "@closureUnaware root function parameters must be simple identifiers"));
+  }
+
+  @Test
+  public void testErrorsOnArrayDestructuredWrapperParameter() {
+    test(
+        srcs(
+            """
+            /**
+             * @fileoverview
+             * @closureUnaware
+             */
+            goog.module('foo.bar.baz_raw');
+            /** @closureUnaware */
+            (function([a]) {
+              window['foo'] = 5;
+            }).call(globalThis, 1);
+            """),
+        error(RhinoErrorReporter.PARSE_ERROR)
+            .withMessageContaining(
+                "@closureUnaware root function parameters must be simple identifiers"));
+  }
 }
