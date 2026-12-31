@@ -150,7 +150,9 @@ class AnalyzePrototypeProperties implements CompilerPass {
       NodeTraversal.traverse(compiler, externRoot, new ProcessExternProperties());
     }
 
-    NodeTraversal.traverse(compiler, root, new ProcessProperties());
+    ProcessProperties processProperties = new ProcessProperties();
+    NodeTraversal.traverse(compiler, root, processProperties);
+    checkState(processProperties.symbolStack.isEmpty());
 
     FixedPointGraphTraversal<NameInfo, JSChunk> t =
         FixedPointGraphTraversal.newTraversal(new PropagateReferences());
@@ -256,6 +258,14 @@ class AnalyzePrototypeProperties implements CompilerPass {
 
     @Override
     public void visit(NodeTraversal t, Node n, Node parent) {
+      visitNode(t, n, parent);
+      // Process prototype assignments to non-functions.
+      if (!rootScopeUsesAreGlobal && processNonFunctionPrototypeAssign(n, parent) != null) {
+        symbolStack.pop();
+      }
+    }
+
+    private void visitNode(NodeTraversal t, Node n, Node parent) {
       switch (n.getToken()) {
         case SUPER:
           // Example:
@@ -269,7 +279,8 @@ class AnalyzePrototypeProperties implements CompilerPass {
           // containing it.
           for (NameContext context : symbolStack) {
             context.name.referencesSuper = true;
-            if (NodeUtil.isMethodDeclaration(context.scope.getRootNode())) {
+            if (context.scope != null
+                && NodeUtil.isMethodDeclaration(context.scope.getRootNode())) {
               break;
             }
           }
@@ -322,7 +333,7 @@ class AnalyzePrototypeProperties implements CompilerPass {
             return;
           }
 
-          // Fall through.
+        // Fall through.
         case OBJECT_PATTERN:
           // `var x = {a: 1, b: 2}` and `var {a: x, b: y} = obj;`
           // should count as a use of property a and b.
@@ -395,10 +406,6 @@ class AnalyzePrototypeProperties implements CompilerPass {
 
         default:
           break;
-      }
-      // Process prototype assignments to non-functions.
-      if (!rootScopeUsesAreGlobal && processNonFunctionPrototypeAssign(n, parent) != null) {
-        symbolStack.pop();
       }
     }
 
@@ -834,7 +841,7 @@ class AnalyzePrototypeProperties implements CompilerPass {
 
     // If this is a function context, then scope will be the scope of the
     // corresponding function. Otherwise, it will be null.
-    final Scope scope;
+    final @Nullable Scope scope;
 
     NameContext(NameInfo name, @Nullable Scope scope) {
       this.name = name;

@@ -16,9 +16,6 @@
 
 package com.google.javascript.jscomp;
 
-import static com.google.common.truth.Truth.assertThat;
-import static org.junit.Assert.assertThrows;
-
 import com.google.javascript.jscomp.testing.JSChunkGraphBuilder;
 import org.junit.Before;
 import org.junit.Test;
@@ -2323,11 +2320,7 @@ public final class CrossChunkMethodMotionTest extends CompilerTestCase {
 
   @Test
   public void testExportedGetPropAssignedToPrototypeDoesNotLeakSymbolStack() {
-    // TODO(b/597783523): AnalyzePrototypeProperties returns early on exported GETPROP r-values
-    // without popping the non-function prototype frame from symbolStack, so the top-level call
-    // `(new Bar()).m()` is attributed to `a` instead of `[global]` and `m` is wrongly moved to
-    // chunk 2.
-    test(
+    testSame(
         srcs(
             JSChunkGraphBuilder.forChain()
                 .addChunk(
@@ -2345,32 +2338,12 @@ public final class CrossChunkMethodMotionTest extends CompilerTestCase {
                     }
                     run();
                     """)
-                .build()),
-        expected(
-            STUB_DECLARATIONS
-                + """
-                function Foo() {}
-                function Bar() {}
-                Bar.prototype.m = JSCompiler_stubMethod(0);
-                Foo.prototype.a = Bar.prototype._exported;
-                (new Bar()).m();
-                """,
-            """
-            Bar.prototype.m = JSCompiler_unstubMethod(0, function() {});
-            function run() {
-              (new Bar()).m();
-            }
-            run();
-            """));
+                .build()));
   }
 
   @Test
   public void testObjectLitAssignedToPrototypePropertyNamedPrototypeDoesNotLeakSymbolStack() {
-    // TODO(b/597783523): AnalyzePrototypeProperties returns early on OBJECTLIT r-values whose
-    // l-value ends with `.prototype` without popping the non-function prototype frame from
-    // symbolStack, so the top-level call `(new Bar()).m()` is attributed to `prototype` instead of
-    // `[global]` and `m` is wrongly moved to chunk 2.
-    test(
+    testSame(
         srcs(
             JSChunkGraphBuilder.forChain()
                 .addChunk(
@@ -2388,77 +2361,46 @@ public final class CrossChunkMethodMotionTest extends CompilerTestCase {
                     }
                     run();
                     """)
-                .build()),
-        expected(
-            STUB_DECLARATIONS
-                + """
-                function Foo() {}
-                function Bar() {}
-                Bar.prototype.m = JSCompiler_stubMethod(0);
-                Foo.prototype.prototype = {};
-                (new Bar()).m();
-                """,
-            """
-            Bar.prototype.m = JSCompiler_unstubMethod(0, function() {});
-            function run() {
-              (new Bar()).m();
-            }
-            run();
-            """));
+                .build()));
   }
 
   @Test
   public void testSuperAfterExportedGetPropAssignedToPrototype() {
-    // TODO(b/597783523): The leaked non-function prototype frame has a null scope, so visiting
-    // `super` later in the same method dereferences `context.scope.getRootNode()` and throws NPE.
-    RuntimeException e =
-        assertThrows(
-            RuntimeException.class,
-            () ->
-                testSame(
-                    srcs(
-                        JSChunkGraphBuilder.forChain()
-                            .addChunk(
-                                """
-                                function Foo() {}
-                                function Bar() {}
-                                class Base {}
-                                class Sub extends Base {
-                                  m() {
-                                    Foo.prototype.a = Bar.prototype._exported;
-                                    super.x();
-                                  }
-                                }
-                                """)
-                            .addChunk("(new Sub()).m();")
-                            .build())));
-    assertThat(e).hasCauseThat().isInstanceOf(NullPointerException.class);
+    testSame(
+        srcs(
+            JSChunkGraphBuilder.forChain()
+                .addChunk(
+                    """
+                    function Foo() {}
+                    function Bar() {}
+                    class Base {}
+                    class Sub extends Base {
+                      m() {
+                        Foo.prototype.a = Bar.prototype._exported;
+                        super.x();
+                      }
+                    }
+                    """)
+                .addChunk("(new Sub()).m();")
+                .build()));
   }
 
   @Test
   public void testSuperInsideNonFunctionPrototypeAssign() {
-    // TODO(b/597783523): A non-function prototype assignment pushes a NameContext with a null
-    // scope onto symbolStack, so visiting `super` inside its r-value dereferences
-    // `context.scope.getRootNode()` and throws NPE.
-    RuntimeException e =
-        assertThrows(
-            RuntimeException.class,
-            () ->
-                testSame(
-                    srcs(
-                        JSChunkGraphBuilder.forChain()
-                            .addChunk(
-                                """
-                                function Foo() {}
-                                class Base {}
-                                class Sub extends Base {
-                                  m() {
-                                    Foo.prototype.a = super.x();
-                                  }
-                                }
-                                """)
-                            .addChunk("(new Sub()).m();")
-                            .build())));
-    assertThat(e).hasCauseThat().isInstanceOf(NullPointerException.class);
+    testSame(
+        srcs(
+            JSChunkGraphBuilder.forChain()
+                .addChunk(
+                    """
+                    function Foo() {}
+                    class Base {}
+                    class Sub extends Base {
+                      m() {
+                        Foo.prototype.a = super.x();
+                      }
+                    }
+                    """)
+                .addChunk("(new Sub()).m();")
+                .build()));
   }
 }
