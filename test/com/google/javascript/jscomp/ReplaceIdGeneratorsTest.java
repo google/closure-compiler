@@ -969,6 +969,14 @@ public final class ReplaceIdGeneratorsTest extends CompilerTestCase {
           Object.freeze && (Object.freeze(arrayStrings), Object.freeze(rawArrayStrings));
           return (/** @type {!ITemplateArray} */ (arrayStrings));
         };
+        /**
+         * @param {*} value
+         * @return {string}
+         */
+        $jscomp.toStringValue = function(value) {
+          var type = typeof value;
+          return type == "object" || type == "function" ? String(value) : "" + value;
+        };
         /** @idGenerator {stable} */ function tagId(strings) {return strings[0];};
         function Foo() { 'AAGMxg'; }
         """,

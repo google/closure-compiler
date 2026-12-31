@@ -38,3 +38,4 @@
 'require es6/util/reflectget';
 'require es6/util/reflectset';
 'require es6/util/restarguments';
+'require es6/util/tostringvalue';

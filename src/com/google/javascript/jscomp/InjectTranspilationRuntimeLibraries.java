@@ -85,6 +85,9 @@ public final class InjectTranspilationRuntimeLibraries implements CompilerPass {
     if (mustBeCompiledAway.contains(Feature.TEMPLATE_LITERALS)) {
       runtimeLibs.injectLibForField("$jscomp.createTemplateTagFirstArg");
       runtimeLibs.injectLibForField("$jscomp.createTemplateTagFirstArgWithRaw");
+      // An untagged template literal stringifies each substitution with ToString, which the
+      // concatenation `Es6TemplateLiterals` lowers it to cannot express by itself.
+      runtimeLibs.injectLibForField("$jscomp.toStringValue");
     }
 
     if (mustBeCompiledAway.contains(Feature.COMPUTED_PROPERTIES)
