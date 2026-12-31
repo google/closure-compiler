@@ -23938,11 +23938,11 @@ override: number
   }
 
   @Test
-  public void testTypedArrayConstructorAcceptsReadonlyArray() {
+  public void testTypedArrayConstructorAcceptsIArrayLike() {
     newTest()
         .addSource(
             """
-            function f(/** !ReadonlyArray<number> */ values) {
+            function f(/** !IArrayLike<number> */ values) {
               new Uint8Array(values);
             }
             """)
@@ -23951,11 +23951,11 @@ override: number
   }
 
   @Test
-  public void testTypedArrayConstructorRejectsReadonlyArrayWithWrongElementType() {
+  public void testTypedArrayConstructorRejectsIArrayLikeWithWrongElementType() {
     newTest()
         .addSource(
             """
-            function f(/** !ReadonlyArray<string> */ values) {
+            function f(/** !IArrayLike<string> */ values) {
               new Uint8Array(values);
             }
             """)
