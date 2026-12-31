@@ -87,6 +87,45 @@ public final class ProcessCommonJSModulesTest extends CompilerTestCase {
   }
 
   @Test
+  public void testRequireWithTemplateLiteral() {
+    testModules(
+        "test.js",
+        "var name = require(`./other`); name.call(null)",
+        """
+        var name = module$other.default;
+        module$other.default.call(null);
+        """);
+  }
+
+  @Test
+  public void testRequireWithTemplateLiteral_webpackResolution() {
+    setWebpackModulesById(ImmutableMap.of("1", "other.js", "2", "test.js"));
+    resolutionMode = ModuleLoader.ResolutionMode.WEBPACK;
+    testModules("test.js", "var name = require(`./other`);", "var name = module$other.default;");
+  }
+
+  @Test
+  public void testRequireWithTemplateLiteralWithSubstitutionIsNotAnImport() {
+    testModules(
+        "test.js", "var name = require(`./${'other'}`);", "var name = require(`./${'other'}`);");
+  }
+
+  @Test
+  public void testRequireWithTemplateLiteralWithInvalidEscape_continueAfterErrors() {
+    Compiler compiler = new Compiler();
+    CompilerOptions options = getOptions();
+    options.setContinueAfterErrors(true);
+
+    compiler.compile(
+        ImmutableList.of(SourceFile.fromCode("externs.js", "function require(path) {}")),
+        ImmutableList.of(SourceFile.fromCode("test.js", "var name = require(`\\xZZ`);")),
+        options);
+
+    assertThat(compiler.getErrors()).hasSize(1);
+    assertThat(compiler.getErrors().get(0).type()).isEqualTo(RhinoErrorReporter.PARSE_ERROR);
+  }
+
+  @Test
   public void testExports() {
     testModules(
         "test.js",
@@ -2004,6 +2043,25 @@ var __WEBPACK_AMD_DEFINE_RESULT__$$module$test;
                 var name = module$mod$index.default;
                 (function() { let foo = module$mod$index.default; foo(); })();
                 """)));
+  }
+
+  @Test
+  public void testFindModuleDependencies_requireWithTemplateLiteral() {
+    Compiler compiler = new Compiler();
+    CompilerOptions options = new CompilerOptions();
+    options.setProcessCommonJSModules(true);
+    options.setModuleResolutionMode(ModuleLoader.ResolutionMode.NODE);
+    compiler.init(
+        ImmutableList.of(SourceFile.fromCode("externs.js", "")),
+        ImmutableList.of(
+            SourceFile.fromCode("other.js", "module.exports = {};"),
+            SourceFile.fromCode("mod.js", "var x = require(`./other`);")),
+        options);
+    Node root = compiler.parseInputs();
+    Node script = root.getSecondChild().getLastChild();
+    new FindModuleDependencies(compiler, true, true, ImmutableMap.of()).process(script);
+    assertThat(compiler.getInput(script.getInputId()).getRequiredSymbols())
+        .contains("module$other");
   }
 
   @Test

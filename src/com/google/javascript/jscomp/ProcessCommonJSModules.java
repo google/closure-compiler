@@ -177,7 +177,7 @@ public final class ProcessCommonJSModules extends NodeTraversal.AbstractPreOrder
    * Recognize if a node is a module import. We recognize two forms:
    *
    * <ul>
-   *   <li>require("something");
+   *   <li>require("something"); // or a template literal without substitutions
    *   <li>__webpack_require__(4); // only when the module resolution is WEBPACK
    *   <li>__webpack_require__.t(4); // only when the module resolution is WEBPACK
    * </ul>
@@ -192,7 +192,11 @@ public final class ProcessCommonJSModules extends NodeTraversal.AbstractPreOrder
               || requireCall.getSecondChild().isStringLit())) {
         return true;
       } else if (requireCall.getFirstChild().matchesQualifiedName(REQUIRE)
-          && requireCall.getSecondChild().isStringLit()) {
+          && (requireCall.getSecondChild().isStringLit()
+              || (requireCall.getSecondChild().isTemplateLit()
+                  && requireCall.getSecondChild().hasOneChild()
+                  // The cooked string is null after a parse error in an escape sequence.
+                  && requireCall.getSecondChild().getFirstChild().getCookedString() != null))) {
         return true;
       }
     } else if (requireCall.isCall()
@@ -220,11 +224,11 @@ public final class ProcessCommonJSModules extends NodeTraversal.AbstractPreOrder
       if (pathArgument.isNumber()) {
         return String.valueOf((int) pathArgument.getDouble());
       } else {
-        return pathArgument.getString();
+        return NodeUtil.getStringValue(pathArgument);
       }
     }
 
-    return requireCall.getSecondChild().getString();
+    return NodeUtil.getStringValue(requireCall.getSecondChild());
   }
 
   private String getImportedModuleName(NodeTraversal t, Node requireCall) {
