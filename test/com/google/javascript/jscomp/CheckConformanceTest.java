@@ -5769,6 +5769,271 @@ public final class CheckConformanceTest extends CompilerTestCase {
   }
 
   @Test
+  public void testBanUnquotedObjectLiteralKeys() {
+    configuration =
+        """
+        requirement: {
+          type: CUSTOM
+          java_class: 'com.google.javascript.jscomp.ConformanceRules$BanUnquotedObjectLiteralKeys'
+          value: 'URLSearchParams'
+          value: 'fetchHeaders:1'
+          value: 'ns.createParams'
+          error_message: 'Quote keys in object literals passed to URLSearchParams.'
+        }
+        """;
+
+    Externs externs =
+        externs(
+            """
+            /** @constructor @param {string|!Array<!Array<string>>|!Object<string, string>=} init */
+            function URLSearchParams(init) {}
+            /** @param {string} url @param {!Object<string, string>=} headers */
+            function fetchHeaders(url, headers) {}
+            /** @const */ var window = {};
+            window.URLSearchParams = URLSearchParams;
+            window.fetchHeaders = fetchHeaders;
+            /** @const */ var globalThis = {};
+            globalThis.URLSearchParams = URLSearchParams;
+            /** @const */ var self = {};
+            self.URLSearchParams = URLSearchParams;
+            /** @const */ var ns = {};
+            ns.URLSearchParams = URLSearchParams;
+            /** @param {!Object<string, string>=} init */
+            ns.createParams = function(init) {};
+            """);
+
+    // Quoted keys, computed keys, spreads, tuples, strings, and empty literals are allowed.
+    testNoWarning(externs, srcs("new URLSearchParams({'u': '1', 'taskId': '2'});"));
+    testNoWarning(externs, srcs("const k = 'taskId'; new URLSearchParams({[k]: '2'});"));
+    testNoWarning(
+        externs, srcs("const other = {'u': '1'}; new URLSearchParams({...other, 'a': '2'});"));
+    testNoWarning(externs, srcs("new URLSearchParams([['u', '1'], ['taskId', '2']]);"));
+    testNoWarning(externs, srcs("new URLSearchParams('u=1&taskId=2');"));
+    testNoWarning(externs, srcs("new URLSearchParams({});"));
+    testNoWarning(externs, srcs("new URLSearchParams();"));
+    testNoWarning(externs, srcs("fetchHeaders('/api', {'Authorization': 'Bearer x'});"));
+    testNoWarning(externs, srcs("ns.createParams({'u': '1'});"));
+    testNoWarning(externs, srcs("new ns.URLSearchParams({taskId: '123'});"));
+
+    // Shadowed local variables and parameters are not flagged.
+    testNoWarning(
+        externs,
+        srcs(
+            """
+            function f(URLSearchParams) {
+              URLSearchParams({taskId: '123'});
+            }
+            """));
+    testNoWarning(
+        externs,
+        srcs(
+            """
+            function g() {
+              const self = {URLSearchParams: function(x) {}};
+              self.URLSearchParams({taskId: '123'});
+            }
+            """));
+
+    // Unquoted keys (including shorthand, getters/setters/methods, and casts) are flagged.
+    testWarning(
+        externs,
+        srcs("new URLSearchParams({taskId: '123', 'u': '456'});"),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage(
+                """
+                Violation: Quote keys in object literals passed to URLSearchParams.
+                Unquoted key(s): taskId
+                """));
+
+    testWarning(
+        externs,
+        srcs("const taskId = '123'; new URLSearchParams({taskId, u: '456'});"),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage(
+                """
+                Violation: Quote keys in object literals passed to URLSearchParams.
+                Unquoted key(s): taskId, u
+                """));
+
+    testWarning(
+        externs,
+        srcs("new URLSearchParams({get a() { return '1'; }, set b(v) {}, c() {}});"),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage(
+                """
+                Violation: Quote keys in object literals passed to URLSearchParams.
+                Unquoted key(s): a, b, c
+                """));
+
+    // Global receivers (window, globalThis, self), optional chaining, and multi-segment qnames.
+    testWarning(
+        externs,
+        srcs("new window.URLSearchParams({taskId: '123'});"),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage(
+                """
+                Violation: Quote keys in object literals passed to URLSearchParams.
+                Unquoted key(s): taskId
+                """));
+
+    testWarning(
+        externs,
+        srcs("new globalThis.URLSearchParams({taskId: '123'});"),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage(
+                """
+                Violation: Quote keys in object literals passed to URLSearchParams.
+                Unquoted key(s): taskId
+                """));
+
+    testWarning(
+        externs,
+        srcs("new self.URLSearchParams({taskId: '123'});"),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage(
+                """
+                Violation: Quote keys in object literals passed to URLSearchParams.
+                Unquoted key(s): taskId
+                """));
+
+    testWarning(
+        externs,
+        srcs("window?.fetchHeaders?.('/api', {Authorization: 'Bearer x'});"),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage(
+                """
+                Violation: Quote keys in object literals passed to URLSearchParams.
+                Unquoted key(s): Authorization
+                """));
+
+    testWarning(
+        externs,
+        srcs("ns.createParams({taskId: '123'});"),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage(
+                """
+                Violation: Quote keys in object literals passed to URLSearchParams.
+                Unquoted key(s): taskId
+                """));
+
+    // Ternary branches, logical fallbacks, type casts, and explicit argument indices are checked.
+    testWarning(
+        externs,
+        srcs("const cond = true; new URLSearchParams(cond ? {'u': '1'} : {taskId: '2'});"),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage(
+                """
+                Violation: Quote keys in object literals passed to URLSearchParams.
+                Unquoted key(s): taskId
+                """));
+
+    testWarning(
+        externs,
+        srcs("let params = null; new URLSearchParams(params || {taskId: '123'});"),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage(
+                """
+                Violation: Quote keys in object literals passed to URLSearchParams.
+                Unquoted key(s): taskId
+                """));
+
+    testWarning(
+        externs,
+        srcs("let fallback = null; new URLSearchParams({taskId: '123'} || fallback);"),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage(
+                """
+                Violation: Quote keys in object literals passed to URLSearchParams.
+                Unquoted key(s): taskId
+                """));
+
+    testWarning(
+        externs,
+        srcs("let headers = null; fetchHeaders('/api', headers ?? {Authorization: 'Bearer x'});"),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage(
+                """
+                Violation: Quote keys in object literals passed to URLSearchParams.
+                Unquoted key(s): Authorization
+                """));
+
+    testWarning(
+        externs,
+        srcs("let fallback = null; fetchHeaders('/api', {Authorization: 'Bearer x'} ?? fallback);"),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage(
+                """
+                Violation: Quote keys in object literals passed to URLSearchParams.
+                Unquoted key(s): Authorization
+                """));
+
+    testWarning(
+        externs,
+        srcs("new URLSearchParams(/** @type {!Object<string, string>} */ ({taskId: '123'}));"),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage(
+                """
+                Violation: Quote keys in object literals passed to URLSearchParams.
+                Unquoted key(s): taskId
+                """));
+
+    testWarning(
+        externs,
+        srcs("fetchHeaders('/api', {Authorization: 'Bearer x'});"),
+        warning(CheckConformance.CONFORMANCE_VIOLATION)
+            .withMessage(
+                """
+                Violation: Quote keys in object literals passed to URLSearchParams.
+                Unquoted key(s): Authorization
+                """));
+
+    // Invalid requirement specs are rejected.
+    allowSourcelessWarnings();
+    configuration =
+        """
+        requirement: {
+          type: CUSTOM
+          java_class: 'com.google.javascript.jscomp.ConformanceRules$BanUnquotedObjectLiteralKeys'
+          error_message: 'msg'
+        }
+        """;
+    testError("var x;", CheckConformance.INVALID_REQUIREMENT_SPEC);
+
+    configuration =
+        """
+        requirement: {
+          type: CUSTOM
+          java_class: 'com.google.javascript.jscomp.ConformanceRules$BanUnquotedObjectLiteralKeys'
+          value: 'URLSearchParams:-1'
+          error_message: 'msg'
+        }
+        """;
+    testError("var x;", CheckConformance.INVALID_REQUIREMENT_SPEC);
+
+    configuration =
+        """
+        requirement: {
+          type: CUSTOM
+          java_class: 'com.google.javascript.jscomp.ConformanceRules$BanUnquotedObjectLiteralKeys'
+          value: 'URLSearchParams:abc'
+          error_message: 'msg'
+        }
+        """;
+    testError("var x;", CheckConformance.INVALID_REQUIREMENT_SPEC);
+
+    configuration =
+        """
+        requirement: {
+          type: CUSTOM
+          java_class: 'com.google.javascript.jscomp.ConformanceRules$BanUnquotedObjectLiteralKeys'
+          value: 'foo..bar'
+          error_message: 'msg'
+        }
+        """;
+    testError("var x;", CheckConformance.INVALID_REQUIREMENT_SPEC);
+  }
+
+  @Test
   public void testInvalidCustomRuleJavaClass() {
     allowSourcelessWarnings();
     configuration =

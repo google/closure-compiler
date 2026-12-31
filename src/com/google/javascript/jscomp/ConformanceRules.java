@@ -34,6 +34,7 @@ import com.google.common.collect.ImmutableMultimap;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.ImmutableSetMultimap;
 import com.google.common.collect.Iterables;
+import com.google.common.primitives.Ints;
 import com.google.javascript.jscomp.CheckConformance.InvalidRequirementSpec;
 import com.google.javascript.jscomp.CheckConformance.Precondition;
 import com.google.javascript.jscomp.CheckConformance.Rule;
@@ -52,7 +53,9 @@ import com.google.javascript.rhino.IR;
 import com.google.javascript.rhino.JSDocInfo;
 import com.google.javascript.rhino.JSTypeExpression;
 import com.google.javascript.rhino.Node;
+import com.google.javascript.rhino.RhinoStringPool;
 import com.google.javascript.rhino.Token;
+import com.google.javascript.rhino.TokenStream;
 import com.google.javascript.rhino.jstype.EnumElementType;
 import com.google.javascript.rhino.jstype.FunctionType;
 import com.google.javascript.rhino.jstype.JSType;
@@ -3306,6 +3309,149 @@ public final class ConformanceRules {
       checkArgument(n.isFunction());
       Node parent = n.getParent();
       return parent != null && parent.isMemberFunctionDef() && parent.isStaticMember();
+    }
+  }
+
+  /**
+   * Bans unquoted string keys in object literals passed to configured call/constructor arguments
+   * (for example, {@code new URLSearchParams({taskId: '123'})}) so JSCompiler property renaming
+   * cannot corrupt keys that external APIs read verbatim.
+   *
+   * <p>Each {@code value} in the {@link Requirement} specifies {@code QualifiedName} (defaulting to
+   * argument index 0) or {@code QualifiedName:argIndex}. Bare global names also match {@code
+   * window.Name}, {@code globalThis.Name}, and {@code self.Name}.
+   */
+  public static final class BanUnquotedObjectLiteralKeys extends AbstractRule {
+    private static final ImmutableSet<String> GLOBAL_RECEIVERS =
+        ImmutableSet.of("window", "globalThis", "self");
+
+    private static record CallTarget(Node name, int argIndex) {}
+
+    private final ImmutableList<CallTarget> targets;
+
+    public BanUnquotedObjectLiteralKeys(AbstractCompiler compiler, Requirement requirement)
+        throws InvalidRequirementSpec {
+      super(compiler, requirement);
+      if (requirement.getValueCount() == 0) {
+        throw new InvalidRequirementSpec("missing value");
+      }
+
+      ImmutableList.Builder<CallTarget> builder = ImmutableList.builder();
+      for (String value : requirement.getValueList()) {
+        builder.add(parseCallTarget(compiler, value));
+      }
+      this.targets = builder.build();
+    }
+
+    private static CallTarget parseCallTarget(AbstractCompiler compiler, String value)
+        throws InvalidRequirementSpec {
+      int colonIndex = value.indexOf(':');
+      String rawName;
+      int argIndex = 0;
+      if (colonIndex >= 0) {
+        rawName = value.substring(0, colonIndex);
+        Integer parsedIndex = Ints.tryParse(value.substring(colonIndex + 1));
+        if (parsedIndex == null || parsedIndex < 0) {
+          throw new InvalidRequirementSpec("invalid argument index in value: " + value);
+        }
+        argIndex = parsedIndex;
+      } else {
+        rawName = value;
+      }
+
+      if (!isValidQualifiedName(rawName)) {
+        throw new InvalidRequirementSpec("invalid qualified name in value: " + value);
+      }
+      return new CallTarget(NodeUtil.newQName(compiler, rawName), argIndex);
+    }
+
+    private static boolean isValidQualifiedName(String rawName) {
+      for (String segment : Splitter.on('.').split(rawName)) {
+        if (!TokenStream.isJSIdentifier(segment)) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    @Override
+    public Precondition getPrecondition() {
+      return n -> NodeUtil.isNormalOrOptChainCall(n) || n.isNew();
+    }
+
+    @Override
+    protected ConformanceResult checkConformance(NodeTraversal t, Node n) {
+      Node callee = n.getFirstChild();
+      for (int i = 0; i < targets.size(); i++) {
+        CallTarget target = targets.get(i);
+        if (!matchesCallee(t, callee, target.name())) {
+          continue;
+        }
+        Node arg = NodeUtil.getArgumentForCallOrNew(n, target.argIndex());
+        if (arg == null) {
+          continue;
+        }
+        @Nullable Set<String> unquotedKeys = collectUnquotedKeys(arg, null);
+        if (unquotedKeys != null) {
+          return new ConformanceResult(
+              ConformanceLevel.VIOLATION, "Unquoted key(s): " + Joiner.on(", ").join(unquotedKeys));
+        }
+      }
+      return ConformanceResult.CONFORMANCE;
+    }
+
+    private static boolean matchesCallee(NodeTraversal t, Node callee, Node targetName) {
+      boolean matched = ConformanceUtil.matchesQualifiedName(callee, targetName);
+      if (!matched) {
+        matched =
+            targetName.isName()
+                && NodeUtil.isNormalOrOptChainGetProp(callee)
+                && callee.getFirstChild().isName()
+                && RhinoStringPool.uncheckedEquals(callee.getString(), targetName.getString())
+                && GLOBAL_RECEIVERS.contains(callee.getFirstChild().getString());
+      }
+      if (!matched) {
+        return false;
+      }
+      Node root = ConformanceUtil.getRootOfNormalOrOptChainQualifiedName(callee);
+      if (root.isName()) {
+        Var v = t.getScope().getVar(root.getString());
+        if (v != null && !v.isGlobal()) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    private static @Nullable Set<String> collectUnquotedKeys(
+        Node expr, @Nullable Set<String> unquotedKeys) {
+      while (expr.isCast()) {
+        expr = expr.getFirstChild();
+      }
+      if (expr.isHook()) {
+        unquotedKeys = collectUnquotedKeys(expr.getSecondChild(), unquotedKeys);
+        return collectUnquotedKeys(expr.getLastChild(), unquotedKeys);
+      }
+      if (expr.isOr() || expr.isNullishCoalesce()) {
+        unquotedKeys = collectUnquotedKeys(expr.getFirstChild(), unquotedKeys);
+        return collectUnquotedKeys(expr.getLastChild(), unquotedKeys);
+      }
+      if (!expr.isObjectLit()) {
+        return unquotedKeys;
+      }
+      for (Node child = expr.getFirstChild(); child != null; child = child.getNext()) {
+        if ((child.isStringKey()
+                || child.isGetterDef()
+                || child.isSetterDef()
+                || child.isMemberFunctionDef())
+            && !child.isQuotedStringKey()) {
+          if (unquotedKeys == null) {
+            unquotedKeys = new LinkedHashSet<>();
+          }
+          unquotedKeys.add(child.getString());
+        }
+      }
+      return unquotedKeys;
     }
   }
 
