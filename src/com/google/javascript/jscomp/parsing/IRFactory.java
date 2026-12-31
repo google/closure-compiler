@@ -205,6 +205,12 @@ class IRFactory {
       "new.target is not supported in class field initializers or static blocks";
   static final String INVALID_CLOSURE_UNAWARE_PARAMETER =
       "@closureUnaware root function parameters must be simple identifiers";
+  static final String INVALID_CLOSURE_UNAWARE_CALL_SITE =
+      "invalid @closureUnaware node: must be directly called or invoked via .call(thisArg, ...)";
+  static final String INVALID_CLOSURE_UNAWARE_SPREAD_ARG =
+      "@closureUnaware call site cannot use spread arguments";
+  static final String INVALID_CLOSURE_UNAWARE_ARG_COUNT =
+      "@closureUnaware call site argument count (%d) must match parameter count (%d)";
   static final String UNDEFINED_LABEL = "undefined label \"%s\"";
 
   private final StaticSourceFile sourceFile;
@@ -480,6 +486,8 @@ class IRFactory {
     validateShadowHost(n);
   }
 
+  private record ClosureUnawareCallSite(Node callNode, boolean isDotCall) {}
+
   private void validateShadowHost(Node n) {
     Node shadowRoot = n.getClosureUnawareShadow();
     if (shadowRoot == null) {
@@ -491,32 +499,101 @@ class IRFactory {
       return;
     }
 
-    Node parent = n.getParent();
     // We only support:
-    //  - FUNCTION nodes that are direct CALL callees
-    //  - FUNCTION nodes that are children of a GETPROP node that is a direct CALL callee (e.g.
-    //    fn.call or fn.apply can be the CALL callee)
-    boolean isDirectlyCalled = parent.isCall();
-    if (!isDirectlyCalled) {
-      Node grandparent = parent.getParent();
-      if (parent.isGetProp() && grandparent != null && grandparent.isCall()) {
-        String calledFn = parent.getString();
-        isDirectlyCalled = calledFn.equals("call") || calledFn.equals("apply");
-      }
-    }
-    if (!isDirectlyCalled) {
-      error(n, "invalid @closureUnaware node: must be directly called");
+    //  - FUNCTION nodes that are direct CALL callees: `(function(...) { ... })(...)`
+    //  - FUNCTION nodes that are receivers of `.call(thisArg, ...)` in CALL callee position:
+    //    `(function(...) { ... }).call(globalThis, ...)`
+    //
+    // We do not support:
+    //  - `.apply(...)`
+    //  - detached `.call` invocations (`(0, fn.call)(...)`)
+    //  - zero-argument `.call()`
+    //  - call-site spread arguments (`...args`)
+    //  - argument/parameter count mismatches
+    // InjectClosureUnawareRuntimeLibraries appends injected runtime parameters directly to the
+    // end of both the wrapper parameter list and the CALL node's argument list, which breaks
+    // under any of these forms.
+    ClosureUnawareCallSite callSite = getEnclosingClosureUnawareCallSite(n);
+    if (callSite == null) {
+      error(n, INVALID_CLOSURE_UNAWARE_CALL_SITE);
       return;
     }
 
+    Node shadowFn = getClosureUnawareShadowFunction(shadowRoot);
+    Node paramList = shadowFn.getSecondChild();
+    boolean allSimpleParams = validateClosureUnawareParameters(paramList);
+    validateClosureUnawareCallArguments(n, callSite, paramList, allSimpleParams);
+  }
+
+  private static @Nullable ClosureUnawareCallSite getEnclosingClosureUnawareCallSite(
+      Node shadowHost) {
+    Node parent = shadowHost.getParent();
+    // Direct invocation: `(/** @closureUnaware */ function(...) { ... })(...)`
+    if (parent.isCall() && shadowHost.isFirstChildOf(parent)) {
+      return new ClosureUnawareCallSite(parent, /* isDotCall= */ false);
+    }
+    // Non-detached `.call` invocation:
+    // `(/** @closureUnaware */ function(...) { ... }).call(globalThis, ...)`
+    // Rejects `.apply(...)` and detached calls like `(0, fn.call)(...)` (which set FREE_CALL).
+    if (parent.isGetProp() && parent.getString().equals("call")) {
+      Node grandparent = checkNotNull(parent.getParent(), parent);
+      if (grandparent.isCall()
+          && parent.isFirstChildOf(grandparent)
+          && !grandparent.getBooleanProp(Node.FREE_CALL)) {
+        return new ClosureUnawareCallSite(grandparent, /* isDotCall= */ true);
+      }
+    }
+    return null;
+  }
+
+  private void validateClosureUnawareCallArguments(
+      Node shadowHost, ClosureUnawareCallSite callSite, Node paramList, boolean allSimpleParams) {
+    Node callNode = callSite.callNode();
+    boolean hasSpread = false;
+    int rawArgCount = 0;
+    // Reject call-site spread arguments such as `fn(...args)` or `fn.call(globalThis, ...args)`.
+    for (Node arg = callNode.getSecondChild(); arg != null; arg = arg.getNext()) {
+      rawArgCount++;
+      if (arg.isSpread()) {
+        error(arg, INVALID_CLOSURE_UNAWARE_SPREAD_ARG);
+        hasSpread = true;
+      }
+    }
+    if (hasSpread) {
+      return;
+    }
+
+    // Reject zero-argument `fn.call()` (missing required `thisArg`).
+    if (callSite.isDotCall() && rawArgCount == 0) {
+      error(shadowHost, INVALID_CLOSURE_UNAWARE_CALL_SITE);
+      return;
+    }
+
+    // Skip arity comparison when parameters are non-simple (e.g. `...rest` or `a = 1`), since
+    // `paramList.getChildCount()` is not a fixed positional arity and an error was already
+    // reported.
+    if (allSimpleParams) {
+      // For `fn.call(thisArg, a, b)`, the first call argument is `thisArg`, not a wrapper
+      // parameter.
+      int forwardedArgCount = callSite.isDotCall() ? rawArgCount - 1 : rawArgCount;
+      int paramCount = paramList.getChildCount();
+      if (forwardedArgCount != paramCount) {
+        error(
+            callNode,
+            String.format(INVALID_CLOSURE_UNAWARE_ARG_COUNT, forwardedArgCount, paramCount));
+      }
+    }
+  }
+
+  private static Node getClosureUnawareShadowFunction(Node shadowRoot) {
     // Shadow AST structure created by hideClosureUnawareCodeRoot:
     //   ROOT -> SCRIPT -> EXPR_RESULT -> CALL ($jscomp_sink_closure_unaware_impl, fn)
     Node fn = shadowRoot.getFirstFirstChild().getFirstChild().getSecondChild();
     checkState(fn.isFunction(), fn);
-    validateClosureUnawareParameters(fn.getSecondChild());
+    return fn;
   }
 
-  private void validateClosureUnawareParameters(Node paramList) {
+  private boolean validateClosureUnawareParameters(Node paramList) {
     checkState(paramList.isParamList(), paramList);
     // `@closureUnaware` wrappers are synthetic functions generated by tooling to pass
     // closure-aware bindings (such as module imports) positionally into the shadow AST, and
@@ -524,11 +601,14 @@ class IRFactory {
     // the parameter list and the call site. We therefore only expect plain identifier (NAME)
     // parameters, giving a simple 1:1 positional binding with no parameter-list evaluation or
     // extra scopes.
+    boolean allSimpleParams = true;
     for (Node param = paramList.getFirstChild(); param != null; param = param.getNext()) {
       if (!param.isName()) {
         error(param, INVALID_CLOSURE_UNAWARE_PARAMETER);
+        allSimpleParams = false;
       }
     }
+    return allSimpleParams;
   }
 
   private void validateAwait(Node n) {

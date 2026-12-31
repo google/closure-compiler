@@ -699,4 +699,139 @@ public final class ManageClosureUnawareCodeTest extends CompilerTestCase {
             .withMessageContaining(
                 "@closureUnaware root function parameters must be simple identifiers"));
   }
+
+  @Test
+  public void testErrorsOnNonCalleeClosureUnawareFunction() {
+    test(
+        srcs(
+            """
+            /**
+             * @fileoverview
+             * @closureUnaware
+             */
+            goog.module('foo.bar.baz_raw');
+            foo(
+                /** @closureUnaware */
+                function() {
+                  window['foo'] = 5;
+                });
+            """),
+        error(RhinoErrorReporter.PARSE_ERROR)
+            .withMessageContaining("must be directly called or invoked via .call(thisArg, ...)"));
+  }
+
+  @Test
+  public void testErrorsOnNonCalleeDotCall() {
+    test(
+        srcs(
+            """
+            /**
+             * @fileoverview
+             * @closureUnaware
+             */
+            goog.module('foo.bar.baz_raw');
+            foo(
+                (/** @closureUnaware */
+                 function() {
+                   window['foo'] = 5;
+                 }).call);
+            """),
+        error(RhinoErrorReporter.PARSE_ERROR)
+            .withMessageContaining("must be directly called or invoked via .call(thisArg, ...)"));
+  }
+
+  @Test
+  public void testErrorsOnDetachedDotCall() {
+    test(
+        srcs(
+            """
+            /**
+             * @fileoverview
+             * @closureUnaware
+             */
+            goog.module('foo.bar.baz_raw');
+            (0,
+             (/** @closureUnaware */
+              function() {
+                window['foo'] = 5;
+              }).call)(globalThis);
+            """),
+        error(RhinoErrorReporter.PARSE_ERROR)
+            .withMessageContaining("must be directly called or invoked via .call(thisArg, ...)"));
+  }
+
+  @Test
+  public void testErrorsOnApplyCall() {
+    test(
+        srcs(
+            """
+            /**
+             * @fileoverview
+             * @closureUnaware
+             */
+            goog.module('foo.bar.baz_raw');
+            (/** @closureUnaware */
+             function() {
+               window['foo'] = 5;
+             }).apply(globalThis, []);
+            """),
+        error(RhinoErrorReporter.PARSE_ERROR)
+            .withMessageContaining("must be directly called or invoked via .call(thisArg, ...)"));
+  }
+
+  @Test
+  public void testErrorsOnZeroArgDotCall() {
+    test(
+        srcs(
+            """
+            /**
+             * @fileoverview
+             * @closureUnaware
+             */
+            goog.module('foo.bar.baz_raw');
+            (/** @closureUnaware */
+             function() {
+               window['foo'] = 5;
+             }).call();
+            """),
+        error(RhinoErrorReporter.PARSE_ERROR)
+            .withMessageContaining("must be directly called or invoked via .call(thisArg, ...)"));
+  }
+
+  @Test
+  public void testErrorsOnSpreadCallArgument() {
+    test(
+        srcs(
+            """
+            /**
+             * @fileoverview
+             * @closureUnaware
+             */
+            goog.module('foo.bar.baz_raw');
+            (/** @closureUnaware */ function(a) {
+              window['foo'] = a;
+            }).call(globalThis, ...args);
+            """),
+        error(RhinoErrorReporter.PARSE_ERROR)
+            .withMessageContaining("@closureUnaware call site cannot use spread arguments"));
+  }
+
+  @Test
+  public void testErrorsOnMismatchedCallArgumentCount() {
+    test(
+        srcs(
+            """
+            /**
+             * @fileoverview
+             * @closureUnaware
+             */
+            goog.module('foo.bar.baz_raw');
+            (/** @closureUnaware */ function(a, b) {
+              window['foo'] = a + b;
+            }).call(globalThis, 1);
+            """),
+        error(RhinoErrorReporter.PARSE_ERROR)
+            .withMessageContaining(
+                "@closureUnaware call site argument count (1) must match parameter count (2)"));
+  }
 }

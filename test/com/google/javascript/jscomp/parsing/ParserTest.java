@@ -9810,6 +9810,138 @@ console.log(new X(1));
   }
 
   @Test
+  public void closureUnawareShadow_rejectsInvalidCallSites() {
+    mode = LanguageMode.ECMASCRIPT_2022;
+    ImmutableList<String> invalidCallSites =
+        ImmutableList.of(
+            "foo(/** @closureUnaware */ function() {});",
+            "foo((/** @closureUnaware */ function() {}).call);",
+            "(0, (/** @closureUnaware */ function() {}).call)(globalThis);",
+            "(/** @closureUnaware */ function() {}).apply(globalThis, args);",
+            "(/** @closureUnaware */ function() {}).call();",
+            "(/** @closureUnaware */ function() {}).bind(globalThis)();",
+            "(/** @closureUnaware */ function() {})?.();",
+            "(/** @closureUnaware */ function() {})?.call(globalThis);",
+            "(/** @closureUnaware */ function() {}).call?.(globalThis);");
+
+    for (String callSite : invalidCallSites) {
+      TestErrorReporter errorReporter =
+          new TestErrorReporter()
+              .expectAllErrors(IRFactory.INVALID_CLOSURE_UNAWARE_CALL_SITE)
+              .expectAllWarnings(
+                  "@closureUnaware annotation is not allowed in this compilation",
+                  "@closureUnaware annotation is not allowed in this compilation");
+      doParse(
+          String.format(
+              """
+              /** @fileoverview @closureUnaware */
+              %s
+              """,
+              callSite),
+          errorReporter);
+    }
+  }
+
+  @Test
+  public void closureUnawareShadow_rejectsSpreadCallArguments() {
+    mode = LanguageMode.ECMASCRIPT_2022;
+    ImmutableList<String> spreadCallSites =
+        ImmutableList.of(
+            "(/** @closureUnaware */ function(a) {})(...args);",
+            "(/** @closureUnaware */ function(a) {}).call(globalThis, ...args);",
+            "(/** @closureUnaware */ function(a) {}).call(...args);");
+
+    for (String callSite : spreadCallSites) {
+      TestErrorReporter errorReporter =
+          new TestErrorReporter()
+              .expectAllErrors(IRFactory.INVALID_CLOSURE_UNAWARE_SPREAD_ARG)
+              .expectAllWarnings(
+                  "@closureUnaware annotation is not allowed in this compilation",
+                  "@closureUnaware annotation is not allowed in this compilation");
+      doParse(
+          String.format(
+              """
+              /** @fileoverview @closureUnaware */
+              %s
+              """,
+              callSite),
+          errorReporter);
+    }
+  }
+
+  @Test
+  public void closureUnawareShadow_rejectsMismatchedCallArgumentCount() {
+    mode = LanguageMode.ECMASCRIPT_2022;
+    TestErrorReporter tooFewDotCallArgs =
+        new TestErrorReporter()
+            .expectAllErrors(String.format(IRFactory.INVALID_CLOSURE_UNAWARE_ARG_COUNT, 1, 2))
+            .expectAllWarnings(
+                "@closureUnaware annotation is not allowed in this compilation",
+                "@closureUnaware annotation is not allowed in this compilation");
+    doParse(
+        """
+        /** @fileoverview @closureUnaware */
+        (/** @closureUnaware */ function(a, b) {}).call(globalThis, 1);
+        """,
+        tooFewDotCallArgs);
+
+    TestErrorReporter tooManyDotCallArgs =
+        new TestErrorReporter()
+            .expectAllErrors(String.format(IRFactory.INVALID_CLOSURE_UNAWARE_ARG_COUNT, 2, 1))
+            .expectAllWarnings(
+                "@closureUnaware annotation is not allowed in this compilation",
+                "@closureUnaware annotation is not allowed in this compilation");
+    doParse(
+        """
+        /** @fileoverview @closureUnaware */
+        (/** @closureUnaware */ function(a) {}).call(globalThis, 1, 2);
+        """,
+        tooManyDotCallArgs);
+
+    TestErrorReporter tooFewDirectArgs =
+        new TestErrorReporter()
+            .expectAllErrors(String.format(IRFactory.INVALID_CLOSURE_UNAWARE_ARG_COUNT, 0, 1))
+            .expectAllWarnings(
+                "@closureUnaware annotation is not allowed in this compilation",
+                "@closureUnaware annotation is not allowed in this compilation");
+    doParse(
+        """
+        /** @fileoverview @closureUnaware */
+        (/** @closureUnaware */ function(a) {})();
+        """,
+        tooFewDirectArgs);
+
+    TestErrorReporter tooManyDirectArgs =
+        new TestErrorReporter()
+            .expectAllErrors(String.format(IRFactory.INVALID_CLOSURE_UNAWARE_ARG_COUNT, 1, 0))
+            .expectAllWarnings(
+                "@closureUnaware annotation is not allowed in this compilation",
+                "@closureUnaware annotation is not allowed in this compilation");
+    doParse(
+        """
+        /** @fileoverview @closureUnaware */
+        (/** @closureUnaware */ function() {})(1);
+        """,
+        tooManyDirectArgs);
+  }
+
+  @Test
+  public void closureUnawareShadow_allowsValidDirectCall() {
+    mode = LanguageMode.ECMASCRIPT_2022;
+    TestErrorReporter validDirectCall =
+        new TestErrorReporter()
+            .expectAllWarnings(
+                "@closureUnaware annotation is not allowed in this compilation",
+                "@closureUnaware annotation is not allowed in this compilation");
+    doParse(
+        """
+        /** @fileoverview @closureUnaware */
+        (/** @closureUnaware */ function(a, b) { console.log(a, b); })(1, 2);
+        """,
+        validDirectCall);
+  }
+
+  @Test
   public void closureUnawareAnnotation_nestedAsyncGeneratorAndArrowFunctions_succeeds() {
     mode = LanguageMode.ECMASCRIPT_2020;
     expectFeatures(
