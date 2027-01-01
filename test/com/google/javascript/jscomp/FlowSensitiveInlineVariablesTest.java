@@ -1473,6 +1473,15 @@ public final class FlowSensitiveInlineVariablesTest extends CompilerTestCase {
     inline(body.toString(), expectedBody.toString());
   }
 
+  @Test
+  public void testFunctionWithTooManyVariablesInNestedBlocksIsSkipped() {
+    StringBuilder body = new StringBuilder("var x = 1; print(x);");
+    for (int i = 0; i < FlowSensitiveInlineVariables.MAX_VARIABLES_IN_FUNCTION; i++) {
+      body.append("{ let y").append(i).append(" = 0; }");
+    }
+    noInline(body.toString());
+  }
+
   private void noInline(String input) {
     inline(input, input);
   }
