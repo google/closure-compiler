@@ -21,6 +21,7 @@ import static com.google.common.base.Preconditions.checkNotNull;
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.javascript.jscomp.base.JSCompObjects.identical;
 
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Predicate;
 import com.google.common.base.Predicates;
 import com.google.javascript.jscomp.ControlFlowGraph.AbstractCfgNodeTraversalCallback;
@@ -154,6 +155,12 @@ class FlowSensitiveInlineVariables implements CompilerPass, ScopedCallback {
     this.sideEffectPredicate = new SideEffectPredicate();
   }
 
+  /**
+   * Largest number of variables, including the ones declared in nested blocks, that a function may
+   * have for it to be analyzed. The analysis keeps a definition for each of them at each CFG node.
+   */
+  @VisibleForTesting static final int MAX_VARIABLES_IN_FUNCTION = 1000;
+
   @Override
   public final boolean shouldTraverse(NodeTraversal t, Node n, Node parent) {
     return !n.isScript() || !t.getInput().isExtern();
@@ -195,6 +202,11 @@ class FlowSensitiveInlineVariables implements CompilerPass, ScopedCallback {
     AllVarsDeclaredInFunction allVarsDeclaredInFunction =
         NodeUtil.getAllVarsDeclaredInFunction(compiler, scopeCreator, scope.getParent());
     Map<String, Var> allVarsInFn = allVarsDeclaredInFunction.getAllVariables();
+    // The scope's variable count checked above leaves out let, const and class declarations in
+    // nested blocks.
+    if (MAX_VARIABLES_IN_FUNCTION < allVarsInFn.size()) {
+      return;
+    }
     DataFlowAnalysis.computeEscaped(
         scope.getParent(), escaped, compiler, scopeCreator, allVarsInFn);
 
