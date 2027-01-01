@@ -19,6 +19,7 @@ import static com.google.common.base.MoreObjects.toStringHelper;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkNotNull;
 import static com.google.common.base.Preconditions.checkState;
+import static com.google.common.collect.ImmutableList.toImmutableList;
 
 import com.google.common.collect.HashMultiset;
 import com.google.common.collect.ImmutableList;
@@ -506,6 +507,11 @@ class MakeDeclaredNamesUnique extends NodeTraversal.AbstractScopedCallback {
       }
 
       @Override
+      public boolean mayBeRenamed() {
+        return renamingInfo != null;
+      }
+
+      @Override
       public void addPotentialConflict(VariableInfo variableInfo) {
         if (renamingInfo != null && variableInfo != this) {
           renamingInfo.addPotentialShadowVariable(variableInfo);
@@ -606,6 +612,9 @@ class MakeDeclaredNamesUnique extends NodeTraversal.AbstractScopedCallback {
       final Scope scope;
       final ImmutableList<DeclaredVariableInfo> declaredVariableInfos;
 
+      /** The subset of {@code declaredVariableInfos} which may be renamed. */
+      private final ImmutableList<DeclaredVariableInfo> renamableVariableInfos;
+
       /** Will be filled with objects for all variables we reference in this scope. */
       final Set<VariableInfo> referencedVariables = new LinkedHashSet<>();
 
@@ -615,6 +624,10 @@ class MakeDeclaredNamesUnique extends NodeTraversal.AbstractScopedCallback {
           @Nullable ScopeContext parent) {
         this.scope = scope;
         this.declaredVariableInfos = declaredVariableInfos;
+        this.renamableVariableInfos =
+            declaredVariableInfos.stream()
+                .filter(DeclaredVariableInfo::mayBeRenamed)
+                .collect(toImmutableList());
         this.parent = parent;
       }
 
@@ -626,7 +639,11 @@ class MakeDeclaredNamesUnique extends NodeTraversal.AbstractScopedCallback {
         int thisScopeDepth = scope.getDepth();
         int referencedVariableDeclarationDepth = referencedVariable.getScopeDepth();
         if (thisScopeDepth >= referencedVariableDeclarationDepth) {
-          for (DeclaredVariableInfo declaredVariableInfo : declaredVariableInfos) {
+          // Conflicts only matter to variables which may be renamed. If the referenced variable
+          // can't be, skip the declared variables which can't be either: there are usually very
+          // many of them in large scopes.
+          for (DeclaredVariableInfo declaredVariableInfo :
+              referencedVariable.mayBeRenamed() ? declaredVariableInfos : renamableVariableInfos) {
             // NOTE: No need to check whether the 2 variables are actually the same here.
             // The logic in addPotentialConflict() can do that more efficiently.
 
@@ -717,6 +734,11 @@ class MakeDeclaredNamesUnique extends NodeTraversal.AbstractScopedCallback {
       }
 
       @Override
+      public boolean mayBeRenamed() {
+        return false;
+      }
+
+      @Override
       public String getName() {
         return name;
       }
@@ -744,6 +766,9 @@ class MakeDeclaredNamesUnique extends NodeTraversal.AbstractScopedCallback {
       String getName();
 
       int getScopeDepth();
+
+      /** Whether this variable still needs to know which names it conflicts with. */
+      boolean mayBeRenamed();
 
       void addPotentialConflict(VariableInfo variableInfo);
     }
