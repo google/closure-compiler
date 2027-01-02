@@ -907,11 +907,9 @@ public final class ConformanceRules {
     private @Nullable String extractName(Node n) {
 
       return switch (n.getToken()) {
-        case GETPROP, OPTCHAIN_GETPROP, STRING_KEY -> n.getString();
-        case GETELEM, OPTCHAIN_GETELEM -> {
-          Node string = n.getSecondChild();
-          yield string.isStringLit() ? string.getString() : null;
-        }
+        case STRING_KEY -> n.getString();
+        case GETPROP, OPTCHAIN_GETPROP, GETELEM, OPTCHAIN_GETELEM ->
+            ConformanceUtil.getAccessedPropertyName(n);
         case COMPUTED_PROP -> {
           Node string = n.getFirstChild();
           yield string.isStringLit() ? string.getString() : null;
@@ -1031,6 +1029,22 @@ public final class ConformanceRules {
         qname = qname.getFirstChild();
       }
       return n.matchesQualifiedName(qname);
+    }
+
+    /**
+     * Returns the name of the property accessed by {@code n}, e.g. {@code b} for {@code a.b},
+     * {@code a?.b}, {@code a['b']} and {@code a?.['b']}. Returns null if {@code n} isn't a property
+     * access or the key isn't a string literal.
+     */
+    static @Nullable String getAccessedPropertyName(Node n) {
+      return switch (n.getToken()) {
+        case GETPROP, OPTCHAIN_GETPROP -> n.getString();
+        case GETELEM, OPTCHAIN_GETELEM -> {
+          Node key = n.getSecondChild();
+          yield key.isStringLit() ? key.getString() : null;
+        }
+        default -> null;
+      };
     }
 
     static boolean isLooseType(JSType type) {
@@ -1364,7 +1378,8 @@ public final class ConformanceRules {
 
     @Override
     protected ConformanceResult checkConformance(NodeTraversal t, Node n) {
-      if (!NodeUtil.isNormalOrOptChainGetProp(n) || !ConformanceUtil.isCallTarget(n)) {
+      String propertyName = ConformanceUtil.getAccessedPropertyName(n);
+      if (propertyName == null || !ConformanceUtil.isCallTarget(n)) {
         return ConformanceResult.CONFORMANCE;
       }
 
@@ -1372,9 +1387,10 @@ public final class ConformanceRules {
         Restriction r = restrictions.get(i);
         ConformanceResult result = ConformanceResult.CONFORMANCE;
 
-        if (matchesProp(n, r)) {
+        if (propertyName.equals(r.property)) {
           result = checkConformance(t, n, r, false);
-        } else if (n.getString().equals("call") && matchesProp(n.getFirstChild(), r)) {
+        } else if (propertyName.equals("call")
+            && r.property.equals(ConformanceUtil.getAccessedPropertyName(n.getFirstChild()))) {
           // handle .call invocation
           result = checkConformance(t, n, r, true);
         }
@@ -1409,10 +1425,6 @@ public final class ConformanceRules {
         }
       }
       return ConformanceResult.CONFORMANCE;
-    }
-
-    private boolean matchesProp(Node n, Restriction r) {
-      return NodeUtil.isNormalOrOptChainGetProp(n) && n.getString().equals(r.property);
     }
   }
 
@@ -1460,13 +1472,14 @@ public final class ConformanceRules {
 
     @Override
     protected ConformanceResult checkConformance(NodeTraversal t, Node n) {
-      if (n.isGetProp() && NodeUtil.isLhsOfAssign(n)) {
+      String propertyName = ConformanceUtil.getAccessedPropertyName(n);
+      if (propertyName != null && NodeUtil.isLhsOfAssign(n)) {
         JSType rhsType = n.getNext().getJSType();
         JSType targetType = n.getFirstChild().getJSType();
         if (rhsType != null && targetType != null) {
           JSType targetNotNullType = null;
           for (Restriction r : restrictions) {
-            if (n.getString().equals(r.property)) {
+            if (propertyName.equals(r.property)) {
               if (!rhsType.isSubtypeOf(r.restrictedType)) {
                 if (ConformanceUtil.isLooseType(targetType)) {
                   if (reportLooseTypeViolations) {
@@ -1476,7 +1489,7 @@ public final class ConformanceRules {
                   if (targetNotNullType == null) {
                     targetNotNullType = targetType.restrictByNotNullOrUndefined();
                   }
-                  if (targetNotNullType.isSubtypeOf(r.type)) {
+                  if (r.type != null && targetNotNullType.isSubtypeOf(r.type)) {
                     return ConformanceResult.VIOLATION;
                   }
                 }
@@ -2521,10 +2534,7 @@ public final class ConformanceRules {
 
     private ConformanceResult checkCreateElement(Node n) {
       Node target = n.getFirstChild();
-      if (!NodeUtil.isNormalOrOptChainGetProp(target)) {
-        return ConformanceResult.CONFORMANCE;
-      }
-      String functionName = target.getString();
+      String functionName = ConformanceUtil.getAccessedPropertyName(target);
       if (!"createElement".equals(functionName) && !"createDom".equals(functionName)) {
         return ConformanceResult.CONFORMANCE;
       }
@@ -2770,10 +2780,7 @@ public final class ConformanceRules {
         return false;
       }
       Node target = n.getFirstChild();
-      if (!NodeUtil.isNormalOrOptChainGetProp(target)) {
-        return false;
-      }
-      if (!"createDom".equals(target.getString())) {
+      if (!"createDom".equals(ConformanceUtil.getAccessedPropertyName(target))) {
         return false;
       }
 
@@ -2785,7 +2792,7 @@ public final class ConformanceRules {
       if (type == null) {
         return false;
       }
-      if (n.isOptChainCall() || target.isOptChainGetProp() || NodeUtil.isOptChainNode(srcObj)) {
+      if (n.isOptChainCall() || NodeUtil.isOptChainGet(target) || NodeUtil.isOptChainNode(srcObj)) {
         // Only for ?. calls or ?. receivers, which are usually nullable; plain calls are unchanged.
         type = type.restrictByNotNullOrUndefined();
       }
@@ -3021,11 +3028,8 @@ public final class ConformanceRules {
 
     private Optional<String> getBannedPropertyName(Node callNode) {
       Node target = callNode.getFirstChild();
-      if (!NodeUtil.isNormalOrOptChainGetProp(target)) {
-        return Optional.absent();
-      }
-      String propertyName = target.getString();
-      if (!BANNED_PROPERTIES.contains(propertyName)) {
+      String propertyName = ConformanceUtil.getAccessedPropertyName(target);
+      if (propertyName == null || !BANNED_PROPERTIES.contains(propertyName)) {
         return Optional.absent();
       }
       JSType type = target.getFirstChild().getJSType();
@@ -3184,7 +3188,8 @@ public final class ConformanceRules {
 
     private Optional<String> getBannedPropertyName(Node node) {
       Node target = node.getFirstChild();
-      if (!NodeUtil.isNormalOrOptChainGetProp(target)) {
+      String propertyName = ConformanceUtil.getAccessedPropertyName(target);
+      if (propertyName == null) {
         return Optional.absent();
       }
       Node receiver = target.getFirstChild();
@@ -3193,7 +3198,7 @@ public final class ConformanceRules {
         return Optional.absent();
       }
       if (node.isOptChainCall()
-          || target.isOptChainGetProp()
+          || NodeUtil.isOptChainGet(target)
           || NodeUtil.isOptChainNode(receiver)) {
         // Only for ?. calls or ?. receivers, which are usually nullable; plain calls are unchanged.
         type = type.restrictByNotNullOrUndefined();
@@ -3201,7 +3206,6 @@ public final class ConformanceRules {
       if (type.isEmptyType()) {
         return Optional.absent();
       }
-      String propertyName = target.getString();
       for (AttributeSettingRestriction restricted : restrictions) {
         if (propertyName.equals(restricted.property)
             && restricted.type != null
@@ -3265,11 +3269,7 @@ public final class ConformanceRules {
         return false;
       }
       Node target = node.getFirstChild();
-      if (!NodeUtil.isNormalOrOptChainGetProp(target)) {
-        return false;
-      }
-      String propertyName = target.getString();
-      if (!propertyName.equals("execCommand")) {
+      if (!"execCommand".equals(ConformanceUtil.getAccessedPropertyName(target))) {
         return false;
       }
       JSType type = target.getFirstChild().getJSType();

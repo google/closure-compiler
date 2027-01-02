@@ -5406,6 +5406,86 @@ public final class CheckConformanceTest extends CompilerTestCase {
   }
 
   @Test
+  public void testRestrictedMethodCall_bracketAccess() {
+    configuration =
+        """
+        requirement: {
+          type: RESTRICTED_METHOD_CALL
+          value: 'C.prototype.m:function(number)'
+          error_message: 'm method param must be number'
+        }
+        """;
+
+    String code =
+        """
+        /** @constructor */ function C() {}
+        /** @param {*} a */
+        C.prototype.m = function(a){}
+        """;
+
+    testNoWarning(code + "new C()['m'](1);");
+    testWarning(code + "new C()['m']('str');", CheckConformance.CONFORMANCE_VIOLATION);
+    testWarning(code + "new C()?.['m']('str');", CheckConformance.CONFORMANCE_VIOLATION);
+    testWarning(code + "new C()['m']?.('str');", CheckConformance.CONFORMANCE_VIOLATION);
+
+    testNoWarning(code + "new C()['m'].call(new C(), 1);");
+    testWarning(
+        code + "new C()['m'].call(new C(), 'str');", CheckConformance.CONFORMANCE_VIOLATION);
+    testWarning(
+        code + "new C().m['call'](new C(), 'str');", CheckConformance.CONFORMANCE_VIOLATION);
+
+    // The name of a dynamic key isn't known.
+    testNoWarning(code + "const k = 'm'; new C()[k]('str');");
+    testNoWarning(code + "const k = 'm'; new C()[k].call(new C(), 'str');");
+
+    testNoWarning(code + "const x = null; x?.['m']('str');");
+    testNoWarning(code + "undefined?.['m']('str');");
+  }
+
+  @Test
+  public void testRestrictedPropertyWrite_bracketAccess() {
+    configuration =
+        """
+        requirement: {
+          type: RESTRICTED_PROPERTY_WRITE
+          value: 'Base.prototype.x:number'
+          error_message: 'Only assign number'
+        }
+        """;
+
+    String code =
+        """
+        /** @constructor */
+        function Base() {}; Base.prototype.x;
+        var b = new Base();
+        """;
+
+    testWarning(code + "b['x'] = 'a'", CheckConformance.CONFORMANCE_VIOLATION);
+    testNoWarning(code + "b['x'] = 1");
+    testNoWarning(code + "b['y'] = 'a'");
+    testNoWarning(code + "const k = 'x'; b[k] = 'a'");
+    testNoWarning(code + "var a = {}; a['x'] = 'a'");
+    testWarning(
+        code + "/** @type {?} */ var a = {}; a['x'] = 'a'",
+        CheckConformance.CONFORMANCE_POSSIBLE_VIOLATION);
+  }
+
+  @Test
+  public void testRestrictedPropertyWrite_undefinedType() {
+    configuration =
+        """
+        requirement: {
+          type: RESTRICTED_PROPERTY_WRITE
+          value: 'Missing.prototype.x:number'
+          error_message: 'Only assign number'
+        }
+        """;
+
+    testNoWarning("var a = {}; a.x = 'a'");
+    testNoWarning("var a = {}; a['x'] = 'a'");
+  }
+
+  @Test
   public void testBanCreateElement_optionalChain() {
     configuration =
         """
@@ -5449,6 +5529,52 @@ public final class CheckConformanceTest extends CompilerTestCase {
         "Violation: BanCreateElement Message");
 
     testNoWarning("goog?.dom.createElement('div');");
+  }
+
+  @Test
+  public void testBanCreateElement_bracketAccess() {
+    configuration =
+        """
+        requirement: {
+          type: CUSTOM
+          java_class: 'com.google.javascript.jscomp.ConformanceRules$BanCreateElement'
+          error_message: 'BanCreateElement Message'
+          value: 'script'
+        }
+        """;
+
+    String externs =
+        DEFAULT_EXTERNS
+            + """
+            /** @constructor */ function Document() {}
+            /** @const {!Document} */ var document;
+            """;
+
+    testWarning(
+        externs(externs),
+        srcs("document['createElement']('script');"),
+        CheckConformance.CONFORMANCE_VIOLATION,
+        "Violation: BanCreateElement Message");
+
+    testWarning(
+        externs(externs),
+        srcs("document?.['createElement']('script');"),
+        CheckConformance.CONFORMANCE_VIOLATION,
+        "Violation: BanCreateElement Message");
+
+    testNoWarning(externs(externs), srcs("document['createElement']('div');"));
+    testNoWarning(externs(externs), srcs("const k = 'createElement'; document[k]('script');"));
+    testNoWarning(externs(externs), srcs("const x = null; x?.['createElement']('script');"));
+
+    testWarning(
+        "goog.dom['createElement']('script');",
+        CheckConformance.CONFORMANCE_VIOLATION,
+        "Violation: BanCreateElement Message");
+
+    testWarning(
+        "goog.dom['createDom']('script', {});",
+        CheckConformance.CONFORMANCE_VIOLATION,
+        "Violation: BanCreateElement Message");
   }
 
   @Test
@@ -5547,6 +5673,90 @@ public final class CheckConformanceTest extends CompilerTestCase {
   }
 
   @Test
+  public void testBanCreateDom_bracketAccess() {
+    configuration =
+        """
+        requirement: {
+          type: CUSTOM
+          java_class: 'com.google.javascript.jscomp.ConformanceRules$BanCreateDom'
+          error_message: 'BanCreateDom Message'
+          value: 'iframe.src'
+        }
+        """;
+
+    String externs =
+        DEFAULT_EXTERNS
+            + """
+            /** @const */ goog.dom = {};
+            /** @constructor */ goog.dom.DomHelper = function() {};
+            """;
+
+    testWarning(
+        externs(externs),
+        srcs("goog.dom['createDom']('iframe', {'src': src});"),
+        CheckConformance.CONFORMANCE_VIOLATION,
+        "Violation: BanCreateDom Message");
+
+    testWarning(
+        externs(externs),
+        srcs(
+            """
+            /** @param {!goog.dom.DomHelper} helper */
+            function f(helper) { helper['createDom']('iframe', {'src': src}); }
+            """),
+        CheckConformance.CONFORMANCE_VIOLATION,
+        "Violation: BanCreateDom Message");
+
+    testWarning(
+        externs(externs),
+        srcs(
+            """
+            /** @param {?goog.dom.DomHelper} helper */
+            function f(helper) { helper?.['createDom']('iframe', {'src': src}); }
+            """),
+        CheckConformance.CONFORMANCE_VIOLATION,
+        "Violation: BanCreateDom Message");
+
+    testWarning(
+        externs(externs),
+        srcs(
+            """
+            /** @param {?goog.dom.DomHelper} helper */
+            function f(helper) { (helper?.['createDom'])('iframe', {'src': src}); }
+            """),
+        CheckConformance.CONFORMANCE_VIOLATION,
+        "Violation: BanCreateDom Message");
+
+    testNoWarning(
+        externs(externs),
+        srcs(
+            """
+            /** @param {!goog.dom.DomHelper} helper */
+            function f(helper) { helper['createDom']('iframe', {'src': ''}); }
+            """));
+
+    testNoWarning(
+        externs(externs),
+        srcs(
+            """
+            /** @param {!goog.dom.DomHelper} helper */
+            function f(helper) { const k = 'createDom'; helper[k]('iframe', {'src': src}); }
+            """));
+
+    // Plain calls on a nullable helper are unchanged.
+    testNoWarning(
+        externs(externs),
+        srcs(
+            """
+            /** @param {?goog.dom.DomHelper} helper */
+            function f(helper) { helper['createDom'](goog.dom.TagName.IFRAME, attrs); }
+            """));
+
+    testNoWarning(
+        externs(externs), srcs("const x = null; x?.['createDom']('iframe', {'src': src});"));
+  }
+
+  @Test
   public void testBanElementSetAttribute_optionalChain() {
     configuration =
         """
@@ -5580,6 +5790,50 @@ public final class CheckConformanceTest extends CompilerTestCase {
     testNoWarning(externs(externs), srcs("(new Element)?.setAttribute('id', 'xxx');"));
     testNoWarning(externs(externs), srcs("const x = null; x?.setAttribute('src', 'xxx');"));
     testNoWarning(externs(externs), srcs("undefined?.setAttribute('src', 'xxx');"));
+  }
+
+  @Test
+  public void testBanElementSetAttribute_bracketAccess() {
+    configuration =
+        """
+        requirement: {
+          type: CUSTOM
+          value: 'src'
+          java_class: 'com.google.javascript.jscomp.ConformanceRules$BanElementSetAttribute'
+          report_loose_type_violations: false
+          error_message: 'BanSetAttribute Message'
+        }
+        """;
+
+    String externs = DEFAULT_EXTERNS + "/** @constructor */ function Element() {}";
+
+    testWarning(
+        externs(externs),
+        srcs("(new Element)['setAttribute']('src', 'xxx');"),
+        CheckConformance.CONFORMANCE_VIOLATION,
+        "Violation: BanSetAttribute Message");
+
+    testWarning(
+        externs(externs),
+        srcs("(new Element)['setAttributeNS'](null, 'src', 'xxx');"),
+        CheckConformance.CONFORMANCE_VIOLATION,
+        "Violation: BanSetAttribute Message");
+
+    testWarning(
+        externs(externs),
+        srcs(
+            """
+            /** @param {?Element} e */
+            function f(e) { e?.['setAttribute']('src', 'xxx'); }
+            """),
+        CheckConformance.CONFORMANCE_VIOLATION,
+        "Violation: BanSetAttribute Message");
+
+    testNoWarning(externs(externs), srcs("(new Element)['setAttribute']('id', 'xxx');"));
+    testNoWarning(
+        externs(externs), srcs("const k = 'setAttribute'; (new Element)[k]('src', 'xxx');"));
+    testNoWarning(externs(externs), srcs("const x = null; x?.['setAttribute']('src', 'xxx');"));
+    testNoWarning(externs(externs), srcs("undefined?.['setAttribute']('src', 'xxx');"));
   }
 
   @Test
@@ -5655,6 +5909,61 @@ public final class CheckConformanceTest extends CompilerTestCase {
   }
 
   @Test
+  public void testBanSettingAttributes_bracketAccess() {
+    configuration =
+        """
+        requirement: {
+          type: CUSTOM
+          value: 'Element.prototype.attr'
+          java_class: 'com.google.javascript.jscomp.ConformanceRules$BanSettingAttributes'
+          error_message: 'BanSettingAttributes Message'
+        }
+        """;
+
+    String externs = DEFAULT_EXTERNS + "/** @constructor */ function Element() {}";
+
+    testWarning(
+        externs(externs),
+        srcs("(new Element)['attr']('src', 'xxx');"),
+        CheckConformance.CONFORMANCE_VIOLATION,
+        "Violation: BanSettingAttributes Message");
+
+    testWarning(
+        externs(externs),
+        srcs(
+            """
+            /** @param {?Element} e */
+            function f(e) { e?.['attr']('src', 'xxx'); }
+            """),
+        CheckConformance.CONFORMANCE_VIOLATION,
+        "Violation: BanSettingAttributes Message");
+
+    testWarning(
+        externs(externs),
+        srcs(
+            """
+            /** @param {?Element} e */
+            function f(e) { (e?.['attr'])('src', 'xxx'); }
+            """),
+        CheckConformance.CONFORMANCE_VIOLATION,
+        "Violation: BanSettingAttributes Message");
+
+    // Plain calls on a nullable Element are unchanged.
+    testNoWarning(
+        externs(externs),
+        srcs(
+            """
+            /** @param {?Element} e */
+            function f(e) { e['attr']('src', 'xxx'); }
+            """));
+
+    testNoWarning(externs(externs), srcs("(new Element)['attr']('id', 'xxx');"));
+    testNoWarning(externs(externs), srcs("const k = 'attr'; (new Element)[k]('src', 'xxx');"));
+    testNoWarning(externs(externs), srcs("const x = null; x?.['attr']('src', 'xxx');"));
+    testNoWarning(externs(externs), srcs("undefined?.['attr']('src', 'xxx');"));
+  }
+
+  @Test
   public void testBanExecCommand_optionalChain() {
     configuration =
         """
@@ -5694,6 +6003,45 @@ public final class CheckConformanceTest extends CompilerTestCase {
     testNoWarning(
         externs(externs), srcs("const x = null; x?.execCommand('insertHtml', false, 'xxx')"));
     testNoWarning(externs(externs), srcs("undefined?.execCommand('insertHtml', false, 'xxx')"));
+  }
+
+  @Test
+  public void testBanExecCommand_bracketAccess() {
+    configuration =
+        """
+        requirement: {
+          type: CUSTOM
+          value: 'insertHTML'
+          java_class: 'com.google.javascript.jscomp.ConformanceRules$BanExecCommand'
+          error_message: 'BanExecCommand message'
+        }
+        """;
+
+    String externs = DEFAULT_EXTERNS + "/** @constructor */ function Document() {}";
+
+    testWarning(
+        externs(externs),
+        srcs("(new Document)['execCommand']('insertHtml', false, 'xxx')"),
+        CheckConformance.CONFORMANCE_VIOLATION,
+        "Violation: BanExecCommand message");
+
+    testWarning(
+        externs(externs),
+        srcs(
+            """
+            /** @param {?Document} doc */
+            function f(doc) { doc?.['execCommand']('insertHtml', false, 'xxx'); }
+            """),
+        CheckConformance.CONFORMANCE_VIOLATION,
+        "Violation: BanExecCommand message");
+
+    testNoWarning(externs(externs), srcs("(new Document)['execCommand']('bold')"));
+    testNoWarning(
+        externs(externs),
+        srcs("const k = 'execCommand'; (new Document)[k]('insertHtml', false, 'xxx')"));
+    testNoWarning(
+        externs(externs), srcs("const x = null; x?.['execCommand']('insertHtml', false, 'xxx')"));
+    testNoWarning(externs(externs), srcs("undefined?.['execCommand']('insertHtml', false, 'xxx')"));
   }
 
   @Test
